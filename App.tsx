@@ -24,7 +24,8 @@ type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
   | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
-  | { kind: 'sessions'; workspace: Pick<Workspace, 'id' | 'name'>; generation: number }
+  | { kind: 'desktopPicker' }
+  | { kind: 'sessions'; workspace?: Pick<Workspace, 'id' | 'name'>; generation: number }
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } };
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
@@ -32,6 +33,7 @@ type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
   const [stack, setStack] = useState<Screen[]>([root]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const screen = stack[stack.length - 1];
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
@@ -180,6 +182,7 @@ export default function App() {
         if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || (kind !== 'needs_you' && kind !== 'finished')) return;
         if (pairing.current && writing.current) return; // Completing the save already returns to Desktops.
         closePairing();
+        setDrawerOpen(false);
         setStack([root]);
       });
       unsubscribe = () => {
@@ -265,12 +268,16 @@ export default function App() {
   }
 
   const back = useCallback(() => {
+    if (drawerOpen) {
+      setDrawerOpen(false);
+      return true;
+    }
     if (screen.kind === 'desktops') return false;
     if (writing.current) return true;
     closePairing();
     setStack((current) => current.length > 1 ? current.slice(0, -1) : current);
     return true;
-  }, [closePairing, screen.kind]);
+  }, [closePairing, drawerOpen, screen.kind]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
@@ -347,6 +354,7 @@ export default function App() {
           await forgetDesktop(id);
           closeSaved(id);
           setDesktops((saved) => saved.filter((desktop) => desktop.id !== id));
+          setStack((current) => current.some((route) => route.kind === 'desktop' && route.id === id) ? [root] : current);
         });
     } catch {
       setMessage('forgetFailed');
@@ -386,12 +394,31 @@ export default function App() {
   }, []);
 
   const [showIntro, setShowIntro] = useState(true);
+  const hasShell = !!(desktop && connection && state && screen.kind !== 'scan' && screen.kind !== 'pairing');
+  const desktopsContent = (
+    <DesktopsScreen
+      desktops={desktops} states={states} loading={loading} busy={busy}
+      message={message && strings[message]} notificationsOff={notificationsOff}
+      language={language} onLanguageChange={changeLanguage}
+      onForget={(id) => void forget(id)}
+      onOpen={(id) => {
+        if (writing.current || states.get(id)?.status !== 'connected') return;
+        setDrawerOpen(false);
+        setStack([root, { kind: 'desktop', id }]);
+      }}
+      onPair={() => {
+        if (writing.current) return;
+        setMessage(undefined);
+        setStack((current) => [...current, { kind: 'scan' }]);
+      }}
+    />
+  );
 
   return (
     <SafeAreaProvider>
       <Backdrop language={language} />
       <StatusBar style="light" />
-      <SafeAreaView style={styles.app} edges={['top', 'bottom', 'left', 'right']}
+      <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
         accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
         {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
           screen.kind === 'pairing' ? (
@@ -400,6 +427,12 @@ export default function App() {
             <DesktopScreen
               key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
               connection={connection} listen={listen} onBack={back}
+              drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
+              showDesktops={screen.kind === 'desktopPicker'} desktopsContent={desktopsContent}
+              onDesktops={() => setStack((current) => {
+                const index = current.findIndex((route) => route.kind === 'desktop');
+                return index === -1 ? current : [...current.slice(0, index + 1), { kind: 'desktopPicker' }];
+              })}
               dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
               onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
                 event: 'dialog_closed', data: { agentId, requestId },
@@ -419,8 +452,9 @@ export default function App() {
               } : undefined}
               onHistory={(workspace, generation) => setStack((current) => {
                 const last = current[current.length - 1];
-                return last.kind === 'desktop' && last.id === desktop.id && generation === connection.generation
-                  ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'sessions', workspace, generation }]
+                if (last.kind !== 'desktop' && last.kind !== 'desktopPicker') return current;
+                return generation === connection.generation
+                  ? [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }]
                   : current;
               })}
               onOpen={(agent) => setStack((current) => {
@@ -431,23 +465,7 @@ export default function App() {
                   : current;
               })}
             />
-          ) : (
-            <DesktopsScreen
-              desktops={desktops} states={states} loading={loading} busy={busy}
-              message={message && strings[message]} notificationsOff={notificationsOff}
-              language={language} onLanguageChange={changeLanguage}
-              onForget={(id) => void forget(id)}
-              onOpen={(id) => {
-                if (writing.current || states.get(id)?.status !== 'connected') return;
-                setStack((current) => current.length === 1 ? [...current, { kind: 'desktop', id }] : current);
-              }}
-              onPair={() => {
-                if (writing.current) return;
-                setMessage(undefined);
-                setStack((current) => current.length === 1 ? [...current, { kind: 'scan' }] : current);
-              }}
-            />
-          )}
+          ) : desktopsContent}
       </SafeAreaView>
       {showIntro && <Intro language={language} onDone={() => setShowIntro(false)} />}
     </SafeAreaProvider>

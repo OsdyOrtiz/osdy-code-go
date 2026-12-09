@@ -1,4 +1,4 @@
-import { act, Fragment } from 'react';
+import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import type { Connection } from '../../connection';
 import type { Agent, Workspace } from '../../protocol';
@@ -13,9 +13,12 @@ jest.mock('react-native', () => ({
   FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
+  Animated: { View: 'AnimatedView', Value: class { setValue() {} } },
   StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
 }));
-jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View' }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
+  useSafeAreaInsets: () => ({ bottom: 12 }) }));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse', Rect: 'Rect', Circle: 'Circle' }));
 jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
@@ -231,7 +234,7 @@ test('the permission choice beside the account control still uses the desktop re
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('home and desktop workspaces open the local account settings without changing language or inventory', async () => {
+test('desktop picker and Cuenta open local account settings without changing language or inventory', async () => {
   const onLanguageChange = jest.fn();
   act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
     notificationsOff={false} language="es" onLanguageChange={onLanguageChange} onPair={jest.fn()}
@@ -246,9 +249,92 @@ test('home and desktop workspaces open the local account settings without changi
   await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
     listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
   expect(texts()).toContain(workspace.name);
-  press('Osdy Gentle · RDD');
+  press('Cuenta');
   expect(texts()).toContain('Modo de revisión (RDD)');
   closeSheet();
   expect(texts()).toContain(workspace.name);
   expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});
+
+test('Inicio derives its summary from lights across the desktop, not running flags', async () => {
+  request.mockResolvedValueOnce({ workspaces: [workspace, { id: 'w2', name: 'Otro proyecto', root: '/other', tabs: [
+    { id: 'more', title: 'Más', started: true, agents: [
+      { ...agent, id: 'sub', light: 'subagents', running: false },
+      { ...agent, id: 'job', light: 'jobs', running: false },
+      { ...agent, id: 'wait', light: 'needs_you', running: false },
+      { ...agent, id: 'idle', light: 'idle', running: true },
+    ] },
+  ] }] });
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
+  for (const [label, count] of [['Trabajando', '3'], ['Te esperan', '1'], ['Inactivas', '2']]) {
+    const card = nodes('View').find((node) => node.props.accessibilityLabel === `${label}: ${count}`);
+    expect(card?.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([count, label]);
+  }
+  expect(texts()).not.toContain('Listas hoy');
+});
+
+test('Inicio answers the first pending dialog with its real generation and can open its agent', async () => {
+  const dialog = { kind: 'confirm', id: 'r1', title: '¿Continuar?', message: 'Ejecutar pruebas' } as const;
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map([[agent.id, [dialog, { ...dialog, id: 'r2', title: 'Después' }]]])}
+    dialogGeneration={generation} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Necesita tu atención', dialog.title, dialog.message]));
+  expect(texts()).not.toContain('Después');
+  press('Sí');
+  await act(async () => {});
+  expect(request.mock.calls).toEqual([
+    ['list_agents', undefined, { generation }],
+    ['answer', { agentId: agent.id, requestId: dialog.id, confirmed: true }, { generation }],
+  ]);
+  press('Ver');
+  expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
+});
+
+test('drawer lists workspaces and filters tabs without enabling either new-session control', async () => {
+  request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', name: 'Otro proyecto', tabs: [] }] });
+  function Shell() {
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen} dialogs={new Map()}
+      onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} drawerOpen={drawerOpen}
+      onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)} />;
+  }
+  await act(async () => root.render(<Shell />));
+  const disabled = () => nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Nueva sesión');
+  expect(disabled()).toHaveLength(1);
+  press(strings.switchWorkspace);
+  expect(texts()).toEqual(expect.arrayContaining(['Otro proyecto', 'Primera', 'Segunda']));
+  expect(disabled()).toHaveLength(3);
+  for (const button of disabled()) {
+    expect(button.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true },
+      accessibilityHint: 'Por ahora, crea las sesiones nuevas en el escritorio.' });
+    expect(button.props.onPress).toBeUndefined();
+  }
+  const input = nodes('TextInput').find((node) => node.props.accessibilityLabel === 'Buscar pestañas');
+  act(() => input!.props.onChangeText('SEGUN'));
+  expect(texts()).toContain('Segunda');
+  expect(texts()).not.toContain('Primera');
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});
+
+test('the bottom tabs switch between Inicio, Historial, and Escritorios', async () => {
+  const onHistory = jest.fn();
+  const onDesktops = jest.fn();
+  const desktopsContent = <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+    notificationsOff={false} language="es" onLanguageChange={jest.fn()} onPair={jest.fn()}
+    onForget={jest.fn()} onOpen={onOpen} />;
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
+    onDropDialog, onBack, onOpen, onHistory, onDesktops, desktopsContent };
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  press('Historial');
+  expect(onHistory).toHaveBeenCalledWith({ id: workspace.id, name: workspace.name }, generation);
+  await act(async () => root.render(<DesktopScreen {...props} selectedHistory={{ workspace, generation, onResume: jest.fn() }} />));
+  const selected = () => nodes('Pressable').find((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityState.selected)?.props.accessibilityLabel;
+  expect(selected()).toBe('Historial');
+  press('Escritorios');
+  expect(onDesktops).toHaveBeenCalledTimes(1);
+  await act(async () => root.render(<DesktopScreen {...props} showDesktops />));
+  expect(selected()).toBe('Escritorios');
+  press('Inicio');
+  expect(onBack).toHaveBeenCalledTimes(1);
 });

@@ -1,5 +1,6 @@
 import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BackHandler } from 'react-native';
 import App from '../../../App';
 import { Connection, RemoteError } from '../../connection';
 import { listDesktops } from '../../desktops';
@@ -8,15 +9,21 @@ import { setLanguage, strings } from '../../strings';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
 import { SessionsScreen } from '../SessionsScreen';
+import { TabBar } from '../../ui/TabBar';
+import { WorkspaceDrawer } from '../WorkspaceDrawer';
 
 jest.mock('react', () => ({ ...jest.requireActual('react'), useCallback: jest.fn(), useEffect: jest.fn(),
   useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn() }));
 jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Pressable: 'Pressable', ScrollView: 'ScrollView',
-  Text: 'Text', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
-  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
+  Text: 'Text', TextInput: 'TextInput', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
+  Animated: { View: 'AnimatedView' },
+  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: jest.fn(() => ({ remove() {} })) },
   StyleSheet: { create: (styles: unknown) => styles } }));
-jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
+  useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
+jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse', Rect: 'Rect', Circle: 'Circle' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/useWideLayout', () => ({ useWideLayout: () => false }));
@@ -204,15 +211,20 @@ test('Start still sends on the current socket but a queued Start cannot use a re
   hooks = [inventory];
   const onHistory = jest.fn();
   const tree = DesktopScreen({ name: 'Desktop', connection, status: 'connected', dialogs: new Map(),
-    listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn(), onOpen: jest.fn(), onHistory });
-  press(tree, strings.history);
+    listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn(), onOpen: jest.fn(), onHistory, drawerOpen: true });
+  const bar = find(tree, (node) => node.type === TabBar)!.props as unknown as Parameters<typeof TabBar>[0];
+  const barTree = TabBar(bar);
+  find(barTree, (node) => node.props?.accessibilityLabel === strings.history)!.props!.onPress!();
   expect(onHistory.mock.calls).toEqual([[{ id: 'w', name: 'Workspace' }, 1]]);
-  press(tree, strings.startTab);
+  const drawer = find(tree, (node) => node.type === WorkspaceDrawer)!.props as unknown as Parameters<typeof WorkspaceDrawer>[0];
+  const drawerTree = WorkspaceDrawer(drawer);
+  const start = find(drawerTree, (node) => node.props?.accessibilityLabel === `Tab · ${strings.startTab}`)!.props!.onPress!;
+  start();
   expect(JSON.parse(first.sent[1])).toEqual({ id: '2', method: 'start_tab', params: { tabId: 't' } });
   first.onclose!({ code: 1006 });
   connection.retryNow();
   Socket.last.open();
-  press(tree, strings.startTab);
+  start();
   await flush();
   expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
   connection.close();
@@ -237,6 +249,35 @@ test('resume opens the Agent route or returns to Desktop with a notice when no a
   expect(desktop().selectedHistory).toBeUndefined();
   expect(desktop().selectedAgent).toBeUndefined();
   expect(desktop().notice).toBe(strings.openingOnDesktop);
+  if (typeof disconnect === 'function') (disconnect as () => void)();
+});
+
+test('back closes the workspace drawer before leaving the selected desktop', async () => {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  jest.mocked(listDesktops).mockResolvedValue([{ id: 'd', name: 'Desktop', host: '100.64.0.1', port: 47615 }]);
+  const render = () => { slot = 0; return App(); };
+  render();
+  const disconnect = effect[0]!();
+  await flush();
+  Socket.last.open();
+  const picker = () => find(render(), (node) => node.type === DesktopsScreen);
+  const desktop = () => find(render(), (node) => node.type === DesktopScreen)!.props as Parameters<typeof DesktopScreen>[0];
+  const hardwareBack = () => {
+    const listener = jest.mocked(BackHandler.addEventListener);
+    listener.mockClear();
+    const firstEffect = effect.length;
+    render();
+    effect[firstEffect + 2]!(); // Back registration follows the connection and push effects.
+    expect(listener).toHaveBeenCalledWith('hardwareBackPress', expect.any(Function));
+    return listener.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 });
+  };
+  (picker()!.props as Parameters<typeof DesktopsScreen>[0]).onOpen('d');
+  desktop().onOpenDrawer!();
+  expect(desktop().drawerOpen).toBe(true);
+  expect(hardwareBack()).toBe(true);
+  expect(desktop().drawerOpen).toBe(false);
+  expect(hardwareBack()).toBe(true);
+  expect(picker()).toBeDefined();
   if (typeof disconnect === 'function') (disconnect as () => void)();
 });
 
