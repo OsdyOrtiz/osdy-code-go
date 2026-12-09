@@ -24,7 +24,10 @@ export function SessionsScreen({ workspace, connection, generation, onBack, onRe
   const { id: workspaceId, name } = workspace;
   const [page, setPage] = useState<Results['list_sessions']>();
   const [busy, setBusy] = useState(true);
-  const [problem, setProblem] = useState<{ message: string; retry?: () => void }>();
+  const [problem, setProblem] = useState<{
+    message: 'workspaceGone' | 'historyNotReady' | 'historyFailed' | 'sessionGone' | 'resumeFailed';
+    retry?: () => void;
+  }>();
   const active = useRef(false);
   const pending = useRef(false);
 
@@ -59,9 +62,9 @@ export function SessionsScreen({ workspace, connection, generation, onBack, onRe
           }
           if (code === 'not_found') {
             setPage(undefined);
-            setProblem({ message: strings.workspaceGone });
+            setProblem({ message: 'workspaceGone' });
           } else {
-            setProblem({ message: code === 'not_ready' ? strings.historyNotReady : strings.historyFailed,
+            setProblem({ message: code === 'not_ready' ? 'historyNotReady' : 'historyFailed',
               retry: () => void loadPage(cursor) });
           }
           break;
@@ -89,8 +92,8 @@ export function SessionsScreen({ workspace, connection, generation, onBack, onRe
     } catch (error) {
       if (!active.current || connection.generation !== generation) return;
       const code = error instanceof RemoteError ? error.code : undefined;
-      if (code === 'not_found') setProblem({ message: strings.sessionGone });
-      else setProblem({ message: code === 'not_ready' ? strings.historyNotReady : strings.resumeFailed,
+      if (code === 'not_found') setProblem({ message: 'sessionGone' });
+      else setProblem({ message: code === 'not_ready' ? 'historyNotReady' : 'resumeFailed',
         retry: () => void resume(session) });
     } finally {
       pending.current = false;
@@ -116,7 +119,7 @@ export function SessionsScreen({ workspace, connection, generation, onBack, onRe
               style={({ pressed }) => [local.row, pressed && local.pressed]} onPress={() => void resume(item)}>
               <Text style={styles.title}>{item.title}</Text>
               <View style={styles.badges}>
-                <Text style={local.meta}>{new Date(item.modified).toLocaleString()}</Text>
+                <Text style={local.meta}>{strings.sessionDate(item.modified)}</Text>
                 {item.messageCount !== undefined && <Text style={local.meta}>{strings.sessionMessages(item.messageCount)}</Text>}
                 {item.tabId !== undefined && <Text style={local.meta}>{strings.sessionOpen}</Text>}
               </View>
@@ -132,7 +135,7 @@ export function SessionsScreen({ workspace, connection, generation, onBack, onRe
             <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.historyLoading}</Text>
           </Glass>}
           {problem && <Glass style={local.pane}>
-            <Text accessibilityLiveRegion="polite" style={styles.error}>{problem.message}</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem.message]}</Text>
             {problem.retry && <Button title={strings.retry} disabled={busy} onPress={problem.retry} />}
           </Glass>}
           {cursor !== undefined && <Button title={strings.loadMore} variant="secondary" disabled={busy}

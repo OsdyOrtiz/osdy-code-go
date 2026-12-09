@@ -6,6 +6,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
+import { loadLanguage, saveLanguage } from './src/language';
 import type { Agent, Workspace } from './src/protocol';
 import { forgetWithPush, pushRegistrations } from './src/push';
 import type { PairingQr } from './src/qr';
@@ -15,13 +16,13 @@ import { PairingScreen } from './src/screens/PairingScreen';
 import { isDialogEvent, type Listen, type RemoteFrame } from './src/screens/remoteEvents';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
-import { strings } from './src/strings';
+import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
 import { Backdrop } from './src/ui/Backdrop';
 
 type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
-  | { kind: 'desktop'; id: string; notice?: string }
+  | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
   | { kind: 'sessions'; workspace: Pick<Workspace, 'id' | 'name'>; generation: number }
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } };
 const root: Screen = { kind: 'desktops' };
@@ -36,8 +37,11 @@ export default function App() {
   const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
+  const [message, setMessage] = useState<'loadFailed' | 'saveFailed' | 'forgetFailed'>();
   const [notificationsOff, setNotificationsOff] = useState(false);
+  const [language, setAppLanguage] = useState<Language>(currentLanguage);
+  const languageChosen = useRef(false);
+  const updateNotificationChannel = useRef<() => Promise<unknown>>(undefined);
   const connections = useRef(new Map<string, Connection>());
   const connected = useRef(new Map<Connection, number>());
   const onPushConnected = useRef<(connection: Connection, generation: number) => void>(undefined);
@@ -125,11 +129,11 @@ export default function App() {
             open.set(desktop.id, connection);
             connection.start();
           } catch {
-            if (active) setMessage(strings.loadFailed);
+            if (active) setMessage('loadFailed');
           }
         }));
       } catch {
-        if (active) setMessage(strings.loadFailed);
+        if (active) setMessage('loadFailed');
       } finally {
         if (active) setLoading(false);
       }
@@ -212,9 +216,10 @@ export default function App() {
         started = true;
         void (async () => {
           if (Platform.OS === 'android') {
-            await Notifications.setNotificationChannelAsync('default', {
+            updateNotificationChannel.current = () => Notifications.setNotificationChannelAsync('default', {
               name: strings.notificationsChannel, importance: Notifications.AndroidImportance.HIGH,
             });
+            await updateNotificationChannel.current();
           }
           if (!active) return;
           let permission = await Notifications.getPermissionsAsync();
@@ -242,6 +247,7 @@ export default function App() {
     return () => {
       active = false;
       onPushConnected.current = undefined;
+      updateNotificationChannel.current = undefined;
       unsubscribe?.();
     };
   }, [closePairing]);
@@ -309,7 +315,7 @@ export default function App() {
           } catch {
             if (pairing.current !== connection) return;
             connection.close();
-            setMessage(strings.saveFailed);
+            setMessage('saveFailed');
           } finally {
             if (pairing.current === connection) {
               pairing.current = null;
@@ -342,7 +348,7 @@ export default function App() {
           setDesktops((saved) => saved.filter((desktop) => desktop.id !== id));
         });
     } catch {
-      setMessage(strings.forgetFailed);
+      setMessage('forgetFailed');
     } finally {
       forgetting.current = undefined;
       writing.current = false;
@@ -356,6 +362,27 @@ export default function App() {
   const state = desktop && states.get(desktop.id);
   const delivered = connection && dialogs.get(connection);
   const currentDialogs = delivered?.generation === connection?.generation ? delivered : undefined;
+
+  function changeLanguage(next: Language) {
+    languageChosen.current = true;
+    setLanguage(next);
+    setAppLanguage(next);
+    void saveLanguage(next);
+  }
+
+  useEffect(() => {
+    void updateNotificationChannel.current?.().catch(() => {});
+  }, [language]);
+
+  useEffect(() => {
+    let active = true;
+    void loadLanguage().then((saved) => {
+      if (!active || languageChosen.current) return;
+      setLanguage(saved);
+      setAppLanguage(saved);
+    });
+    return () => { active = false; };
+  }, []);
 
   return (
     <SafeAreaProvider>
@@ -373,7 +400,7 @@ export default function App() {
               onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
                 event: 'dialog_closed', data: { agentId, requestId },
               }, generation)}
-              notice={screen.kind === 'desktop' ? screen.notice : undefined}
+              notice={screen.kind === 'desktop' && screen.notice ? strings[screen.notice] : undefined}
               selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
               selectedHistory={screen.kind === 'sessions' ? {
                 workspace: screen.workspace, generation: screen.generation,
@@ -383,7 +410,7 @@ export default function App() {
                   if (previous.kind !== 'desktop') return current;
                   return agent
                     ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
-                    : [...current.slice(0, -2), { ...previous, notice: strings.openingOnDesktop }];
+                    : [...current.slice(0, -2), { ...previous, notice: 'openingOnDesktop' }];
                 }),
               } : undefined}
               onHistory={(workspace, generation) => setStack((current) => {
@@ -402,8 +429,9 @@ export default function App() {
             />
           ) : (
             <DesktopsScreen
-              desktops={desktops} states={states} loading={loading} busy={busy} message={message}
-              notificationsOff={notificationsOff}
+              desktops={desktops} states={states} loading={loading} busy={busy}
+              message={message && strings[message]} notificationsOff={notificationsOff}
+              language={language} onLanguageChange={changeLanguage}
               onForget={(id) => void forget(id)}
               onOpen={(id) => {
                 if (writing.current || states.get(id)?.status !== 'connected') return;

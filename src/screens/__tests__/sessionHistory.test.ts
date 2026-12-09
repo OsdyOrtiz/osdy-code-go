@@ -1,9 +1,10 @@
+import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import App from '../../../App';
 import { Connection, RemoteError } from '../../connection';
 import { listDesktops } from '../../desktops';
 import type { Session, Workspace } from '../../protocol';
-import { strings } from '../../strings';
+import { setLanguage, strings } from '../../strings';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
 import { SessionsScreen } from '../SessionsScreen';
@@ -16,6 +17,8 @@ jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Press
   StyleSheet: { create: (styles: unknown) => styles } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('../../ui/useWideLayout', () => ({ useWideLayout: () => false }));
 jest.mock('../../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
 jest.mock('../AgentScreen', () => ({ AgentScreen: 'AgentScreen' }));
 jest.mock('../DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
@@ -28,6 +31,7 @@ const inventory = { generation: 1, workspaces: [workspace] };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
 type Node = { type?: unknown; props?: { children?: unknown; title?: string; onPress?: () => void;
+  accessibilityLabel?: string; accessibilityRole?: string; accessibilityState?: { selected?: boolean }; style?: unknown;
   ListFooterComponent?: unknown; renderItem?: (props: { item: Session }) => unknown; data?: Session[] } };
 function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
   if (Array.isArray(tree)) return tree.map((child) => find(child, match)).find(Boolean);
@@ -95,6 +99,52 @@ function history(request: jest.Mock) {
   effect[0]!();
   return { render, onResume, connection };
 }
+
+test('the home language selector changes visible copy and saves the choice for the next launch', async () => {
+  const actual = jest.requireActual<typeof import('../DesktopsScreen')>('../DesktopsScreen');
+  let saved: string | null = null;
+  jest.mocked(getItemAsync).mockImplementation(async () => saved);
+  jest.mocked(setItemAsync).mockImplementation(async (_key, value) => { saved = value; });
+  const render = () => {
+    slot = 0;
+    const props = find(App(), (node) => node.type === DesktopsScreen)!.props as Parameters<typeof DesktopsScreen>[0];
+    return actual.DesktopsScreen(props);
+  };
+  const assertLanguage = (tree: unknown, label: string, heading: string) => {
+    expect(find(tree, (node) => node.props?.children === heading)).toBeDefined();
+    expect(find(tree, (node) => node.props?.children === 'Idioma / Language')).toBeDefined();
+    for (const name of ['Español', 'English']) {
+      const { props } = find(tree, (node) => node.props?.accessibilityLabel === name)!;
+      expect(props).toMatchObject({ accessibilityRole: 'radio', accessibilityState: { selected: name === label } });
+      expect((props!.style as object[])[0]).toMatchObject({ minHeight: 44, minWidth: 44 });
+    }
+  };
+  const spanish = render();
+  assertLanguage(spanish, 'Español', 'Escritorios');
+  const endSpanish = effect.at(-1)!();
+  await flush();
+  expect(setItemAsync).not.toHaveBeenCalled();
+  find(spanish, (node) => node.props?.accessibilityLabel === 'English')!.props!.onPress!();
+  assertLanguage(render(), 'English', 'Desktops');
+  await flush();
+  expect(saved).toBe('en');
+  expect(setItemAsync).toHaveBeenCalledTimes(1);
+  if (typeof endSpanish === 'function') (endSpanish as () => void)();
+
+  hooks = [];
+  setLanguage('es'); // Reset the in-memory locale as a fresh JS launch would.
+  assertLanguage(render(), 'Español', 'Escritorios');
+  const endEnglish = effect.at(-1)!();
+  await flush();
+  assertLanguage(render(), 'English', 'Desktops');
+  expect(setItemAsync).toHaveBeenCalledTimes(1);
+  find(render(), (node) => node.props?.accessibilityLabel === 'Español')!.props!.onPress!();
+  assertLanguage(render(), 'Español', 'Escritorios');
+  await flush();
+  expect(saved).toBe('es');
+  expect(setItemAsync).toHaveBeenCalledTimes(2);
+  if (typeof endEnglish === 'function') (endEnglish as () => void)();
+});
 
 test('loads more with the opaque cursor and replaces the list when the cursor expires', async () => {
   const replacement = { ...session, id: 'new' };

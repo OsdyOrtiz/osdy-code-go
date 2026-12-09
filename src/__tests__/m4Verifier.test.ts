@@ -23,6 +23,7 @@ jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));
 
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));
 jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
 jest.mock('../screens/DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
 jest.mock('../screens/PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));
@@ -442,13 +443,17 @@ test('pair increments generation before the connected callback can request inven
 test.each([0, 1])('prompt UI enforces 900,000 raw UTF-8 bytes plus %i', (overflow) => {
   const connection = connected();
   const text = '😀'.repeat(225_000) + 'x'.repeat(overflow);
-  const problem = jest.fn();
-  state = [undefined, undefined, text, false, false, undefined]
-    .map((value, index) => ({ value, set: index === 5 ? problem : jest.fn() }));
-  const tree = AgentScreen({ agentId: 'a1', title: agent.title, agent, gone: false, status: 'connected', connection,
-    inventoryGeneration: connection.generation, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
-  press(tree, strings.steer);
-  expect(problem.mock.calls).toEqual([[overflow ? strings.promptTooLong : undefined]]);
+  let problem: unknown;
+  const setProblem = jest.fn((next: unknown) => { problem = next; });
+  const render = () => {
+    state = [undefined, undefined, text, false, false, problem]
+      .map((value, index) => ({ value, set: index === 5 ? setProblem : jest.fn() }));
+    return AgentScreen({ agentId: 'a1', title: agent.title, agent, gone: false, status: 'connected', connection,
+      inventoryGeneration: connection.generation, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
+  };
+  press(render(), strings.steer);
+  expect(setProblem).toHaveBeenCalledTimes(1);
+  expect(Boolean(find(render(), (node) => node.props?.children === strings.promptTooLong))).toBe(Boolean(overflow));
   expect(Socket.last.sent.slice(1).map((frame) => {
     const { id, method, params } = JSON.parse(frame);
     return [id, method, params.agentId, new TextEncoder().encode(params.text).length];

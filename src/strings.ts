@@ -1,9 +1,21 @@
 import type { ConnectionStatus } from './connection';
 import type { QrFailure } from './qr';
 
-const update = 'Update Osdy Code Go.';
+export type Language = 'es' | 'en';
 
-export const strings = {
+const enUpdate = 'Update Osdy Code Go.';
+const esUpdate = 'Actualiza Osdy Code Go.';
+const enNumber = new Intl.NumberFormat('en-US');
+const esNumber = new Intl.NumberFormat('es-ES');
+
+const languageControl = {
+  languageSelector: 'Idioma / Language',
+  languageName: { es: 'Español', en: 'English' },
+  languageCode: { es: 'ES', en: 'EN' },
+};
+
+const en = {
+  ...languageControl,
   title: 'Osdy Code Go',
   desktops: 'Desktops',
   loading: 'Loading saved desktops…',
@@ -44,7 +56,8 @@ export const strings = {
   loadMore: 'Load more',
   retry: 'Retry',
   sessionOpen: 'Open',
-  sessionMessages: (count: number) => `${count} ${count === 1 ? 'message' : 'messages'}`,
+  sessionDate: (date: string) => new Date(date).toLocaleString('en-US'),
+  sessionMessages: (count: number) => `${enNumber.format(count)} ${count === 1 ? 'message' : 'messages'}`,
   startTab: 'Start',
   startingTab: 'Starting…',
   tabGone: 'This tab is no longer open on the desktop.',
@@ -71,7 +84,7 @@ export const strings = {
   promptFailed: 'Could not send the prompt.',
   stopFailed: 'Could not stop the agent.',
   agentNotReady: 'The agent is not ready. Try again in a moment.',
-  pendingDialogs: (count: number) => `${count} pending ${count === 1 ? 'dialog' : 'dialogs'}`,
+  pendingDialogs: (count: number) => `${enNumber.format(count)} pending ${count === 1 ? 'dialog' : 'dialogs'}`,
   dialog: 'Pending dialog',
   yes: 'Yes',
   no: 'No',
@@ -97,7 +110,7 @@ export const strings = {
   command: 'Command',
   userMessage: (text: string) => `You: ${text}`,
   assistantMessage: (text: string) => `Assistant: ${text}`,
-  durationMs: (ms: number) => `${ms} ms`,
+  durationMs: (ms: number) => `${enNumber.format(ms)} ms`,
   toolArgs: 'Arguments',
   output: 'Output',
   unsupportedItem: 'Unsupported item',
@@ -119,7 +132,7 @@ export const strings = {
   severity: { info: 'Info', warning: 'Warning', error: 'Error' },
   qrError: {
     not_osdy: 'This is not an Osdy Code pairing QR.',
-    unsupported_version: update,
+    unsupported_version: enUpdate,
     malformed: 'This pairing QR is invalid. Show a new QR on the desktop.',
   } satisfies Record<QrFailure, string>,
   status: {
@@ -129,6 +142,151 @@ export const strings = {
     closed: 'Not connected',
     'closed:revoked': 'This phone was removed on the desktop. Pair again.',
     'closed:pairing_failed': 'Pairing was refused or the code expired. Scan a new QR.',
-    'closed:unsupported_protocol': update,
+    'closed:unsupported_protocol': enUpdate,
   } satisfies Record<ConnectionStatus, string>,
 };
+
+type Dictionary = typeof en;
+
+const es = {
+  ...languageControl,
+  title: 'Osdy Code Go',
+  desktops: 'Escritorios',
+  loading: 'Cargando escritorios guardados…',
+  notificationsOff: 'Notificaciones desactivadas',
+  notificationsChannel: 'Novedades de Osdy Code',
+  empty: 'Aún no hay escritorios vinculados.',
+  pair: 'Vincular un escritorio',
+  forget: 'Desvincular',
+  scan: 'Escanea el código QR de vinculación',
+  scanHint: 'Abre Acceso remoto en el escritorio y muestra el código QR de vinculación.',
+  cameraLoading: 'Comprobando el permiso de la cámara…',
+  cameraPermission: 'Permite el acceso a la cámara para escanear el código QR de vinculación.',
+  cameraDenied: 'Permite el acceso a la cámara en los ajustes del teléfono y vuelve a intentarlo.',
+  allowCamera: 'Permitir acceso a la cámara',
+  cameraFailed: 'No se pudo abrir la cámara.',
+  scanAgain: 'Volver a escanear',
+  cancel: 'Cancelar',
+  confirm: (name: string) => 'Confirma este teléfono en ' + name,
+  saving: 'Guardando escritorio…',
+  loadFailed: 'No se pudieron cargar los escritorios guardados.',
+  saveFailed: 'No se pudo guardar el escritorio. Escanea un código QR nuevo para volver a vincularlo.',
+  forgetFailed: 'No se pudo desvincular el escritorio.',
+  deviceFallback: 'Teléfono Android',
+  back: 'Volver',
+  workspacesLoading: 'Cargando espacios de trabajo…',
+  workspacesEmpty: 'No hay espacios de trabajo abiertos.',
+  workspacesFailed: 'No se pudieron cargar los espacios de trabajo.',
+  history: 'Historial',
+  historyLoading: 'Cargando el historial de sesiones…',
+  historyEmpty: 'No hay sesiones guardadas.',
+  historyFailed: 'No se pudo cargar el historial de sesiones.',
+  historyNotReady: 'El escritorio aún no está listo. Vuelve a intentarlo en un momento.',
+  historyExpired: 'El escritorio se reconectó. Vuelve atrás y abre el historial de nuevo.',
+  workspaceGone: 'Este espacio de trabajo ya no está abierto en el escritorio.',
+  sessionGone: 'Esta sesión o espacio de trabajo ya no está disponible en el escritorio.',
+  resumeFailed: 'No se pudo reanudar esta sesión.',
+  openingOnDesktop: 'Abriendo en el escritorio',
+  loadMore: 'Cargar más',
+  retry: 'Reintentar',
+  sessionOpen: 'Abrir',
+  sessionDate: (date: string) => new Date(date).toLocaleString('es-ES'),
+  sessionMessages: (count: number) => `${esNumber.format(count)} ${count === 1 ? 'mensaje' : 'mensajes'}`,
+  startTab: 'Iniciar',
+  startingTab: 'Iniciando…',
+  tabGone: 'Esta pestaña ya no está abierta en el escritorio.',
+  tabNotReady: 'No se pudo iniciar esta pestaña. Reintenta o ábrela en el escritorio.',
+  startFailed: 'No se pudo iniciar esta pestaña.',
+  workspaceSessions: 'Sesiones del espacio de trabajo',
+  agentState: 'Agente actual',
+  notStarted: 'Sin iniciar',
+  switchWorkspace: 'Cambiar de espacio de trabajo o sesión',
+  notRunning: 'En reposo',
+  modeUnknown: 'Sin información',
+  transcriptLoading: 'Cargando conversación…',
+  transcriptEmpty: 'La conversación aún está vacía.',
+  subscribeFailed: 'No se pudo cargar la conversación.',
+  agentGone: 'Este agente ya no está abierto en el escritorio',
+  running: 'En ejecución',
+  promptPlaceholder: 'Escribe un prompt…',
+  steerPlaceholder: 'Dale nuevas indicaciones al agente…',
+  send: 'Enviar',
+  steer: 'Redirigir',
+  stop: 'Detener',
+  promptTooLong: 'Un prompt no puede superar los 900.000 bytes en UTF-8.',
+  frameTooLarge: 'El texto es demasiado largo para enviarlo al escritorio.',
+  promptFailed: 'No se pudo enviar el prompt.',
+  stopFailed: 'No se pudo detener el agente.',
+  agentNotReady: 'El agente aún no está listo. Vuelve a intentarlo en un momento.',
+  pendingDialogs: (count: number) => `${esNumber.format(count)} ${count === 1 ? 'diálogo pendiente' : 'diálogos pendientes'}`,
+  dialog: 'Diálogo pendiente',
+  yes: 'Sí',
+  no: 'No',
+  emptyOption: '(opción vacía)',
+  dialogInput: 'Respuesta al diálogo',
+  truncatedEditor: 'El escritorio recortó parte de este diálogo. Ábrelo en el escritorio para editar el texto completo.',
+  answerFailed: 'No se pudo enviar la respuesta.',
+  permissionMode: 'Modo de permisos',
+  currentMode: (mode: string) => `Modo de permisos: ${mode}`,
+  savedAsDefault: 'Guardado como predeterminado',
+  notSavedAsDefault: 'No se guardó como predeterminado',
+  modeFailed: 'No se pudo cambiar el modo de permisos.',
+  modeUnsupported: 'Este agente no permite cambiar su modo de permisos de forma remota.',
+  enrollBiometrics: 'Configura la huella digital o el reconocimiento facial en este teléfono para usar este modo de permisos.',
+  authenticateMode: (mode: string) => `Confirma el cambio a ${mode}`,
+  authenticationFailed: 'No se pudo autenticar. El modo de permisos no cambió.',
+  streaming: 'Generando respuesta…',
+  user: 'Tú',
+  assistant: 'Asistente',
+  thinking: 'Pensando',
+  thought: 'Razonamiento',
+  shell: 'Terminal',
+  command: 'Comando',
+  userMessage: (text: string) => `Tú: ${text}`,
+  assistantMessage: (text: string) => `Asistente: ${text}`,
+  durationMs: (ms: number) => `${esNumber.format(ms)} ms`,
+  toolArgs: 'Argumentos',
+  output: 'Salida',
+  unsupportedItem: 'Elemento no compatible',
+  cut: '(recortado)',
+  light: {
+    needs_you: 'Requiere tu atención',
+    working: 'Trabajando',
+    subagents: 'Subagentes',
+    jobs: 'Tareas',
+    idle: 'En espera',
+  },
+  mode: {
+    normal: 'Normal',
+    auto: 'Automático',
+    yolo: 'YOLO',
+    'super-yolo': 'Super YOLO',
+  },
+  itemStatus: { running: 'En ejecución', done: 'Completado', failed: 'Falló' },
+  severity: { info: 'Información', warning: 'Advertencia', error: 'Error' },
+  qrError: {
+    not_osdy: 'Este no es un código QR de vinculación de Osdy Code.',
+    unsupported_version: esUpdate,
+    malformed: 'Este código QR de vinculación no es válido. Muestra un código nuevo en el escritorio.',
+  },
+  status: {
+    connecting: 'Conectando…',
+    connected: 'Conectado',
+    waiting: 'Esperando para volver a conectar…',
+    closed: 'Sin conexión',
+    'closed:revoked': 'Se eliminó este teléfono en el escritorio. Vuelve a vincularlo.',
+    'closed:pairing_failed': 'Se rechazó la vinculación o el código venció. Escanea un código QR nuevo.',
+    'closed:unsupported_protocol': esUpdate,
+  },
+} satisfies Dictionary;
+
+const dictionaries: Record<Language, Dictionary> = { es, en };
+
+// Live bindings keep existing strings imports current after an app language change.
+export let language: Language = 'es';
+export let strings = dictionaries[language];
+
+export function setLanguage(lang: Language): void {
+  language = lang;
+  strings = dictionaries[lang];
+}

@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { parsePairingQr, type PairingQr } from '../qr';
+import { parsePairingQr, type PairingQr, type QrFailure } from '../qr';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -12,7 +12,8 @@ import { styles } from './styles';
 
 export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => void; onCancel: () => void }) {
   const [permission, requestPermission] = useCameraPermissions();
-  const [message, setMessage] = useState<string>();
+  const [failure, setFailure] = useState<QrFailure | 'cameraFailed'>();
+  const message = failure === 'cameraFailed' ? strings.cameraFailed : failure && strings.qrError[failure];
   const handled = useRef(false);
   const wide = useWideLayout();
 
@@ -21,7 +22,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
     handled.current = true;
     const parsed = parsePairingQr(data);
     if (parsed.ok) onPair(parsed.value);
-    else setMessage(strings.qrError[parsed.reason]);
+    else setFailure(parsed.reason);
   }
 
   return (
@@ -40,7 +41,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
             </Text>
             {permission.canAskAgain && (
               <Button title={strings.allowCamera} variant="primary" onPress={() => {
-                void requestPermission().catch(() => setMessage(strings.cameraFailed));
+                void requestPermission().catch(() => setFailure('cameraFailed'));
               }} />
             )}
             {message && <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>}
@@ -50,7 +51,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
             <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
             <Button title={strings.scanAgain} variant="primary" onPress={() => {
               handled.current = false;
-              setMessage(undefined);
+              setFailure(undefined);
             }} />
           </>
         ) : (
@@ -61,7 +62,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
                 style={StyleSheet.absoluteFill}
                 barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
                 onBarcodeScanned={({ data }) => scan(data)}
-                onMountError={() => setMessage(strings.cameraFailed)}
+                onMountError={() => setFailure('cameraFailed')}
               />
             </View>
           </>

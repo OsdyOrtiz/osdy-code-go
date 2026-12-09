@@ -2,13 +2,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
 import type { DesktopInfo } from '../protocol';
-import { strings } from '../strings';
+import { strings, type Language } from '../strings';
 import { Badge, Wordmark } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Spinner } from '../ui/Spinner';
-import { spacing } from '../ui/theme';
+import { colors, radii, spacing } from '../ui/theme';
 import { useWideLayout } from '../ui/useWideLayout';
 import { styles } from './styles';
 
@@ -31,12 +31,16 @@ type Props = {
   busy: boolean;
   message?: string;
   notificationsOff: boolean;
+  language: Language;
+  onLanguageChange: (language: Language) => void;
   onPair: () => void;
   onForget: (id: string) => void;
   onOpen: (id: string) => void;
 };
 
-export function DesktopsScreen({ desktops, states, loading, busy, message, notificationsOff, onPair, onForget, onOpen }: Props) {
+export function DesktopsScreen({
+  desktops, states, loading, busy, message, notificationsOff, language, onLanguageChange, onPair, onForget, onOpen,
+}: Props) {
   const wide = useWideLayout();
   const disabled = loading || busy;
   const empty = !loading && !message && !desktops.length;
@@ -51,6 +55,21 @@ export function DesktopsScreen({ desktops, states, loading, busy, message, notif
           </View>
         </View>
         <Text accessibilityRole="header" style={styles.heading}>{strings.desktops}</Text>
+        <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={styles.badges}>
+          <Text style={styles.text}>{strings.languageSelector}</Text>
+          <View style={local.segments}>
+            {(['es', 'en'] as const).map((option) => {
+              const selected = language === option;
+              return (
+                <Pressable key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
+                  accessibilityState={{ selected, checked: selected }} style={[local.segment, selected && local.selected]}
+                  onPress={() => onLanguageChange(option)}>
+                  <Text style={selected ? local.selectedLabel : styles.text}>{strings.languageCode[option]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
       </Glass>
       {message && <Glass style={local.pane}>
         <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
@@ -99,5 +118,9 @@ const local = StyleSheet.create({
   content: { padding: spacing.xxl, gap: spacing.lg },
   wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
   pane: { padding: spacing.xl, gap: spacing.md },
+  segments: { flexDirection: 'row', backgroundColor: colors.well, borderRadius: radii.card },
+  segment: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: radii.card },
+  selected: { backgroundColor: colors.accent },
+  selectedLabel: { ...styles.text, color: colors.onAccent, fontWeight: 'bold' },
   details: { minWidth: 44, minHeight: 44, gap: spacing.md },
 });

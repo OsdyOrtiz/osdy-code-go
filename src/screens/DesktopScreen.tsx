@@ -41,7 +41,7 @@ export function DesktopScreen({
   const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
-  const [startErrors, setStartErrors] = useState<Record<string, string | undefined>>({});
+  const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
   const generation = connection.generation;
   const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
   const agentWorkspace = selectedAgent && workspaces?.find(({ tabs }) =>
@@ -87,7 +87,7 @@ export function DesktopScreen({
       // The inventory event supplies the newly started agents.
     } catch (error) {
       const code = error instanceof RemoteError ? error.code : undefined;
-      const message = code === 'not_found' ? strings.tabGone : code === 'not_ready' ? strings.tabNotReady : strings.startFailed;
+      const message = code === 'not_found' ? 'tabGone' : code === 'not_ready' ? 'tabNotReady' : 'startFailed';
       if (code !== 'disconnected') setStartErrors((previous) => ({ ...previous, [tabId]: message }));
     } finally {
       setStarting((previous) => ({ ...previous, [tabId]: false }));
@@ -158,35 +158,38 @@ export function DesktopScreen({
             {onHistory && <Button title={strings.history} variant="secondary"
               onPress={() => onHistory({ id: workspace.id, name: workspace.name }, generation)} />}
           </View>
-          {workspace.tabs.map((tab) => (
-            <View key={tab.id} style={styles.row}>
-              <Text style={styles.title}>{tab.title}</Text>
-              {!tab.started && (
-                <>
-                  <Button
-                    title={starting[tab.id] === true ? strings.startingTab : strings.startTab}
-                    variant="primary" disabled={starting[tab.id] === true}
-                    onPress={() => void startTab(tab.id)}
-                  />
-                  {typeof startErrors[tab.id] === 'string' && (
-                    <Text accessibilityLiveRegion="polite" style={styles.notice}>{startErrors[tab.id]}</Text>
-                  )}
-                </>
-              )}
-              {tab.agents.map((agent) => (
-                <Pressable key={agent.id} accessibilityRole="button" style={desktopStyles.agent}
-                  onPress={() => onOpen({ id: agent.id, title: agent.title })}>
-                  <Text style={styles.text}>{agent.title}</Text>
-                  <View style={styles.badges}>
-                    <AgentLightChip light={agent.light} />
-                    {agent.running && <Text style={desktopStyles.meta}>{strings.running}</Text>}
-                    {agent.mode && <Text style={desktopStyles.meta}>{strings.mode[agent.mode]}</Text>}
-                    <Text style={desktopStyles.meta}>{strings.pendingDialogs(dialogs.get(agent.id)?.length ?? 0)}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
-          ))}
+          {workspace.tabs.map((tab) => {
+            const startError = startErrors[tab.id];
+            return (
+              <View key={tab.id} style={styles.row}>
+                <Text style={styles.title}>{tab.title}</Text>
+                {!tab.started && (
+                  <>
+                    <Button
+                      title={starting[tab.id] === true ? strings.startingTab : strings.startTab}
+                      variant="primary" disabled={starting[tab.id] === true}
+                      onPress={() => void startTab(tab.id)}
+                    />
+                    {startError && (
+                      <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings[startError]}</Text>
+                    )}
+                  </>
+                )}
+                {tab.agents.map((agent) => (
+                  <Pressable key={agent.id} accessibilityRole="button" style={desktopStyles.agent}
+                    onPress={() => onOpen({ id: agent.id, title: agent.title })}>
+                    <Text style={styles.text}>{agent.title}</Text>
+                    <View style={styles.badges}>
+                      <AgentLightChip light={agent.light} />
+                      {agent.running && <Text style={desktopStyles.meta}>{strings.running}</Text>}
+                      {agent.mode && <Text style={desktopStyles.meta}>{strings.mode[agent.mode]}</Text>}
+                      <Text style={desktopStyles.meta}>{strings.pendingDialogs(dialogs.get(agent.id)?.length ?? 0)}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            );
+          })}
         </Glass>
       ))}
     </ScrollView>

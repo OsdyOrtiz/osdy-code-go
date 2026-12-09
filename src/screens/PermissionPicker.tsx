@@ -21,7 +21,9 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Results['set_permission_mode']>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<
+    'enrollBiometrics' | 'authenticationFailed' | 'modeFailed' | 'agentGone' | 'agentNotReady' | 'modeUnsupported'
+  >();
   const active = useRef(false);
   const changing = useRef(false);
 
@@ -42,7 +44,7 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
           const enrolled = await LocalAuthentication.hasHardwareAsync() && await LocalAuthentication.isEnrolledAsync();
           if (!active.current) return;
           if (!enrolled) {
-            setProblem(strings.enrollBiometrics);
+            setProblem('enrollBiometrics');
             return;
           }
           const authentication = await LocalAuthentication.authenticateAsync({
@@ -52,18 +54,18 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
           });
           if (!active.current) return;
           if (!authentication.success) {
-            setProblem(strings.authenticationFailed);
+            setProblem('authenticationFailed');
             return;
           }
         } catch {
-          if (active.current) setProblem(strings.authenticationFailed);
+          if (active.current) setProblem('authenticationFailed');
           return;
         }
       }
       const changed = await connection.request('set_permission_mode', { agentId, mode: next }, { generation });
       if (!active.current) return;
       if (!changed || !modes.includes(changed.mode) || typeof changed.persisted !== 'boolean') {
-        setProblem(strings.modeFailed);
+        setProblem('modeFailed');
         return;
       }
       setResult(changed);
@@ -71,8 +73,8 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
     } catch (error) {
       if (!active.current) return;
       const code = error instanceof RemoteError ? error.code : undefined;
-      setProblem(code === 'not_found' ? strings.agentGone : code === 'not_ready' ? strings.agentNotReady :
-        code === 'unsupported' ? strings.modeUnsupported : strings.modeFailed);
+      setProblem(code === 'not_found' ? 'agentGone' : code === 'not_ready' ? 'agentNotReady' :
+        code === 'unsupported' ? 'modeUnsupported' : 'modeFailed');
     } finally {
       changing.current = false;
       if (active.current) setBusy(false);
@@ -98,7 +100,7 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
       {result && <Text accessibilityLiveRegion="polite" style={styles.text}>
         {strings.mode[result.mode]} · {result.persisted ? strings.savedAsDefault : strings.notSavedAsDefault}
       </Text>}
-      {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{problem}</Text>}
+      {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
     </View>
   );
 }

@@ -16,7 +16,7 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale }:
   onStale: (requestId: string) => void;
 }) {
   const [value, setValue] = useState(dialog.kind === 'editor' ? dialog.prefill ?? '' : '');
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<'frameTooLarge' | 'agentNotReady' | 'answerFailed'>();
   const [busy, setBusy] = useState(false);
   const answering = useRef(false);
   const truncatedEditor = dialog.kind === 'editor' && dialog.truncated === true;
@@ -36,8 +36,8 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale }:
       if (code === 'stale_request' || code === 'not_found') {
         onStale(dialog.id);
       } else {
-        setProblem(code === 'too_large' ? strings.frameTooLarge :
-          code === 'not_ready' ? strings.agentNotReady : strings.answerFailed);
+        setProblem(code === 'too_large' ? 'frameTooLarge' :
+          code === 'not_ready' ? 'agentNotReady' : 'answerFailed');
         answering.current = false;
         setBusy(false);
       }
@@ -77,7 +77,7 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale }:
         )}
       {dialog.truncated && !truncatedEditor && <Text style={styles.notice}>{strings.cut}</Text>}
       <Button variant="ghost" title={strings.cancel} disabled={busy} onPress={() => void answer({ cancelled: true })} />
-      {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{problem}</Text>}
+      {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
     </ScrollView>
   );
 }

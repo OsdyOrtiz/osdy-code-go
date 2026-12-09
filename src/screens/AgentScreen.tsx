@@ -52,11 +52,13 @@ export function AgentScreen({
   dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack,
 }: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<'agentGone' | 'subscribeFailed'>();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [commandProblem, setCommandProblem] = useState<string>();
+  const [commandProblem, setCommandProblem] = useState<
+    'promptTooLong' | 'frameTooLarge' | 'agentGone' | 'agentNotReady' | 'promptFailed' | 'stopFailed'
+  >();
   const [switching, setSwitching] = useState(false);
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
@@ -82,7 +84,7 @@ export function AgentScreen({
     void connection.request('subscribe', { agentId }, { generation }).catch((error: unknown) => {
       if (!active || !awaitingSnapshot || generation !== connection.generation) return;
       const code = error instanceof RemoteError ? error.code : undefined;
-      setProblem(code === 'not_found' ? strings.agentGone : strings.subscribeFailed);
+      setProblem(code === 'not_found' ? 'agentGone' : 'subscribeFailed');
     });
     return () => {
       active = false;
@@ -97,8 +99,8 @@ export function AgentScreen({
     atBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 24;
   }
 
-  const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem;
-  const available = status === 'connected' && !gone && problem !== strings.agentGone;
+  const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem && strings[problem];
+  const available = status === 'connected' && !gone && problem !== 'agentGone';
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
   const ready = available && currentAgent?.state === 'ready';
   const running = currentAgent?.running ?? false;
@@ -106,7 +108,7 @@ export function AgentScreen({
   async function command(method: 'prompt' | 'stop') {
     if (!available || inFlight.current[method] || (method === 'prompt' ? !ready || !draft : !running)) return;
     if (method === 'prompt' && !fitsUtf8(draft, 900_000)) {
-      setCommandProblem(strings.promptTooLong);
+      setCommandProblem('promptTooLong');
       return;
     }
     const setBusy = method === 'prompt' ? setSending : setStopping;
@@ -122,15 +124,15 @@ export function AgentScreen({
       }
     } catch (error) {
       const code = error instanceof RemoteError ? error.code : undefined;
-      setCommandProblem(code === 'too_large' ? strings.frameTooLarge : code === 'not_found' ? strings.agentGone :
-        code === 'not_ready' ? strings.agentNotReady : method === 'prompt' ? strings.promptFailed : strings.stopFailed);
+      setCommandProblem(code === 'too_large' ? 'frameTooLarge' : code === 'not_found' ? 'agentGone' :
+        code === 'not_ready' ? 'agentNotReady' : method === 'prompt' ? 'promptFailed' : 'stopFailed');
     } finally {
       inFlight.current[method] = false;
       setBusy(false);
     }
   }
 
-  const showConversation = !gone && problem !== strings.agentGone;
+  const showConversation = !gone && problem !== 'agentGone';
   const activity = <>
     <Badge size={22} />
     {currentAgent && <Text style={consoleStyles.activity}>{running ? strings.light.working : strings.light.idle}</Text>}
@@ -261,7 +263,7 @@ export function AgentScreen({
                   icon={(color) => <Text style={[consoleStyles.sendIcon, { color }]}>↑</Text>}
                   onPress={() => void command('prompt')} />
               </View>
-              {commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{commandProblem}</Text>}
+              {commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>}
             </Glass>
           )}
         </View>
