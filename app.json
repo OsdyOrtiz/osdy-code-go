@@ -33,6 +33,12 @@
         }
       ]
     ],
-    "scheme": "osdycodego"
+    "scheme": "osdycodego",
+    "extra": {
+      "eas": {
+        "projectId": "5190bbef-8b62-41c8-8310-6004da5281b2"
+      }
+    },
+    "owner": "osdy09"
   }
 }
