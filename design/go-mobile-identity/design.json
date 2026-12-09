@@ -1,0 +1,27 @@
+{
+  "title": "Osdy Code Go \u2014 mobile identity",
+  "brief": "Rework the UX/UI so Osdy Code Go feels like Osdy Code Desktop on the phone, using the desktop's visual identity (Mapache Neon Tokyo theme, mascot, wordmark, transcript grammar), optimized for foldables (Galaxy Z Fold cover and inner screens).",
+  "artboards": [
+    {
+      "file": "01-desktop-mirror.html",
+      "title": "Desktop mirror \u2014 list + detail",
+      "tradeoff": "Zero learning curve for desktop users and a 1:1 mapping to the protocol; densest on the cover screen and navigation hides behind a drawer",
+      "width": 1440,
+      "height": 1230
+    },
+    {
+      "file": "02-agent-inbox.html",
+      "title": "Agent inbox \u2014 triage first",
+      "tradeoff": "Fastest to answer prompts across desktops and scales to many agents; departs from the desktop's workspace-first structure",
+      "width": 1440,
+      "height": 1230
+    },
+    {
+      "file": "03-neon-console.html",
+      "title": "Neon Tokyo console \u2014 brand-forward",
+      "tradeoff": "Strongest Osdy Code feeling and richest live view; costs blur rendering, contrast care over the sky, and may need protocol additions",
+      "width": 1440,
+      "height": 1230
+    }
+  ]
+}

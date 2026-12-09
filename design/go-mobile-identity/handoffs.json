@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "chosen": "03-neon-console.html",
+  "handoffs": {
+    "03-neon-console.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-09T16:23:31.510Z",
+      "startedAt": "2026-12-09T16:23:49.613Z",
+      "implementedAt": null
+    }
+  }
+}
