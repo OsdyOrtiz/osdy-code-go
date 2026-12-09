@@ -315,3 +315,109 @@ test('prompt rejects JSON escaping growth despite passing the raw text cap', () 
   press(current, strings.steer);
   expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
 });
+
+test('new socket subscribes anew and only its own cleanup can unsubscribe', () => {
+  const connection = connected();
+  const effects: Parameters<typeof useEffect>[0][] = [];
+  jest.mocked(useEffect).mockImplementation((effect) => { effects.push(effect); });
+  const methods = () => Socket.last.sent.slice(1).map((frame) => {
+    const { method, params } = JSON.parse(frame);
+    return [method, params];
+  });
+  screen(connection, agent);
+  const leaveOld = effects.shift()!();
+  expect(methods()).toEqual([['subscribe', { agentId: 'a1' }]]);
+  reconnect(connection);
+  leaveOld?.();
+  screen(connection, agent);
+  const leaveNew = effects.shift()!();
+  expect(methods()).toEqual([['subscribe', { agentId: 'a1' }]]);
+  leaveNew?.();
+  expect(methods()).toEqual([['subscribe', { agentId: 'a1' }], ['unsubscribe', { agentId: 'a1' }]]);
+  connection.close();
+});
+
+test('fresh inventory and replayed dialog can send on the new socket', async () => {
+  const connection = connected();
+  reconnect(connection);
+  const generation = connection.generation;
+  const slot = { value: undefined, set: jest.fn() };
+  state = [slot];
+  let inventoryEffect!: Parameters<typeof useEffect>[0];
+  jest.mocked(useEffect).mockImplementation((effect) => { inventoryEffect = effect; });
+  const desktopProps: Parameters<typeof DesktopScreen>[0] = {
+    name: 'Mac', status: 'connected', connection, listen: () => () => {},
+    dialogs: new Map([['a1', [confirm]]]), dialogGeneration: generation,
+    selectedAgent: agent, onBack: jest.fn(), onOpen: jest.fn(), onDropDialog: jest.fn(),
+  };
+  DesktopScreen(desktopProps);
+  const cleanupInventory = inventoryEffect();
+  const socket = Socket.last;
+  const list = JSON.parse(socket.sent[socket.sent.length - 1]!);
+  expect(list).toEqual({ id: '3', method: 'list_agents' });
+  socket.receive({ id: list.id, result: { workspaces: [{ id: 'w', name: 'W', root: '/w',
+    tabs: [{ id: 't', title: 'T', started: true, agents: [agent] }],
+  }] } });
+  await flush();
+  state = [{ value: slot.set.mock.lastCall![0], set: jest.fn() }];
+  const props = find(DesktopScreen(desktopProps), (node) => node.type === AgentScreen)!.props as unknown as Parameters<typeof AgentScreen>[0];
+  expect(props.inventoryGeneration).toBe(generation);
+  state = [ { value: undefined, set: jest.fn() }, { value: undefined, set: jest.fn() },
+    { value: 'Continue the task', set: jest.fn() } ];
+  const tree = AgentScreen(props);
+  press(tree, strings.steer);
+  press(tree, strings.stop);
+  const card = find(tree, (node) => node.type === DialogCard)!.props as unknown as Parameters<typeof DialogCard>[0];
+  press(DialogCard(card), strings.yes);
+  choose(connection, 'super-yolo');
+  await flush();
+  expect(socket.sent.slice(2).map((frame) => JSON.parse(frame))).toEqual([
+    { id: '4', method: 'prompt', params: { agentId: 'a1', text: 'Continue the task' } },
+    { id: '5', method: 'stop', params: { agentId: 'a1' } },
+    { id: '6', method: 'answer', params: { agentId: 'a1', requestId: 'req', confirmed: true } },
+    { id: '7', method: 'set_permission_mode', params: { agentId: 'a1', mode: 'super-yolo' } },
+  ]);
+  cleanupInventory?.();
+  connection.close();
+});
+
+test('pair increments generation before the connected callback can request inventory', async () => {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  let generation: number | undefined;
+  let inventory: ReturnType<typeof requestInventory> | undefined;
+  const requestInventory = () => connection.request('list_agents', undefined, { generation });
+  const connection = new Connection({ host: '100.64.0.1', port: 47615 }, {
+    pairing: { code: 'fixture', device: { name: 'Phone', platform: 'android' } },
+  }, { onStatus: (status) => {
+    if (status === 'connected') {
+      generation = connection.generation;
+      inventory = requestInventory();
+    }
+  } });
+  connection.start();
+  Socket.last.onopen!();
+  expect(connection.generation).toBe(0);
+  Socket.last.receive({ id: '1', result: { token: 'token', device: { id: 'd' }, desktop: { name: 'Mac', version: '1' } } });
+  expect(generation).toBe(1);
+  expect(JSON.parse(Socket.last.sent[1])).toEqual({ id: '2', method: 'list_agents' });
+  Socket.last.receive({ id: '2', result: { workspaces: [] } });
+  await expect(inventory).resolves.toEqual({ workspaces: [] });
+  connection.close();
+});
+
+test.each([0, 1])('prompt UI enforces 900,000 raw UTF-8 bytes plus %i', (overflow) => {
+  const connection = connected();
+  const text = '😀'.repeat(225_000) + 'x'.repeat(overflow);
+  const problem = jest.fn();
+  state = [undefined, undefined, text, false, false, undefined]
+    .map((value, index) => ({ value, set: index === 5 ? problem : jest.fn() }));
+  const tree = AgentScreen({ agentId: 'a1', title: agent.title, agent, gone: false, status: 'connected', connection,
+    inventoryGeneration: connection.generation, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
+  press(tree, strings.steer);
+  expect(problem.mock.calls).toEqual([[overflow ? strings.promptTooLong : undefined]]);
+  expect(Socket.last.sent.slice(1).map((frame) => {
+    const { id, method, params } = JSON.parse(frame);
+    return [id, method, params.agentId, new TextEncoder().encode(params.text).length];
+  })).toEqual(overflow ? [] : [['2', 'prompt', 'a1', 900_000]]);
+  connection.close();
+});
