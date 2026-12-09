@@ -1,0 +1,132 @@
+import { useEffect, useState } from 'react';
+import { Button, Pressable, ScrollView, Text, View } from 'react-native';
+import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import type { Agent, Workspace } from '../protocol';
+import { strings } from '../strings';
+import { AgentScreen } from './AgentScreen';
+import { isInventory, type Listen } from './remoteEvents';
+import { styles } from './styles';
+
+type Props = {
+  name: string;
+  status: ConnectionStatus;
+  connection: Connection;
+  listen: Listen;
+  selectedAgent?: Pick<Agent, 'id' | 'title'>;
+  onBack: () => void;
+  onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
+};
+
+const lightColor: Record<Agent['light'], string> = {
+  needs_you: '#ffc278',
+  working: '#85c9ff',
+  subagents: '#d8b8ff',
+  jobs: '#9cdec4',
+  idle: '#c5ccd7',
+};
+
+export function DesktopScreen({ name, status, connection, listen, selectedAgent, onBack, onOpen }: Props) {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [starting, setStarting] = useState<Record<string, boolean>>({});
+  const [startErrors, setStartErrors] = useState<Record<string, string | undefined>>({});
+
+  useEffect(() => {
+    setWorkspaces(undefined);
+    setLoadFailed(false);
+    if (status !== 'connected') return;
+
+    let active = true;
+    let receivedInventory = false;
+    const unlisten = listen(connection, ({ event, data }) => {
+      if (event !== 'agents_changed' || !isInventory(data)) return;
+      receivedInventory = true;
+      setWorkspaces(data.workspaces);
+      setLoadFailed(false);
+    });
+    void connection.request('list_agents').then((result) => {
+      if (!active || receivedInventory) return;
+      if (isInventory(result)) setWorkspaces(result.workspaces);
+      else setLoadFailed(true);
+    }, () => {
+      if (active && !receivedInventory) setLoadFailed(true);
+    });
+    return () => {
+      active = false;
+      unlisten();
+    };
+  }, [connection, listen, status]);
+
+  async function startTab(tabId: string) {
+    setStarting((previous) => ({ ...previous, [tabId]: true }));
+    setStartErrors((previous) => ({ ...previous, [tabId]: undefined }));
+    try {
+      await connection.request('start_tab', { tabId });
+      // The inventory event supplies the newly started agents.
+    } catch (error) {
+      const code = error instanceof RemoteError ? error.code : undefined;
+      const message = code === 'not_found' ? strings.tabGone : code === 'not_ready' ? strings.tabNotReady : strings.startFailed;
+      if (code !== 'disconnected') setStartErrors((previous) => ({ ...previous, [tabId]: message }));
+    } finally {
+      setStarting((previous) => ({ ...previous, [tabId]: false }));
+    }
+  }
+
+  if (selectedAgent) {
+    const agent = workspaces?.flatMap(({ tabs }) => tabs).flatMap(({ agents }) => agents)
+      .find(({ id }) => id === selectedAgent.id);
+    return (
+      <AgentScreen
+        key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
+        gone={status === 'connected' && workspaces !== undefined && !agent}
+        status={status} connection={connection} listen={listen} onBack={onBack}
+      />
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Button title={strings.back} onPress={onBack} />
+      <Text style={styles.heading}>{name}</Text>
+      {status !== 'connected' ? <Text style={styles.text}>{strings.status[status]}</Text> :
+        loadFailed ? <Text style={styles.notice}>{strings.workspacesFailed}</Text> :
+        !workspaces ? <Text style={styles.text}>{strings.workspacesLoading}</Text> :
+        workspaces.length === 0 ? <Text style={styles.text}>{strings.workspacesEmpty}</Text> :
+        workspaces.map((workspace) => (
+          <View key={workspace.id} style={styles.stack}>
+            <Text accessibilityRole="header" style={styles.title}>{workspace.name}</Text>
+            {workspace.tabs.map((tab) => (
+              <View key={tab.id} style={styles.row}>
+                <Text style={styles.title}>{tab.title}</Text>
+                {!tab.started && (
+                  <>
+                    <Button
+                      title={starting[tab.id] === true ? strings.startingTab : strings.startTab}
+                      disabled={starting[tab.id] === true}
+                      onPress={() => void startTab(tab.id)}
+                    />
+                    {typeof startErrors[tab.id] === 'string' && (
+                      <Text accessibilityLiveRegion="polite" style={styles.notice}>{startErrors[tab.id]}</Text>
+                    )}
+                  </>
+                )}
+                {tab.agents.map((agent) => (
+                  <Pressable key={agent.id} accessibilityRole="button" style={styles.stack}
+                    onPress={() => onOpen({ id: agent.id, title: agent.title })}>
+                    <Text style={styles.text}>{agent.title}</Text>
+                    <View style={styles.badges}>
+                      <Text style={[styles.chip, { backgroundColor: lightColor[agent.light] }]}>
+                        {strings.light[agent.light]}
+                      </Text>
+                      {agent.running && <Text style={styles.text}>{strings.running}</Text>}
+                      {agent.mode && <Text style={styles.text}>{strings.mode[agent.mode]}</Text>}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ))}
+          </View>
+        ))}
+    </ScrollView>
+  );
+}

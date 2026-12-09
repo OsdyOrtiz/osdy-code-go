@@ -1,19 +1,28 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { AppState, Platform, SafeAreaView, StatusBar as NativeStatusBar, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, BackHandler, Platform, SafeAreaView, StatusBar as NativeStatusBar, View } from 'react-native';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
+import type { Agent } from './src/protocol';
 import type { PairingQr } from './src/qr';
+import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
 import { PairingScreen } from './src/screens/PairingScreen';
+import type { Listen, RemoteFrame } from './src/screens/remoteEvents';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
 import { strings } from './src/strings';
 
-type Screen = { kind: 'desktops' | 'scan' } | { kind: 'pairing'; name: string; status: ConnectionStatus };
+type Screen =
+  | { kind: 'desktops' | 'scan' }
+  | { kind: 'pairing'; name: string; status: ConnectionStatus }
+  | { kind: 'desktop'; id: string }
+  | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> };
+const root: Screen = { kind: 'desktops' };
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>({ kind: 'desktops' });
+  const [stack, setStack] = useState<Screen[]>([root]);
+  const screen = stack[stack.length - 1];
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
   const [loading, setLoading] = useState(true);
@@ -22,6 +31,19 @@ export default function App() {
   const connections = useRef(new Map<string, Connection>());
   const pairing = useRef<Connection | null>(null);
   const writing = useRef(false);
+  const listeners = useRef(new Set<(source: Connection, frame: RemoteFrame) => void>());
+
+  const listen: Listen = useCallback((connection, listener) => {
+    const relay = (source: Connection, frame: RemoteFrame) => {
+      if (source === connection) listener(frame);
+    };
+    listeners.current.add(relay);
+    return () => { listeners.current.delete(relay); };
+  }, []);
+
+  const dispatch = useCallback((source: Connection, frame: RemoteFrame) => {
+    for (const listener of listeners.current) listener(source, frame);
+  }, []);
 
   function showState(id: string, state: DesktopState) {
     setStates((current) => new Map(current).set(id, state));
@@ -45,6 +67,7 @@ export default function App() {
                 state = { ...state, status };
                 if (open.get(desktop.id) === connection) showState(desktop.id, state);
               },
+              onEvent: (frame) => dispatch(connection, frame),
               onOpened: ({ desktop: info }) => {
                 state = { ...state, info };
                 if (open.get(desktop.id) === connection) showState(desktop.id, state);
@@ -78,7 +101,7 @@ export default function App() {
       pending?.close();
       for (const connection of all) connection.close();
     };
-  }, []);
+  }, [dispatch]);
 
   function closeSaved(id: string) {
     const connection = connections.current.get(id);
@@ -91,13 +114,20 @@ export default function App() {
     });
   }
 
-  function cancel() {
-    if (writing.current) return;
+  const back = useCallback(() => {
+    if (screen.kind === 'desktops') return false;
+    if (writing.current) return true;
     const connection = pairing.current;
     pairing.current = null;
     connection?.close();
-    setScreen({ kind: 'desktops' });
-  }
+    setStack((current) => current.length > 1 ? current.slice(0, -1) : current);
+    return true;
+  }, [screen.kind]);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', back);
+    return () => subscription.remove();
+  }, [back]);
 
   function pair({ host, port, name, code }: PairingQr) {
     if (pairing.current) return;
@@ -112,8 +142,9 @@ export default function App() {
       onStatus: (status) => {
         state = { ...state, status };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
-        else if (pairing.current === connection) setScreen({ kind: 'pairing', name, status });
+        else if (pairing.current === connection) setStack([root, { kind: 'pairing', name, status }]);
       },
+      onEvent: (frame) => dispatch(connection, frame),
       onOpened: ({ desktop: info }) => {
         state = { ...state, info };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
@@ -140,7 +171,7 @@ export default function App() {
           } finally {
             if (pairing.current === connection) {
               pairing.current = null;
-              setScreen({ kind: 'desktops' });
+              setStack([root]);
               setBusy(false);
             }
             writing.current = false;
@@ -149,7 +180,7 @@ export default function App() {
       },
     });
     pairing.current = connection;
-    setScreen({ kind: 'pairing', name, status: 'connecting' });
+    setStack([root, { kind: 'pairing', name, status: 'connecting' }]);
     connection.start();
   }
 
@@ -170,21 +201,38 @@ export default function App() {
     }
   }
 
+  const desktopRoute = stack.find((route) => route.kind === 'desktop');
+  const desktop = desktopRoute && desktops.find(({ id }) => id === desktopRoute.id);
+  const connection = desktop && connections.current.get(desktop.id);
+  const state = desktop && states.get(desktop.id);
+
   return (
     <SafeAreaView style={styles.app}>
       <StatusBar style="light" />
       <View style={{ flex: 1, paddingTop: Platform.OS === 'android' ? NativeStatusBar.currentHeight : 0 }}>
-        {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={cancel} /> :
+        {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
           screen.kind === 'pairing' ? (
-            <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={cancel} />
+            <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
+          ) : desktop && connection && state ? (
+            <DesktopScreen
+              key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
+              connection={connection} listen={listen} onBack={back}
+              selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
+              onOpen={(agent) => setStack((current) => current[current.length - 1].kind === 'desktop'
+                ? [...current, { kind: 'agent', agent }] : current)}
+            />
           ) : (
             <DesktopsScreen
               desktops={desktops} states={states} loading={loading} busy={busy} message={message}
               onForget={(id) => void forget(id)}
+              onOpen={(id) => {
+                if (writing.current || states.get(id)?.status !== 'connected') return;
+                setStack((current) => current.length === 1 ? [...current, { kind: 'desktop', id }] : current);
+              }}
               onPair={() => {
                 if (writing.current) return;
                 setMessage(undefined);
-                setScreen({ kind: 'scan' });
+                setStack((current) => current.length === 1 ? [...current, { kind: 'scan' }] : current);
               }}
             />
           )}

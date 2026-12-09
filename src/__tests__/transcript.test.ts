@@ -1,0 +1,64 @@
+import { reduceTranscript } from '../transcript';
+import type { Item } from '../protocol';
+
+const agentId = 'a3';
+const first: Item = { kind: 'user', text: 'First' };
+const second: Item = { kind: 'message', text: 'Second' };
+const replacement: Item = { kind: 'message', text: 'Replacement' };
+
+function snapshot(epoch: number, omitted: number, items: Item[]) {
+  return { event: 'snapshot', data: { agentId, epoch, omitted, items } } as const;
+}
+
+function patch(epoch: number, from: number, items: Item[], running: boolean) {
+  return { event: 'patch', data: { agentId, epoch, from, items, running } } as const;
+}
+
+function initial() {
+  return reduceTranscript(undefined, snapshot(1, 12, [first, second]))!;
+}
+
+it('replaces the transcript on snapshot, preserving running from the last patch', () => {
+  const state = initial();
+  expect(state).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false });
+  const running = reduceTranscript(state, patch(1, 14, [], true));
+  const fitted = reduceTranscript(running, snapshot(1, 13, [replacement]));
+  expect(fitted).toStrictEqual({ epoch: 1, omitted: 13, items: [replacement], running: true });
+  expect(reduceTranscript(fitted, snapshot(2, 0, []))).toStrictEqual({
+    epoch: 2, omitted: 0, items: [], running: true,
+  });
+});
+
+it('ignores a patch from another epoch', () => {
+  const state = initial();
+  expect(reduceTranscript(state, patch(2, 12, [replacement], true))).toBe(state);
+  expect(state).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false });
+});
+
+it('uses the absolute from index to replace the suffix, including at the omitted boundary', () => {
+  const state = initial();
+  const patched = reduceTranscript(state, patch(1, 13, [replacement], true));
+  expect(patched).toStrictEqual({ epoch: 1, omitted: 12, items: [first, replacement], running: true });
+  expect(reduceTranscript(patched, patch(1, 12, [second], false))).toStrictEqual({
+    epoch: 1, omitted: 12, items: [second], running: false,
+  });
+  expect(state).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false });
+});
+
+it.each([11, 15])('ignores an out-of-range patch from %i', (from) => {
+  const state = initial();
+  expect(reduceTranscript(state, patch(1, from, [replacement], true))).toBe(state);
+  expect(state).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false });
+});
+
+it('only updates running for an empty patch at the end', () => {
+  const state = initial();
+  const running = reduceTranscript(state, patch(1, 14, [], true));
+  expect(running).toStrictEqual({ ...state, running: true });
+  expect(running?.items).toBe(state.items);
+  expect(reduceTranscript(running, patch(1, 14, [], false))).toStrictEqual(state);
+});
+
+it('ignores a patch received before any snapshot', () => {
+  expect(reduceTranscript(undefined, patch(1, 0, [first], true))).toBeUndefined();
+});
