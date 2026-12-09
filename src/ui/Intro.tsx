@@ -2,8 +2,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { Badge } from './brand/Badge';
-import { GlyphWordmark, glyphCursorX, wordmarkOffset } from './brand/GlyphWordmark';
+import { Badge, badgeLift } from './brand/Badge';
+import { BrandParticle } from './brand/BrandParticle';
+import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWordmark';
 import { timing } from './brand/motion';
 import { colors } from './theme';
 import { useReducedMotion } from './useReducedMotion';
@@ -12,11 +13,13 @@ import { useReducedMotion } from './useReducedMotion';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const copy = {
-  es: { skip: 'Saltar intro', hint: 'Tocá para empezar' },
-  en: { skip: 'Skip intro', hint: 'Tap to start' },
+  es: { skip: 'Saltar intro', hint: 'Tocá para empezar', badge: 'Mapache: soltar huellitas y notas' },
+  en: { skip: 'Skip intro', hint: 'Tap to start', badge: 'Raccoon: release paws and notes' },
 };
 const tagline = ['Conocimiento de Senior,', 'Corazón de Junior'];
 const badgeSize = 148;
+const badgeMinTarget = 44;
+const wordmarkGap = 18;
 const readinessTimeoutMs = 1000;
 const writeAt = 150;
 const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
@@ -27,10 +30,10 @@ const heartAt = 3200;
 const finalAt = 4600;
 const charDelay = 25;
 const spring = Easing.bezier(.34, 1.56, .64, 1);
-const particles = [
-  { glyph: '🐾︎', color: colors.accent }, { glyph: '♪', color: colors.amber },
-  { glyph: '♫', color: colors.wordmarkOsdy }, { glyph: '🐾︎', color: '#7dcfff' },
-];
+const burstStart = 50;
+const burstGap = 60;
+const burstSize = 6;
+const decorative = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 const glyphCount = (keys: number) => keys - Number(keys > spaceKey);
 const cursorAt = (keys: number) => glyphCursorX(glyphCount(keys)) + (keys === spaceKey + 1 ? 60 : 0);
 const stars = Array.from({ length: 46 }, (_, i) => ({
@@ -77,56 +80,53 @@ function RiseLine({ text, delay, play, composed, fontSize, lineHeight }: {
   );
 }
 
-function PixelHeart({ play, composed, scale }: { play: boolean; composed: boolean; scale: number }) {
+function PixelHeart({ play, composed, reduced, scale }: { play: boolean; composed: boolean; reduced: boolean; scale: number }) {
   const [drop] = useState(() => new Animated.Value(0));
   const [beat] = useState(() => new Animated.Value(0));
+  const [landed, setLanded] = useState(false);
+  const beating = !reduced && (composed || landed);
   useEffect(() => {
     if (!play) return;
     drop.setValue(0);
-    beat.setValue(0);
-    const motion = Animated.parallel([
-      timing(drop, 1, 450, heartAt, spring),
-      timing(beat, 1, 950, heartAt + 450, Easing.inOut(Easing.ease)),
-    ]);
-    motion.start();
+    setLanded(false);
+    const motion = timing(drop, 1, 450, heartAt, spring);
+    motion.start(({ finished }) => { if (finished) setLanded(true); });
     return () => motion.stop();
-  }, [beat, drop, play]);
+  }, [drop, play]);
+  useEffect(() => {
+    if (!beating) return;
+    beat.setValue(0);
+    const loop = Animated.loop(timing(beat, 1, 1200));
+    loop.start();
+    return () => loop.stop();
+  }, [beat, beating]);
   return (
     <Animated.View style={[styles.heart, !composed && {
       opacity: drop.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
-      transform: [
-        { translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [-40, 0] }) },
-        { scale: beat.interpolate({ inputRange: [0, .15, .3, 1], outputRange: [1, 1.14, 1, 1] }) },
-      ],
+      transform: [{ translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [-40, 0] }) }],
     }]}>
-      <Svg width={44 * scale} height={40 * scale} viewBox="0 0 11 10">
-        <Path fill="#f7768e" d="M1 1h3v1h1v1h1V2h1V1h3v1h1v3h-1v1h-1v1H8v1H7v1H4V8H3V7H2V6H1V5H0V2h1z" />
-        <Rect x={2} y={2} width={1} height={1} fill="#ffb3c1" />
-      </Svg>
+      <Animated.View style={beating ? { transform: [{
+        scale: beat.interpolate({ inputRange: [0, .08, .16, .26, .38, 1], outputRange: [1, 1.14, 1, 1.07, 1, 1] }),
+      }] } : undefined}>
+        <Svg width={44 * scale} height={40 * scale} viewBox="0 0 11 10">
+          <Path fill="#f7768e" d="M1 1h3v1h1v1h1V2h1V1h3v1h1v3h-1v1h-1v1H8v1H7v1H4V8H3V7H2V6H1V5H0V2h1z" />
+          <Rect x={2} y={2} width={1} height={1} fill="#ffb3c1" />
+        </Svg>
+      </Animated.View>
     </Animated.View>
   );
 }
 
-function Particle({ index, x, y, dx, dy, delay, duration, size }: {
-  index: number; x: number; y: number; dx: number; dy: number; delay: number; duration: number; size: number;
+function MouthBurst({ x, size, automatic, hopTime = Infinity }: {
+  x: number; size: number; automatic?: boolean; hopTime?: number;
 }) {
-  const [progress] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    const flight = timing(progress, 1, duration, delay);
-    flight.start();
-    return () => flight.stop();
-  }, [delay, duration, progress]);
-  const { glyph, color } = particles[index % particles.length];
-  const track = (outputRange: number[]) => progress.interpolate({ inputRange: [0, .15, .4, .8, 1], outputRange });
-  return (
-    <Animated.View style={{ position: 'absolute', left: x, top: y, opacity: track([0, 1, 1, 1, 0]),
-      transform: [
-        { translateX: track([0, .386 * dx, .784 * dx, .992 * dx, dx]) },
-        { translateY: track([0, .386 * dy, .784 * dy, .992 * dy, dy]) },
-        { scale: track([.4, 1, 1, 1, 1]) },
-      ],
-    }}><Text allowFontScaling={false} style={{ color, fontSize: size, fontWeight: '800' }}>{glyph}</Text></Animated.View>
-  );
+  return Array.from({ length: burstSize }, (_, i) => {
+    const spread = i * burstGap;
+    const afterKey = automatic ? burstStart + spread : hopTime + spread;
+    const delay = automatic ? landedAt + afterKey : spread;
+    return <BrandParticle key={i} index={keyTimes.length + i} x={x}
+      y={size * 260 / 384 - badgeLift(afterKey)} scale={size / 48} delay={delay} mouth />;
+  });
 }
 
 function Hint({ text, reduced }: { text: string; reduced: boolean }) {
@@ -138,7 +138,7 @@ function Hint({ text, reduced }: { text: string; reduced: boolean }) {
     return () => loop.stop();
   }, [pulse, reduced]);
   return (
-    <Animated.View style={[styles.hint, !reduced && { transform: [{
+    <Animated.View pointerEvents="none" {...decorative} style={[styles.hint, !reduced && { transform: [{
       scale: pulse.interpolate({ inputRange: [0, .5, 1], outputRange: [1, 1.05, 1] }),
     }] }]}><Text style={styles.hintText}>{text}</Text></Animated.View>
   );
@@ -157,6 +157,8 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   const [phase, setPhase] = useState<'playing' | 'waiting' | 'done'>('playing');
   const [step, setStep] = useState(0);
   const [breathe, setBreathe] = useState(false);
+  const [burst, setBurst] = useState<{ id: number; hopTime: number }>();
+  const keyLandedAt = useRef(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
   const splashHidden = useRef(false);
@@ -199,7 +201,10 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
     const appear = timing(entrance, 1, 350, 0, Easing.out(Easing.cubic));
     appear.start();
     const timers = [
-      ...keyTimes.map((time, i) => setTimeout(() => setStep(i + 1), time)),
+      ...keyTimes.map((time, i) => setTimeout(() => {
+        if (time === landedAt) keyLandedAt.current = Date.now();
+        setStep(i + 1);
+      }, time)),
       setTimeout(() => setBreathe(true), landedAt + 1500),
       setTimeout(() => setPhase('waiting'), finalAt),
     ];
@@ -224,57 +229,61 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   };
 
   if (phase === 'done') return null;
-  const { hint, skip } = copy[language];
+  const { hint, skip, badge } = copy[language];
   const key = composed ? keyTimes.length : step;
   const landed = play && key === keyTimes.length;
   return (
     <Animated.View style={[styles.overlay, { opacity }]} accessibilityViewIsModal>
       <Sky />
+      {/* Sibling buttons keep the badge independently reachable and prevent a badge press from starting the app. */}
       <Pressable accessible accessibilityRole="button" accessibilityLabel={composed ? hint : skip}
-        onPress={tap} onLayout={() => setLaidOut(true)} style={styles.pressable}>
-        <View style={styles.stage} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Animated.View style={composed ? undefined : { opacity: entrance, transform: [{
+        onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />
+      <View style={styles.stage} pointerEvents="box-none">
+        <Pressable accessible accessibilityRole="button" accessibilityLabel={badge} style={styles.badge}
+          onPress={() => {
+            if (reduced) return;
+            const hopTime = landed ? Date.now() - keyLandedAt.current : Infinity;
+            setBurst((previous) => ({ id: (previous?.id ?? 0) + 1, hopTime }));
+          }}>
+          <Animated.View pointerEvents="none" {...decorative} style={composed ? undefined : { opacity: entrance, transform: [{
             scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [.9, 1] }),
           }] }}>
-            <Badge size={logoSize} onLoadEnd={() => setBadgeSettled(true)} landed={landed} comet={play} />
+            <Badge size={logoSize} onLoadEnd={() => setBadgeSettled(true)} landed={landed} comet />
           </Animated.View>
-          <View style={styles.wordmark}>
-            <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
-              cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
-          </View>
-          <View style={styles.finale}>
-            <View style={styles.tagline}>
-              {tagline.map((line, i) => (
-                <RiseLine key={line} text={line} delay={taglineAt + (i ? tagline[0].length * charDelay : 0)}
-                  play={play} composed={composed} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
-              ))}
-            </View>
-            <PixelHeart play={play} composed={composed} scale={artScale} />
-          </View>
-          {play && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {keyTimes.map((time, i) => i === spaceKey ? null : (
-              <Particle key={time} index={i} x={(width - wordmarkWidth) / 2 + wordmarkOffset(cursorAt(i + 1), wordmarkWidth)}
-                y={logoSize + 28} dx={(i % 5 - 2) * 9} dy={-50 - (i % 4) * 9} delay={time} duration={1100} size={14} />
-            ))}
-            {Array.from({ length: 14 }, (_, i) => {
-              const angle = -Math.PI / 2 + (i / 13 - .5) * 2.6;
-              return <Particle key={i} index={i} x={width / 2} y={logoSize * 260 / 384}
-                dx={Math.cos(angle) * (90 + i % 3 * 30)} dy={Math.sin(angle) * (80 + i % 4 * 22)}
-                delay={landedAt + 450 + i * 60} duration={1700} size={18 + i % 3 * 4} />;
-            })}
-          </View>}
+        </Pressable>
+        <View pointerEvents="none" {...decorative} style={styles.wordmark}>
+          <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
+            cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
         </View>
-        {composed && <Hint text={hint} reduced={reduced} />}
-      </Pressable>
+        <View pointerEvents="none" {...decorative} style={styles.finale}>
+          <View style={styles.tagline}>
+            {tagline.map((line, i) => (
+              <RiseLine key={line} text={line} delay={taglineAt + (i ? tagline[0].length * charDelay : 0)}
+                play={play} composed={composed} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
+            ))}
+          </View>
+          <PixelHeart play={play} composed={composed} reduced={reduced} scale={artScale} />
+        </View>
+        {!reduced && <View pointerEvents="none" {...decorative} style={StyleSheet.absoluteFill}>
+          {play && keyTimes.map((time, i) => {
+            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth);
+            return <BrandParticle key={time} index={i} x={(width - wordmarkWidth) / 2 + cursor.x}
+              y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={wordmarkWidth / 122} delay={time} />;
+          })}
+          {play && <MouthBurst x={width / 2} size={logoSize} automatic />}
+          {burst && <MouthBurst key={burst.id} x={width / 2} size={logoSize} hopTime={burst.hopTime} />}
+        </View>}
+      </View>
+      {composed && <Hint text={hint} reduced={reduced} />}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, zIndex: 1 },
-  pressable: { flex: 1, minWidth: 44, minHeight: 44, justifyContent: 'center', paddingBottom: 40 },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, zIndex: 1, justifyContent: 'center', paddingBottom: 40 },
   stage: { alignItems: 'center' },
-  wordmark: { marginTop: 18 },
+  badge: { minWidth: badgeMinTarget, minHeight: badgeMinTarget, alignItems: 'center' },
+  wordmark: { marginTop: wordmarkGap },
   finale: { alignItems: 'center', marginTop: 26 },
   tagline: { marginTop: 6 },
   line: { flexDirection: 'row', justifyContent: 'center' },

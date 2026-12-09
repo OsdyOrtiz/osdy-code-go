@@ -10,10 +10,15 @@ const viewBox = { x: 4, y: 45, width: 1130, height: 229 };
 const initialCursor = 14;
 const cursorWidth = 98;
 const cursorHeight = 17.45;
+const cursorTop = 224.7;
 type CursorMode = 'typing' | 'hold' | 'breathe';
 
 export const wordmarkHeight = (width: number) => width * viewBox.height / viewBox.width;
-export const wordmarkOffset = (x: number, width: number) => (x - viewBox.x) * width / viewBox.width;
+const wordmarkOffset = (x: number, width: number) => (x - viewBox.x) * width / viewBox.width;
+export const glyphCursorCenter = (x: number, width: number) => ({
+  x: wordmarkOffset(x + cursorWidth / 2, width),
+  y: (cursorTop + cursorHeight / 2 - viewBox.y) * width / viewBox.width,
+});
 export const glyphCursorX = (count: number) => wordmarkGlyphs[count - 1]?.cursor ?? initialCursor;
 
 export function GlyphWordmark({ width, visibleGlyphs, cursorX = glyphCursorX(visibleGlyphs), cursorMode = 'hold' }: {
@@ -47,7 +52,7 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX = glyphCursorX(vis
         ))}
       </Svg>
       <Animated.View style={{ position: 'absolute', left: wordmarkOffset(cursorX, width),
-        top: (224.7 - viewBox.y) * scale, opacity }}>
+        top: (cursorTop - viewBox.y) * scale, opacity }}>
         <Svg width={cursorWidth * scale} height={cursorHeight * scale} viewBox="0 0 98 17.45">
           <Rect width={cursorWidth} height={cursorHeight} fill={colors.amber} />
         </Svg>

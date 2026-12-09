@@ -1,6 +1,6 @@
 import { hideAsync, preventAutoHideAsync } from 'expo-splash-screen';
 import { act } from 'react';
-import { Animated } from 'react-native';
+import { Animated, processColor } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { Badge, Wordmark } from '../Brand';
 import { Intro } from '../Intro';
@@ -43,7 +43,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.mocked(hideAsync).mockClear();
   jest.mocked(Animated.timing).mockClear();
-  jest.mocked(Animated.loop).mockReturnValue({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });
+  jest.mocked(Animated.loop).mockReset().mockImplementation(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() }));
   jest.mocked(useReducedMotion).mockReturnValue(false);
   root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
 });
@@ -64,6 +64,12 @@ const paths = () => find('RNSVGPath').map((node) => node.props.d);
 const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
 const layout = () => act(() => find('Pressable')[0].props.onLayout());
 const press = () => act(() => find('Pressable')[0].props.onPress());
+const particleInk = ['#bb9af7', '#7652a4', '#7dcfff', '#386b92'].map(processColor);
+const particlePixels = () => find('RNSVGRect').filter(({ props }) => particleInk.includes(props.fill?.payload));
+const particleColors = () => particlePixels().map(({ props }) => props.fill.payload);
+const badgeButton = (language: 'es' | 'en') => find('Pressable').find(({ props }) => props.accessibilityLabel ===
+  (language === 'es' ? 'Mapache: soltar huellitas y notas' : 'Raccoon: release paws and notes'));
+const pressBadge = (language: 'es' | 'en') => act(() => badgeButton(language)!.props.onPress());
 const title = 'Osdy Code:';
 const tagline = ['Conocimiento de Senior,', 'Corazón de Junior'];
 
@@ -120,6 +126,94 @@ test('the first tap composes the finale and the second fades for 600 ms before c
   expect(onDone).toHaveBeenCalledTimes(1);
 });
 
+test('typing and landing emit SVG paw and note pixels instead of text glyphs', () => {
+  openIntro();
+  layout();
+  advance(409);
+  expect(particlePixels()).toHaveLength(0);
+  advance(1);
+  expect([...new Set(particleColors())]).toEqual(['#7652a4', '#bb9af7'].map(processColor));
+  advance(320);
+  expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
+  expect(labels().join('')).not.toMatch(/[🐾♪♫]/u);
+  advance(769);
+  const beforeBurst = particlePixels().length;
+  advance(1);
+  expect(particlePixels().length).toBeGreaterThan(beforeBurst);
+  advance(1699);
+  expect(particlePixels().length).toBeGreaterThan(0);
+  advance(1);
+  expect(particlePixels()).toHaveLength(0);
+});
+
+test('the separate badge button releases a burst without skipping or starting, including on the finale', () => {
+  const onDone = openIntro('en');
+  layout();
+  const badge = badgeButton('en');
+  expect(badge?.props).toMatchObject({ accessible: true, accessibilityRole: 'button' });
+  expect(find('Pressable')[0].children).toHaveLength(0);
+  pressBadge('en');
+  advance(120);
+  expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
+  expect(labels()).not.toContain('Tap to start');
+  expect(onDone).not.toHaveBeenCalled();
+
+  press();
+  expect(labels()).toContain('Tap to start');
+  pressBadge('en');
+  advance(120);
+  expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
+  const beforeRestart = particlePixels().length;
+  pressBadge('en');
+  expect(particlePixels().length).toBeLessThan(beforeRestart);
+  advance(120);
+  expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
+  advance(1800);
+  expect(particlePixels()).toHaveLength(0);
+  expect(onDone).not.toHaveBeenCalled();
+  press();
+  advance(600);
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
+test('the heart starts a native heartbeat loop after landing and keeps it through the final frame', () => {
+  openIntro();
+  layout();
+  const beatTiming = () => jest.mocked(Animated.timing).mock.calls.findIndex(([, config]) => config.duration === 1200);
+  advance(3649);
+  expect(beatTiming()).toBe(-1);
+  advance(1);
+  const timingIndex = beatTiming();
+  expect(timingIndex).toBeGreaterThanOrEqual(0);
+  expect(jest.mocked(Animated.timing).mock.calls[timingIndex][1]).toMatchObject({ useNativeDriver: true });
+  const loopIndex = jest.mocked(Animated.loop).mock.calls.findIndex(([animation]) =>
+    animation === jest.mocked(Animated.timing).mock.results[timingIndex].value);
+  expect(loopIndex).toBeGreaterThanOrEqual(0);
+  const loop = jest.mocked(Animated.loop).mock.results[loopIndex].value;
+  expect(loop.start).toHaveBeenCalledTimes(1);
+  advance(950);
+  expect(labels()).toContain('Tocá para empezar');
+  advance(2400);
+  expect(loop.stop).not.toHaveBeenCalled();
+  press();
+  advance(600);
+  expect(loop.stop).toHaveBeenCalledTimes(1);
+});
+
+test('the comet stays mounted from the first frame through the finale with a landing flash', () => {
+  openIntro();
+  const core = () => find('View').find(({ props }) =>
+    Array.isArray(props.style) && props.style[1]?.backgroundColor === '#fff');
+  expect(core()).toBeDefined();
+  layout();
+  advance(1450);
+  expect(core()).toBeDefined();
+  expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 900, useNativeDriver: true }));
+  advance(3150);
+  expect(labels()).toContain('Tocá para empezar');
+  expect(core()).toBeDefined();
+});
+
 test('reduced motion shows the static finale and hint until one tap completes it immediately', () => {
   jest.mocked(useReducedMotion).mockReturnValue(true);
   const onDone = openIntro();
@@ -128,6 +222,10 @@ test('reduced motion shows the static finale and hint until one tap completes it
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
   expect(Animated.timing).not.toHaveBeenCalled();
+  expect(Animated.loop).not.toHaveBeenCalled();
+  pressBadge('es');
+  expect(particlePixels()).toHaveLength(0);
+  expect(onDone).not.toHaveBeenCalled();
   press();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(find('Pressable')).toEqual([]);
