@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, FlatList, Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
 import type { Agent, Results, Session, Workspace } from '../protocol';
 import { appendPage } from '../sessions';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
+import { Glass } from '../ui/Glass';
+import { Spinner } from '../ui/Spinner';
+import { colors, radii, spacing, typeSize } from '../ui/theme';
+import { useWideLayout } from '../ui/useWideLayout';
 import { isSessionPage, isSessionResumed } from './remoteEvents';
 import { styles } from './styles';
 
@@ -95,32 +100,61 @@ export function SessionsScreen({ workspace, connection, generation, onBack, onRe
 
   const cursor = page?.nextCursor;
   return (
-    <FlatList
-      data={page?.sessions}
-      contentContainerStyle={styles.content}
-      keyExtractor={(session) => session.id}
-      ListHeaderComponent={<View style={styles.stack}>
-        <Button title={strings.back} onPress={onBack} />
-        <Text accessibilityRole="header" style={styles.heading}>{strings.history}</Text>
-        <Text style={styles.title}>{name}</Text>
-      </View>}
-      renderItem={({ item }) => (
-        <Pressable accessibilityRole="button" style={styles.row} disabled={busy} onPress={() => void resume(item)}>
-          <Text style={styles.title}>{item.title}</Text>
-          <View style={styles.badges}>
-            <Text style={styles.text}>{new Date(item.modified).toLocaleString()}</Text>
-            {item.messageCount !== undefined && <Text style={styles.text}>{strings.sessionMessages(item.messageCount)}</Text>}
-            {item.tabId !== undefined && <Text style={styles.text}>{strings.sessionOpen}</Text>}
-          </View>
-        </Pressable>
-      )}
-      ListEmptyComponent={page && !busy && !problem ? <Text style={styles.text}>{strings.historyEmpty}</Text> : undefined}
-      ListFooterComponent={<View style={styles.stack}>
-        {busy && <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.historyLoading}</Text>}
-        {problem && <Text accessibilityLiveRegion="polite" style={styles.notice}>{problem.message}</Text>}
-        {problem?.retry && <Button title={strings.retry} disabled={busy} onPress={problem.retry} />}
-        {cursor !== undefined && <Button title={strings.loadMore} disabled={busy} onPress={() => void load(cursor)} />}
-      </View>}
-    />
+    <HistoryLayout>
+      <FlatList
+        data={page?.sessions}
+        contentContainerStyle={local.content}
+        keyExtractor={(session) => session.id}
+        ListHeaderComponent={<Glass style={local.pane}>
+          <Button title={strings.back} onPress={onBack} variant="ghost" style={local.back} />
+          <Text accessibilityRole="header" style={styles.heading}>{strings.history}</Text>
+          <Text style={styles.title}>{name}</Text>
+        </Glass>}
+        renderItem={({ item }) => (
+          <Glass>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy}
+              style={({ pressed }) => [local.row, pressed && local.pressed]} onPress={() => void resume(item)}>
+              <Text style={styles.title}>{item.title}</Text>
+              <View style={styles.badges}>
+                <Text style={local.meta}>{new Date(item.modified).toLocaleString()}</Text>
+                {item.messageCount !== undefined && <Text style={local.meta}>{strings.sessionMessages(item.messageCount)}</Text>}
+                {item.tabId !== undefined && <Text style={local.meta}>{strings.sessionOpen}</Text>}
+              </View>
+            </Pressable>
+          </Glass>
+        )}
+        ListEmptyComponent={page && !busy && !problem ? (
+          <Glass style={local.pane}><Text style={styles.text}>{strings.historyEmpty}</Text></Glass>
+        ) : undefined}
+        ListFooterComponent={<View style={styles.stack}>
+          {busy && <Glass style={[local.pane, styles.badges]}>
+            <Spinner />
+            <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.historyLoading}</Text>
+          </Glass>}
+          {problem && <Glass style={local.pane}>
+            <Text accessibilityLiveRegion="polite" style={styles.error}>{problem.message}</Text>
+            {problem.retry && <Button title={strings.retry} disabled={busy} onPress={problem.retry} />}
+          </Glass>}
+          {cursor !== undefined && <Button title={strings.loadMore} variant="secondary" disabled={busy}
+            onPress={() => void load(cursor)} />}
+        </View>}
+      />
+    </HistoryLayout>
   );
 }
+
+function HistoryLayout({ children }: PropsWithChildren) {
+  const wide = useWideLayout();
+  return <View style={[local.layout, wide && local.wide]}>{children}</View>;
+}
+
+const local = StyleSheet.create({
+  layout: { flex: 1 },
+  wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
+  content: { padding: spacing.xxl, gap: spacing.md },
+  pane: { padding: spacing.xl, gap: spacing.md },
+  back: { alignSelf: 'flex-start' },
+  row: { padding: spacing.xl, gap: spacing.xs, minHeight: 44, minWidth: 44, borderRadius: radii.pane },
+  pressed: { backgroundColor: colors.surface },
+  meta: { color: colors.muted, fontSize: typeSize.small },
+});

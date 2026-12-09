@@ -1,14 +1,20 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState } from 'react';
-import { Button, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { parsePairingQr, type PairingQr } from '../qr';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
+import { Glass } from '../ui/Glass';
+import { Spinner } from '../ui/Spinner';
+import { colors, radii, spacing } from '../ui/theme';
+import { useWideLayout } from '../ui/useWideLayout';
 import { styles } from './styles';
 
 export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => void; onCancel: () => void }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [message, setMessage] = useState<string>();
   const handled = useRef(false);
+  const wide = useWideLayout();
 
   function scan(data: string) {
     if (handled.current) return;
@@ -19,28 +25,38 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>{strings.scan}</Text>
-      {!permission ? <Text style={styles.text}>{strings.cameraLoading}</Text> :
-        !permission.granted ? (
+    <ScrollView contentContainerStyle={[local.content, wide && local.wide]}>
+      <Glass style={local.pane}>
+        <Text accessibilityRole="header" style={styles.heading}>{strings.scan}</Text>
+        {!permission ? (
+          <View style={styles.badges}>
+            <Spinner />
+            <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.cameraLoading}</Text>
+          </View>
+        ) : !permission.granted ? (
           <>
-            <Text style={styles.text}>{permission.canAskAgain ? strings.cameraPermission : strings.cameraDenied}</Text>
+            <Text accessibilityLiveRegion="polite" style={permission.canAskAgain ? styles.text : styles.notice}>
+              {permission.canAskAgain ? strings.cameraPermission : strings.cameraDenied}
+            </Text>
             {permission.canAskAgain && (
-              <Button title={strings.allowCamera} onPress={() => {
+              <Button title={strings.allowCamera} variant="primary" onPress={() => {
                 void requestPermission().catch(() => setMessage(strings.cameraFailed));
               }} />
             )}
-            {message && <Text style={styles.notice}>{message}</Text>}
+            {message && <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>}
           </>
         ) : message ? (
           <>
-            <Text accessibilityLiveRegion="polite" style={styles.notice}>{message}</Text>
-            <Button title={strings.scanAgain} onPress={() => { handled.current = false; setMessage(undefined); }} />
+            <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
+            <Button title={strings.scanAgain} variant="primary" onPress={() => {
+              handled.current = false;
+              setMessage(undefined);
+            }} />
           </>
         ) : (
           <>
             <Text style={styles.text}>{strings.scanHint}</Text>
-            <View style={styles.camera}>
+            <View style={[styles.camera, local.frame, wide && local.wideCamera]}>
               <CameraView
                 style={StyleSheet.absoluteFill}
                 barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
@@ -50,7 +66,16 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
             </View>
           </>
         )}
-      <Button title={strings.cancel} onPress={onCancel} />
+        <Button title={strings.cancel} variant="ghost" onPress={onCancel} />
+      </Glass>
     </ScrollView>
   );
 }
+
+const local = StyleSheet.create({
+  content: { padding: spacing.xxl },
+  wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
+  pane: { padding: spacing.xl, gap: spacing.lg },
+  frame: { borderRadius: radii.pane, borderWidth: 1, borderColor: colors.accent },
+  wideCamera: { alignSelf: 'center', width: '100%', maxWidth: 420 },
+});

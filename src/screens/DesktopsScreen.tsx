@@ -1,9 +1,26 @@
-import { Button, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
 import type { DesktopInfo } from '../protocol';
 import { strings } from '../strings';
+import { Badge, Wordmark } from '../ui/Brand';
+import { Button } from '../ui/Button';
+import { Chip, type ChipTone } from '../ui/Chip';
+import { Glass } from '../ui/Glass';
+import { Spinner } from '../ui/Spinner';
+import { spacing } from '../ui/theme';
+import { useWideLayout } from '../ui/useWideLayout';
 import { styles } from './styles';
+
+const statusTone: Record<ConnectionStatus, ChipTone> = {
+  connected: 'ok',
+  connecting: 'work',
+  waiting: 'work',
+  closed: 'idle',
+  'closed:revoked': 'danger',
+  'closed:pairing_failed': 'danger',
+  'closed:unsupported_protocol': 'danger',
+};
 
 export type DesktopState = { status: ConnectionStatus; info?: DesktopInfo };
 
@@ -20,38 +37,67 @@ type Props = {
 };
 
 export function DesktopsScreen({ desktops, states, loading, busy, message, notificationsOff, onPair, onForget, onOpen }: Props) {
+  const wide = useWideLayout();
+  const disabled = loading || busy;
+  const empty = !loading && !message && !desktops.length;
+  const pair = <Button title={strings.pair} variant="primary" disabled={disabled} onPress={onPair} />;
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>{strings.title}</Text>
-      <Text style={styles.title}>{strings.desktops}</Text>
-      {message && <Text accessibilityLiveRegion="polite" style={styles.notice}>{message}</Text>}
-      {notificationsOff && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.notificationsOff}</Text>}
-      {loading && <Text style={styles.text}>{strings.loading}</Text>}
-      {!loading && !message && !desktops.length && <Text style={styles.text}>{strings.empty}</Text>}
+    <ScrollView contentContainerStyle={[local.content, wide && local.wide]}>
+      <Glass style={local.pane}>
+        <View accessible accessibilityLabel={strings.title}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.badges}>
+            <Badge />
+            <Wordmark />
+          </View>
+        </View>
+        <Text accessibilityRole="header" style={styles.heading}>{strings.desktops}</Text>
+      </Glass>
+      {message && <Glass style={local.pane}>
+        <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
+      </Glass>}
+      {notificationsOff && <Glass style={local.pane}>
+        <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.notificationsOff}</Text>
+      </Glass>}
+      {loading && <Glass style={[local.pane, styles.badges]}>
+        <Spinner />
+        <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.loading}</Text>
+      </Glass>}
       {desktops.map((desktop) => {
         const { status, info } = states.get(desktop.id) ?? { status: 'closed' };
-        const details = (
-          <>
-            <Text style={styles.title}>{desktop.name}</Text>
-            <Text style={styles.text}>{desktop.host}:{desktop.port}</Text>
-            {status === 'connected' && info &&
-              <Text style={styles.text}>{info.name} · {info.version}</Text>}
-            <Text style={styles.text}>{strings.status[status]}</Text>
-          </>
-        );
-        return (
-          <View key={desktop.id} style={styles.row}>
-            {status === 'connected' ? (
-              <Pressable accessibilityRole="button" disabled={loading || busy} style={styles.stack}
-                onPress={() => onOpen(desktop.id)}>
-                {details}
-              </Pressable>
-            ) : <View style={styles.stack}>{details}</View>}
-            <Button title={strings.forget} disabled={loading || busy} onPress={() => onForget(desktop.id)} />
+        const open = () => onOpen(desktop.id);
+        const details = <>
+          <Text style={styles.title}>{desktop.name}</Text>
+          <Text style={styles.code}>{desktop.host}:{desktop.port}</Text>
+          {status === 'connected' && info && <Text style={styles.code}>{info.name} · {info.version}</Text>}
+          <View accessibilityLiveRegion="polite">
+            <Chip label={strings.status[status]} tone={statusTone[status]} />
           </View>
+        </>;
+        return (
+          <Glass key={desktop.id} style={local.pane}>
+            {status === 'connected' ? (
+              <Pressable accessible={false} importantForAccessibility="no" disabled={disabled}
+                style={local.details} onPress={open}>{details}</Pressable>
+            ) : <View style={styles.stack}>{details}</View>}
+            <View style={styles.badges}>
+              {status === 'connected' && <Button title={strings.sessionOpen} variant="primary"
+                disabled={disabled} onPress={open} />}
+              <Button title={strings.forget} variant="ghost" disabled={disabled} onPress={() => onForget(desktop.id)} />
+            </View>
+          </Glass>
         );
       })}
-      <Button title={strings.pair} disabled={loading || busy} onPress={onPair} />
+      {empty ? <Glass style={local.pane}>
+        <Text style={styles.text}>{strings.empty}</Text>
+        {pair}
+      </Glass> : pair}
     </ScrollView>
   );
 }
+
+const local = StyleSheet.create({
+  content: { padding: spacing.xxl, gap: spacing.lg },
+  wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
+  pane: { padding: spacing.xl, gap: spacing.md },
+  details: { minWidth: 44, minHeight: 44, gap: spacing.md },
+});

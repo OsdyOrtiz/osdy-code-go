@@ -1,6 +1,11 @@
-import { Button, ScrollView, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import type { ConnectionStatus } from '../connection';
 import { strings } from '../strings';
+import { Badge } from '../ui/Brand';
+import { Button } from '../ui/Button';
+import { Glass } from '../ui/Glass';
+import { spacing } from '../ui/theme';
+import { useWideLayout } from '../ui/useWideLayout';
 import { styles } from './styles';
 
 export function PairingScreen({ name, status, saving, onCancel }: {
@@ -9,13 +14,24 @@ export function PairingScreen({ name, status, saving, onCancel }: {
   saving: boolean;
   onCancel: () => void;
 }) {
+  const wide = useWideLayout();
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>{strings.confirm(name)}</Text>
-      <Text style={styles.text} accessibilityLiveRegion="polite">
-        {saving ? strings.saving : strings.status[status]}
-      </Text>
-      <Button title={strings.cancel} disabled={saving} onPress={onCancel} />
+    <ScrollView contentContainerStyle={local.content}>
+      <Glass style={[local.card, wide && local.wide]}>
+        <Badge size={48} />
+        <Text accessibilityRole="header" style={[styles.heading, local.center]}>{strings.confirm(name)}</Text>
+        <Text style={[styles.text, local.center]} accessibilityLiveRegion="polite">
+          {saving ? strings.saving : strings.status[status]}
+        </Text>
+        <Button title={strings.cancel} variant="ghost" disabled={saving} onPress={onCancel} />
+      </Glass>
     </ScrollView>
   );
 }
+
+const local = StyleSheet.create({
+  content: { flexGrow: 1, justifyContent: 'center', padding: spacing.xxl },
+  card: { alignItems: 'center', padding: spacing.xxl, gap: spacing.xl },
+  wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
+  center: { textAlign: 'center' },
+});
