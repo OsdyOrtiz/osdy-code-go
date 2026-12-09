@@ -126,6 +126,23 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                         <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
                         {!tab.started && <Text style={styles.start}>{action}</Text>}
                       </Pressable>
+                      {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
+                        const current = item.id === activeAgentId;
+                        const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
+                        return (
+                          <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
+                            accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
+                            onPress={() => {
+                              onSelectWorkspace(workspace.id);
+                              onOpen({ id: item.id, title: item.title });
+                            }}>
+                            {item.light === 'needs_you' || itemLive ?
+                              <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
+                              <Icon name="paw" size={13} color={colors.faint} />}
+                            <Text numberOfLines={1} style={[styles.tabTitle, current && styles.selectedText]}>{item.title}</Text>
+                          </Pressable>
+                        );
+                      })}
                       {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
                     </View>
                   );
@@ -166,6 +183,7 @@ const styles = StyleSheet.create({
     marginLeft: 12, borderRadius: 10 },
   selectedTab: { backgroundColor: colors.raised },
   tabTitle: { flex: 1, color: colors.muted, fontSize: 12.5 },
+  agentRow: { marginLeft: 28, minHeight: 40 },
   selectedText: { color: colors.fg },
   stripe: { position: 'absolute', top: 12, bottom: 12, left: 6, width: 2, borderRadius: 2, backgroundColor: colors.accent },
   dot: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 3.5 },

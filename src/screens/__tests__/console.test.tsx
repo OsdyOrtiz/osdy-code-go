@@ -437,3 +437,15 @@ test('the bottom tabs switch between Inicio, Historial, and Escritorios', async 
   press('Inicio');
   expect(onBack).toHaveBeenCalledTimes(1);
 });
+
+test('the phone drawer can open a second idle agent in one started tab', async () => {
+  mockWidth = 599;
+  const idle: Agent = { ...other, title: 'Segundo agente inactivo' };
+  const group = { ...workspace, tabs: [{ ...workspace.tabs[0], agents: [agent, idle] }] };
+  request.mockResolvedValue({ workspaces: [group] });
+  await act(async () => root.render(<DesktopScreen drawerOpen name="Desktop" status="connected"
+    connection={connection} listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
+    onBack={onBack} onOpen={onOpen} />));
+  press(idle.title);
+  expect(onOpen).toHaveBeenCalledWith({ id: idle.id, title: idle.title });
+});
