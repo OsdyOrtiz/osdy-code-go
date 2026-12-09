@@ -1,0 +1,186 @@
+// Wire types for the Osdy Code Desktop remote protocol, v1.
+// Source of truth: osdy-code-desktop/docs/remote-protocol.md.
+// Within v1 the desktop may add methods, events, fields and item kinds:
+// ignore unknown events and fields, and show an unknown item kind as a placeholder.
+
+export const PROTOCOL_VERSION = 1;
+
+/** Largest frame either side may send (1 MiB). */
+export const MAX_FRAME_BYTES = 1024 * 1024;
+
+/** Request ids are strings of at most 256 UTF-8 bytes. */
+export const MAX_REQUEST_ID_BYTES = 256;
+
+export type Platform = 'android' | 'ios';
+
+export type PermissionMode = 'normal' | 'auto' | 'yolo' | 'super-yolo';
+
+// ---------------------------------------------------------------- Requests
+
+export type Request =
+  | { id: string; method: 'pair'; params: { protocol: 1; code: string; device: { name: string; platform: Platform } } }
+  | { id: string; method: 'hello'; params: { protocol: 1; token: string } }
+  | { id: string; method: 'list_agents'; params?: Record<string, never> }
+  | { id: string; method: 'start_tab'; params: { tabId: string } }
+  | { id: string; method: 'subscribe'; params: { agentId: string } }
+  | { id: string; method: 'unsubscribe'; params: { agentId: string } }
+  | { id: string; method: 'prompt'; params: { agentId: string; text: string } }
+  | { id: string; method: 'stop'; params: { agentId: string } }
+  | { id: string; method: 'answer'; params: AnswerParams }
+  | { id: string; method: 'set_permission_mode'; params: { agentId: string; mode: PermissionMode } }
+  | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
+  | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
+  | { id: string; method: 'register_push'; params: { expoToken: string | null } };
+
+export type Method = Request['method'];
+
+/** Exactly one of `value`, `confirmed` or `cancelled`. */
+export type AnswerParams = { agentId: string; requestId: string } & (
+  | { value: string }
+  | { confirmed: boolean }
+  | { cancelled: true }
+);
+
+// ---------------------------------------------------------------- Results
+
+export type DesktopInfo = { name: string; version: string };
+
+export type Results = {
+  pair: { token: string; device: { id: string }; desktop: DesktopInfo };
+  hello: { device: { id: string }; desktop: DesktopInfo };
+  list_agents: { workspaces: Workspace[] };
+  start_tab: { agentIds: string[] };
+  subscribe: Record<string, never>;
+  unsubscribe: Record<string, never>;
+  prompt: Record<string, never>;
+  stop: Record<string, never>;
+  answer: Record<string, never>;
+  set_permission_mode: { mode: PermissionMode; persisted: boolean };
+  list_sessions: { sessions: Session[]; nextCursor?: string };
+  resume_session: { tabId: string; agentIds: string[] };
+  register_push: Record<string, never>;
+};
+
+export type ErrorCode =
+  | 'bad_request'
+  | 'unknown_method'
+  | 'not_found'
+  | 'not_ready'
+  | 'stale_request'
+  | 'unsupported'
+  | 'unauthorized'
+  | 'pairing_refused'
+  | 'pairing_expired'
+  | 'unsupported_protocol';
+
+export type RpcError = {
+  code: ErrorCode | (string & {});
+  message: string;
+  /** `unsupported_protocol` carries `{ supported: number[] }`. */
+  data?: unknown;
+};
+
+/** `id` is null when the request had no usable id. Carries `result` or `error`, never both. */
+export type Response =
+  | { id: string | null; result: unknown; error?: never }
+  | { id: string | null; error: RpcError; result?: never };
+
+// ---------------------------------------------------------------- Events
+
+export type Events = {
+  agents_changed: { workspaces: Workspace[] };
+  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[] };
+  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean };
+  dialog_opened: { agentId: string; dialog: Dialog };
+  dialog_closed: { agentId: string; requestId: string };
+};
+
+export type Event = { [K in keyof Events]: { event: K; data: Events[K] } }[keyof Events];
+
+// ---------------------------------------------------------------- Close codes
+
+export const CloseCode = {
+  /** Binary frame sent by the phone. */
+  UnsupportedData: 1003,
+  /** Unknown or revoked token, or the device was revoked while connected. */
+  Unauthorized: 4001,
+  /** Pairing refused, or code expired or already used. */
+  PairingFailed: 4002,
+  /** Unsupported protocol version. */
+  UnsupportedProtocol: 4003,
+  /** No `pair` or `hello` within 10 seconds. */
+  HelloTimeout: 4008,
+} as const;
+
+// ---------------------------------------------------------------- Types
+
+export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
+
+/** A restored tab not opened yet has `started: false` and no agents. */
+export type Tab = { id: string; title: string; started: boolean; agents: Agent[] };
+
+export type AgentState = 'starting' | 'ready' | 'failed';
+
+export type Light = 'needs_you' | 'working' | 'subagents' | 'jobs' | 'idle';
+
+export type Agent = {
+  id: string;
+  title: string;
+  cwd: string;
+  state: AgentState;
+  light: Light;
+  running: boolean;
+  /** null when that agent's Gentle Shell doesn't report it. */
+  mode: PermissionMode | null;
+  dialogs: Dialog[];
+};
+
+export type Session = {
+  id: string;
+  title: string;
+  /** ISO 8601, UTC. */
+  modified: string;
+  messageCount?: number;
+  /** Set when a desktop tab already holds this conversation. */
+  tabId?: string;
+};
+
+type DialogBase = {
+  id: string;
+  title: string;
+  timeoutMs?: number;
+  /** Present (true) when any text field was cut. */
+  truncated?: true;
+};
+
+export type Dialog =
+  | (DialogBase & { kind: 'confirm'; message: string })
+  | (DialogBase & { kind: 'select'; options: string[] })
+  | (DialogBase & { kind: 'input'; placeholder?: string })
+  | (DialogBase & { kind: 'editor'; prefill?: string });
+
+export type ItemStatus = 'running' | 'done' | 'failed';
+
+/** One conversation row. Any text over 16 KiB is cut and the item gets `truncated: true`. */
+export type Item = (
+  | { kind: 'user'; text: string }
+  | {
+      kind: 'assistant';
+      blocks: { type: 'text' | 'thinking'; text: string }[];
+      streaming: boolean;
+      error?: string;
+    }
+  | {
+      kind: 'tool';
+      callId: string;
+      name: string;
+      /** Pretty JSON as text. */
+      args: string;
+      status: ItemStatus;
+      output: string;
+      durationMs?: number;
+    }
+  | { kind: 'shell'; command: string; output: string; status: ItemStatus }
+  | { kind: 'notice'; severity: 'info' | 'warning' | 'error'; text: string }
+  | { kind: 'message'; text: string }
+) & { truncated?: true };

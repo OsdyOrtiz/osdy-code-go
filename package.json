@@ -1,22 +1,32 @@
 {
-  "name": "osdycodego",
+  "name": "osdy-code-go",
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
     "expo": "~58.1.2",
+    "expo-build-properties": "~58.0.12",
+    "expo-dev-client": "~58.0.22",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
-    "react-native": "0.88.2"
+    "react-native": "0.88.1"
   },
   "devDependencies": {
+    "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
+    "jest": "^30.5.2",
+    "jest-expo": "^58.0.16",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "test": "jest"
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo"
+  }
 }
