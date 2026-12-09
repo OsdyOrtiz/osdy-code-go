@@ -455,3 +455,54 @@ test.each([0, 1])('prompt UI enforces 900,000 raw UTF-8 bytes plus %i', (overflo
   })).toEqual(overflow ? [] : [['2', 'prompt', 'a1', 900_000]]);
   connection.close();
 });
+
+const switcherWorkspaces = () => {
+  const second = { ...agent, id: 'a2', title: 'Second agent', light: 'needs_you' as const };
+  const other = { ...agent, id: 'a3', title: 'Other agent', light: 'idle' as const };
+  return [
+    { id: 'w', name: 'Workspace', root: '/workspace', tabs: [
+      { id: 't1', title: 'Current tab', started: true, agents: [agent] },
+      { id: 't2', title: 'Second tab', started: true, agents: [second] },
+      { id: 't3', title: 'Empty started tab', started: true, agents: [] },
+    ] },
+    { id: 'o', name: 'Other workspace', root: '/other', tabs: [{ id: 't4', title: 'Other tab', started: true, agents: [other] }] },
+  ];
+};
+const switcherScreen = (connection: Connection, onOpen: jest.Mock, expanded: boolean) => {
+  const workspaces = switcherWorkspaces();
+  state = [{ value: undefined, set: jest.fn() }, { value: undefined, set: jest.fn() }, { value: '', set: jest.fn() },
+    { value: false, set: jest.fn() }, { value: false, set: jest.fn() }, { value: undefined, set: jest.fn() },
+    { value: expanded, set: jest.fn() }];
+  return AgentScreen({ agentId: agent.id, title: agent.title, agent, gone: false, status: 'connected',
+    workspace: workspaces[0], workspaces, inventoryGeneration: connection.generation, connection,
+    listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn(), onOpen });
+};
+
+test('the header workspace switcher lists agents of every workspace and opens the chosen one', () => {
+  const connection = fakeConnection(jest.fn());
+  const onOpen = jest.fn();
+  const labelled = (tree: unknown, label: string) => find(tree, (node) =>
+    (node.props as { accessibilityLabel?: string } | undefined)?.accessibilityLabel === label);
+  const closed = switcherScreen(connection, onOpen, false);
+  expect(labelled(closed, strings.switchWorkspace)?.props).toMatchObject({ accessibilityState: { expanded: false } });
+  expect(labelled(closed, 'Other agent')).toBeUndefined();
+  const open = switcherScreen(connection, onOpen, true);
+  expect(labelled(open, 'Second agent')).toBeDefined();
+  labelled(open, 'Other agent')!.props!.onPress!();
+  expect(onOpen.mock.calls).toEqual([[{ id: 'a3', title: 'Other agent' }]]);
+});
+
+test('a started tab without agents is never described as not started', () => {
+  jest.mocked(useWindowDimensions).mockReturnValue({ width: 600, height: 800, scale: 1, fontScale: 1 });
+  const tree = switcherScreen(fakeConnection(jest.fn()), jest.fn(), false);
+  expect(JSON.stringify(tree)).not.toContain(strings.notStarted);
+});
+
+test('the composer does not claim Idle or Working before the inventory arrives', () => {
+  const connection = fakeConnection(jest.fn());
+  const tree = AgentScreen({ agentId: agent.id, title: agent.title, gone: false, status: 'connected',
+    connection, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
+  const said = JSON.stringify(tree);
+  expect(said).not.toContain(`"${strings.light.idle}"`);
+  expect(said).not.toContain(`"${strings.light.working}"`);
+});

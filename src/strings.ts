@@ -53,6 +53,7 @@ export const strings = {
   workspaceSessions: 'Workspace sessions',
   agentState: 'Current agent',
   notStarted: 'Not started',
+  switchWorkspace: 'Switch workspace or session',
   notRunning: 'Not running',
   modeUnknown: 'Not reported',
   transcriptLoading: 'Loading conversation…',

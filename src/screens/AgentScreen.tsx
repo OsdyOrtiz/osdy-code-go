@@ -24,6 +24,7 @@ type Props = {
   title: string;
   desktopName?: string;
   workspace?: Pick<Workspace, 'name' | 'tabs'>;
+  workspaces?: Pick<Workspace, 'id' | 'name' | 'tabs'>[];
   pendingDialogCount?: number;
   onOpen?: (agent: Pick<Agent, 'id' | 'title'>) => void;
   gone: boolean;
@@ -47,7 +48,7 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 }
 
 export function AgentScreen({
-  agentId, title, desktopName, workspace, pendingDialogCount, onOpen, gone, agent, inventoryGeneration,
+  agentId, title, desktopName, workspace, workspaces, pendingDialogCount, onOpen, gone, agent, inventoryGeneration,
   dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack,
 }: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
@@ -56,6 +57,7 @@ export function AgentScreen({
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [commandProblem, setCommandProblem] = useState<string>();
+  const [switching, setSwitching] = useState(false);
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
   const atBottom = useRef(true);
@@ -131,7 +133,7 @@ export function AgentScreen({
   const showConversation = !gone && problem !== strings.agentGone;
   const activity = <>
     <Badge size={22} />
-    <Text style={consoleStyles.activity}>{running ? strings.light.working : strings.light.idle}</Text>
+    {currentAgent && <Text style={consoleStyles.activity}>{running ? strings.light.working : strings.light.idle}</Text>}
   </>;
   const subtitle = [workspace?.name, desktopName].filter(Boolean).join(' · ');
 
@@ -140,6 +142,10 @@ export function AgentScreen({
       onOpen?.({ id: next.id, title: next.title });
     }
   }
+  const switchable = (workspaces ?? []).map((entry) => ({
+    ...entry, agents: entry.tabs.filter((tab) => tab.started).flatMap((tab) => tab.agents),
+  })).filter((entry) => entry.agents.length > 0);
+  const canSwitch = available && !!onOpen && switchable.length > 0;
 
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
@@ -151,7 +157,13 @@ export function AgentScreen({
           <View style={consoleStyles.flex}>
             <Wordmark />
             <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-            {!!subtitle && <Text style={consoleStyles.meta}>{subtitle}</Text>}
+            {canSwitch ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
+                accessibilityState={{ expanded: switching }} onPress={() => setSwitching(!switching)}
+                style={consoleStyles.switcher}>
+                <Text numberOfLines={1} style={consoleStyles.switcherText}>{subtitle || strings.switchWorkspace} {switching ? '▴' : '▾'}</Text>
+              </Pressable>
+            ) : !!subtitle && <Text style={consoleStyles.meta}>{subtitle}</Text>}
           </View>
           {currentAgent && (currentAgent.state === 'ready' ? <AgentLightChip light={currentAgent.light} /> :
             <Chip label={currentAgent.state === 'starting' ? strings.startingTab : strings.itemStatus.failed}
@@ -159,6 +171,26 @@ export function AgentScreen({
         </View>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       </Glass>
+      {canSwitch && switching && (
+        <Glass style={consoleStyles.island}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={consoleStyles.sideContent}>
+            {switchable.map((entry) => (
+              <View key={entry.id} style={consoleStyles.sessionGroup}>
+                <Text accessibilityRole="header" style={consoleStyles.label}>{entry.name}</Text>
+                {entry.agents.map((next) => (
+                  <Pressable key={next.id} accessibilityRole="button" accessibilityLabel={next.title}
+                    accessibilityHint={strings.light[next.light]} accessibilityState={{ selected: next.id === agentId }}
+                    onPress={() => { setSwitching(false); openSession(next); }}
+                    style={[consoleStyles.sessionRow, next.id === agentId && consoleStyles.selectedRow]}>
+                    <Text numberOfLines={1} style={[styles.text, consoleStyles.flex]}>{next.title}</Text>
+                    <AgentLightChip light={next.light} />
+                  </Pressable>
+                ))}
+              </View>
+            ))}
+          </ScrollView>
+        </Glass>
+      )}
       {wide && workspace && workspace.tabs.length > 0 && (
         <Glass>
           <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={consoleStyles.tabs}>
@@ -168,12 +200,12 @@ export function AgentScreen({
               const disabled = !available || !tab.started || !next || !onOpen;
               return (
                 <Pressable key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.title}
-                  accessibilityHint={next ? strings.light[next.light] : strings.notStarted}
+                  accessibilityHint={next ? strings.light[next.light] : tab.started ? undefined : strings.notStarted}
                   accessibilityState={{ selected: !!selectedAgent, disabled }} disabled={disabled}
                   onPress={() => { if (next) openSession(next); }}
                   style={[consoleStyles.tab, selectedAgent && consoleStyles.selectedTab]}>
                   <Text numberOfLines={1} style={[styles.text, consoleStyles.tabTitle]}>{tab.title}</Text>
-                  {next ? <AgentLightChip light={next.light} /> : <Chip label={strings.notStarted} tone="idle" />}
+                  {next ? <AgentLightChip light={next.light} /> : !tab.started && <Chip label={strings.notStarted} tone="idle" />}
                 </Pressable>
               );
             })}
@@ -377,6 +409,10 @@ const consoleStyles = StyleSheet.create({
   },
   tabTitle: { flexShrink: 1 },
   selectedTab: { borderBottomColor: colors.accent },
+  selectedRow: { backgroundColor: colors.raised, borderRadius: radii.card },
+  switcher: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  switcherText: { color: colors.fg, fontSize: typeSize.caption, fontWeight: '600' },
+  island: { backgroundColor: colors.popover, borderRadius: radii.island, maxHeight: 320 },
   columns: { flex: 1, minHeight: 0, flexDirection: 'row', gap: spacing.sm },
   conversation: { flex: 1, minWidth: 0, maxWidth: 640, gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },

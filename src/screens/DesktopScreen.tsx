@@ -102,7 +102,7 @@ export function DesktopScreen({
         key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
-        desktopName={name} workspace={agentWorkspace} onOpen={onOpen}
+        desktopName={name} workspace={agentWorkspace} workspaces={workspaces} onOpen={onOpen}
         pendingDialogCount={dialogGeneration === generation ? dialogs.get(selectedAgent.id)?.length ?? 0 : 0}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
