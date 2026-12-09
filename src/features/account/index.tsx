@@ -9,11 +9,11 @@ import { Spinner } from '../../ui/Spinner';
 import { colors, mono, radii, spacing, typeSize } from '../../ui/theme';
 import { accountCopy, formatReset } from './copy';
 
-export type AccountSwitcherProps = { source?: AccountPreview };
+export type AccountSwitcherProps = { source?: AccountPreview; showRdd?: boolean };
 export type RddToggleProps = { source?: AccountPreview };
 export type AccountSettingsSheetProps = { visible: boolean; onClose: () => void; source?: AccountPreview };
 
-export function AccountSwitcher({ source = accountPreview }: AccountSwitcherProps) {
+export function AccountSwitcher({ source = accountPreview, showRdd = false }: AccountSwitcherProps) {
   const { accounts } = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const [open, setOpen] = useState(false);
   const active = accounts.find((account) => account.active);
@@ -28,11 +28,36 @@ export function AccountSwitcher({ source = accountPreview }: AccountSwitcherProp
         <Chip label={t.simulated} tone="need" />
         <Text accessible={false} style={styles.label}>⌄</Text>
       </Pressable>
-      {open && (
+      {showRdd ? <AccountSettingsSheet visible={open} onClose={() => setOpen(false)} source={source} /> : open && (
         <AccountSheet title={t.accounts} onClose={() => setOpen(false)}>
           <AccountList source={source} />
         </AccountSheet>
       )}
+    </>
+  );
+}
+
+export function AccountSettingsEntry() {
+  const { accounts, rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
+  const [open, setOpen] = useState(false);
+  const active = accounts.find((account) => account.active);
+  const t = accountCopy();
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Osdy Gentle · RDD"
+        accessibilityHint={[active?.label, rdd.enabled ? t.reviewOn : t.reviewOff, t.simulated].filter(Boolean).join(' · ')}
+        accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
+        style={({ pressed }) => [styles.entry, pressed && styles.pressed]}>
+        <View style={styles.row}>
+          <Text style={styles.label}>Osdy Gentle · RDD</Text>
+          <Chip label={t.simulated} tone="need" />
+        </View>
+        <View style={styles.row}>
+          {active && <Text style={styles.note}>{active.label}</Text>}
+          <Chip label={rdd.enabled ? t.reviewOn : t.reviewOff} tone={rdd.enabled ? 'ok' : 'idle'} />
+        </View>
+      </Pressable>
+      <AccountSettingsSheet visible={open} onClose={() => setOpen(false)} />
     </>
   );
 }
@@ -139,7 +164,7 @@ export function RddToggle({ source = accountPreview }: RddToggleProps) {
   const t = accountCopy();
   const description = t.reviewDescription[rdd.description];
   return (
-    <Glass style={styles.rdd}>
+    <View style={styles.rdd}>
       <Pressable accessibilityRole="switch" accessibilityLabel={t.review} accessibilityHint={description}
         accessibilityState={{ checked: rdd.enabled, disabled: confirm }} disabled={confirm}
         onPress={() => setRequested(!rdd.enabled)} style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}>
@@ -163,15 +188,19 @@ export function RddToggle({ source = accountPreview }: RddToggleProps) {
           </View>
         </View>
       )}
-    </Glass>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   trigger: {
-    alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm,
-    backgroundColor: colors.glass, borderColor: colors.glassBorder, borderWidth: 1,
-    minWidth: 44, minHeight: 44, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, borderRadius: radii.pill,
+    alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs,
+    backgroundColor: colors.surface, minWidth: 44, maxWidth: '100%', minHeight: 44,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill,
+  },
+  entry: {
+    minWidth: 44, minHeight: 44, padding: spacing.md, gap: spacing.sm,
+    backgroundColor: colors.surface, borderRadius: radii.card,
   },
   pressed: { backgroundColor: colors.hover },
   scrim: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.44)' },
@@ -200,7 +229,7 @@ const styles = StyleSheet.create({
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   success: { color: colors.ok },
   error: { color: colors.danger },
-  rdd: { padding: spacing.lg, gap: spacing.sm, borderRadius: radii.card },
+  rdd: { padding: spacing.lg, gap: spacing.sm, borderRadius: radii.card, backgroundColor: colors.well },
   switchRow: { minWidth: 44, minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   confirm: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.popover, borderRadius: radii.well },
 });

@@ -11,12 +11,13 @@ import { styles } from './styles';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
 
-export function PermissionPicker({ agentId, mode, generation, connection, activity }: {
+export function PermissionPicker({ agentId, mode, generation, connection, activity, account }: {
   agentId: string;
   mode: PermissionMode | null;
   generation: number;
   connection: Connection;
   activity?: ReactNode;
+  account?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,12 +86,12 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
     <View style={styles.stack}>
       <View style={pickerStyles.row}>
         {activity}
-        <View style={pickerStyles.spacer} />
         <Pressable accessibilityRole="button" accessibilityState={{ expanded, disabled: busy }} disabled={busy}
           accessibilityLabel={mode ? strings.currentMode(strings.mode[mode]) : strings.permissionMode}
           style={pickerStyles.trigger} onPress={() => setExpanded(!expanded)}>
           <Chip label={mode ? strings.mode[mode] : strings.permissionMode} tone="idle" />
         </Pressable>
+        {account}
       </View>
       {expanded && <View style={styles.badges}>
         {modes.map((option) => <Button key={option} title={strings.mode[option]} disabled={busy}
@@ -106,7 +107,6 @@ export function PermissionPicker({ agentId, mode, generation, connection, activi
 }
 
 const pickerStyles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  spacer: { flex: 1 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   trigger: { minHeight: 44, minWidth: 44, flexShrink: 1, justifyContent: 'center' },
 });

@@ -14,7 +14,10 @@ import { PermissionPicker } from '../screens/PermissionPicker';
 import { strings } from '../strings';
 
 jest.mock('expo-local-authentication', () => ({ hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn() }));
-jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(), useCallback: (cb: unknown) => cb, useLayoutEffect: jest.fn(), useEffect: jest.fn() }));
+jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(),
+  useCallback: (cb: unknown) => cb, useLayoutEffect: jest.fn(), useEffect: jest.fn(),
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+}));
 jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
   ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android' }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
   AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
@@ -44,12 +47,13 @@ const fakeConnection = (request: jest.Mock) => ({
 }) as unknown as Connection;
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-type Node = { type?: unknown; props?: { title?: string; children?: unknown; disabled?: boolean; onPress?: () => void } };
+type Node = { type?: unknown; props?: { title?: string; children?: unknown; send?: unknown; disabled?: boolean; onPress?: () => void } };
 function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
   if (Array.isArray(tree)) return tree.map((n) => find(n, match)).find(Boolean);
   if (!tree || typeof tree !== 'object') return undefined;
   const node = tree as Node;
-  return match(node) ? node : find(node.props?.children, match);
+  // The shallow harness does not render ComposerBar, so visit its caller-owned action slot.
+  return match(node) ? node : find(node.props?.children, match) ?? find(node.props?.send, match);
 }
 const button = (node: unknown, title: string) => find(node, (n) => n.type === 'Button' && n.props?.title === title)?.props;
 const press = (node: unknown, title: string) => button(node, title)!.onPress!();
@@ -100,7 +104,7 @@ beforeEach(() => {
   cleanup = () => {};
   jest.mocked(useState).mockImplementation(((initial?: unknown) => {
     const slot = state.shift();
-    return slot ? [slot.value, slot.set] : [initial, jest.fn()];
+    return slot ? [slot.value, slot.set] : [typeof initial === 'function' ? initial() : initial, jest.fn()];
   }) as typeof useState);
   jest.mocked(useRef).mockImplementation(((current: unknown) => ({ current })) as typeof useRef);
   jest.mocked(useLayoutEffect).mockImplementation((mount) => { cleanup = mount() || (() => {}); });

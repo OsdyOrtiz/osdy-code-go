@@ -25,7 +25,7 @@ function OpenActivitySheet({ activity, onClose }: SheetContentProps) {
   const backToList = () => setSelection(null);
 
   return (
-    <Modal transparent visible animationType={reduced ? 'none' : 'slide'}
+    <Modal transparent visible animationType={reduced ? 'none' : 'slide'} supportedOrientations={['portrait', 'landscape']}
       statusBarTranslucent navigationBarTranslucent onRequestClose={item ? backToList : onClose}>
       <SafeAreaProvider style={styles.scrim}>
         <SafeAreaView style={styles.overlay}>

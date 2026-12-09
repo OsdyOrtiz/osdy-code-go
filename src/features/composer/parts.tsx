@@ -26,7 +26,8 @@ export function PreviewSheet({ title, onClose, closingDisabled, children }: {
   const wide = useWideLayout();
   const close = composerCopy().close;
   return (
-    <Modal transparent animationType="none" onRequestClose={closingDisabled ? () => {} : onClose}>
+    <Modal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={closingDisabled ? () => {} : onClose}>
       <SafeAreaProvider>
         <SafeAreaView style={[styles.overlay, wide && styles.wideOverlay]} pointerEvents="box-none">
           <Pressable accessible={false} importantForAccessibility="no" disabled={closingDisabled}

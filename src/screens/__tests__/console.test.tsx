@@ -1,0 +1,217 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'test-renderer';
+import type { Connection } from '../../connection';
+import type { Agent, Workspace } from '../../protocol';
+import { accountPreview } from '../../preview/account';
+import { strings } from '../../strings';
+import { AgentScreen } from '../AgentScreen';
+import { DesktopScreen } from '../DesktopScreen';
+import { DesktopsScreen } from '../DesktopsScreen';
+
+let mockWidth = 392;
+jest.mock('react-native', () => ({
+  FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+  Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
+  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
+  StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
+}));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View' }));
+jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
+jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
+jest.mock('expo-local-authentication', () => ({}));
+
+const generation = 3;
+const request = jest.fn();
+const connection = { generation, request } as unknown as Connection;
+const unlisten = jest.fn();
+const listen = jest.fn(() => unlisten);
+const onOpen = jest.fn();
+const onBack = jest.fn();
+const onDropDialog = jest.fn();
+const agent: Agent = {
+  id: 'active', title: 'Agente activo', state: 'ready', running: true, light: 'working',
+  mode: 'normal', cwd: '/workspace', dialogs: [],
+};
+const other: Agent = { ...agent, id: 'other', title: 'Otro agente', light: 'idle', running: false };
+const workspace: Workspace = { id: 'w', name: 'Proyecto', root: '/workspace', tabs: [
+  { id: 'first', title: 'Primera', started: true, agents: [agent] },
+  { id: 'second', title: 'Segunda', started: true, agents: [other] },
+] };
+
+let root: Root;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  request.mockResolvedValue({ workspaces: [workspace] });
+  mockWidth = 392;
+  accountPreview.setRdd(true);
+  root = createRoot({ textComponentTypes: ['Text'] });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  jest.useRealTimers();
+});
+
+const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
+const texts = () => nodes('Text').map((node) => node.children.join(''));
+function press(label: string) {
+  const targets = nodes('Pressable').filter((node) => node.props.accessibilityLabel === label ||
+    (!node.props.accessibilityLabel && node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0));
+  expect(targets).toHaveLength(1);
+  expect(targets[0].props.disabled).not.toBe(true);
+  act(() => { targets[0].props.onPress(); });
+}
+function closeSheet() {
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  act(() => modals[0].props.onRequestClose());
+  expect(nodes('Modal')).toHaveLength(0);
+}
+const advance = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+function renderAgent(current = agent) {
+  act(() => root.render(<AgentScreen agentId={current.id} title={current.title} agent={current}
+    workspace={workspace} workspaces={[workspace]} inventoryGeneration={generation} gone={false}
+    status="connected" connection={connection} listen={listen} onBack={onBack}
+    onDropDialog={onDropDialog} onOpen={onOpen} />));
+}
+
+function typePrompt(text: string) {
+  const input = nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder);
+  expect(input?.props.editable).toBe(true);
+  act(() => input!.props.onChangeText(text));
+}
+
+test('cover preview sheets and attachments stay local; steer and stop still send only protocol parameters', async () => {
+  renderAgent();
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+  press('Adjuntar archivo (Simulado)');
+  await advance(250);
+  expect(texts()).toContain('ejemplo.txt');
+  press('Quitar ejemplo.txt');
+  expect(texts()).not.toContain('ejemplo.txt');
+  press('Adjuntar archivo (Simulado)');
+  await advance(250);
+
+  press('Modelo: gpt-5.5');
+  expect(texts()).toContain('Modelo y esfuerzo');
+  press('gpt-5.4-mini · Simulado');
+  closeSheet();
+  press('Esfuerzo: Medio');
+  expect(texts()).toContain('Modelo y esfuerzo');
+  press('Alto');
+  closeSheet();
+  expect(texts()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
+
+  press('Contexto: 43%');
+  expect(texts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Límites del plan', 'Límite semanal']));
+  press('Compactar conversación');
+  press('Confirmar compactación');
+  await advance(250);
+  expect(texts()).toContain('Compactación simulada. No se modificó el escritorio.');
+  closeSheet();
+  press('2 subagentes · 1 job');
+  expect(texts()).toContain('Actividad');
+  press('Jobs');
+  expect(texts()).toContain('npm test');
+  closeSheet();
+
+  press('Cambiar de perfil: Osdy-Personal, Simulado');
+  expect(texts()).toEqual(expect.arrayContaining(['Osdy Gentle', 'Cuentas Osdy', 'Modo de revisión (RDD)']));
+  press('Cambiar a Osdy-Work');
+  await advance(550);
+  press('Modo de revisión (RDD)');
+  press('Desactivar');
+  expect(texts()).toContain('Revisión desactivada');
+  closeSheet();
+  expect(texts()).toContain('Osdy-Work');
+  expect(request).toHaveBeenCalledTimes(1);
+
+  typePrompt('sigue con esto');
+  press(strings.steer);
+  await act(async () => {});
+  press(strings.stop);
+  await act(async () => {});
+  expect(request.mock.calls.slice(1)).toEqual([
+    ['prompt', { agentId: agent.id, text: 'sigue con esto' }, { generation }],
+    ['stop', { agentId: agent.id }, { generation }],
+  ]);
+  expect(nodes('TextInput')[0].props.value).toBe('');
+  act(() => root.render(<></>));
+  expect(request).toHaveBeenLastCalledWith('unsubscribe', { agentId: agent.id }, { generation });
+  expect(unlisten).toHaveBeenCalledTimes(1);
+  jest.runAllTicks();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+test('unfolding at 600 dp keeps the same live activity and shows sessions alongside it', async () => {
+  renderAgent();
+  press('2 subagentes · 1 job');
+  await advance(1000);
+  expect(texts()).toContain('1:03');
+  closeSheet();
+  mockWidth = 600;
+  renderAgent();
+  expect(texts()).toEqual(expect.arrayContaining([strings.workspaceSessions, other.title,
+    'Subagentes · 2', 'Jobs · 1', 'npm test', '1:03']));
+  press('explore · src/screens');
+  expect(texts()).toEqual(expect.arrayContaining(['Último paso', other.title]));
+  press('Segunda');
+  expect(onOpen).toHaveBeenCalledWith({ id: other.id, title: other.title });
+  press(strings.switchWorkspace);
+  press(other.title);
+  expect(onOpen).toHaveBeenCalledTimes(2);
+  press('Osdy Gentle · RDD');
+  expect(texts()).toContain('Modo de revisión (RDD)');
+  closeSheet();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('an idle agent still sends the prompt and Back uses the existing callback', async () => {
+  renderAgent(other);
+  typePrompt('hola');
+  press(strings.send);
+  await act(async () => {});
+  press(strings.back);
+  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls).toEqual([
+    ['subscribe', { agentId: other.id }, { generation }],
+    ['prompt', { agentId: other.id, text: 'hola' }, { generation }],
+  ]);
+});
+
+test('the permission choice beside the account control still uses the desktop request', async () => {
+  renderAgent();
+  request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
+  press(strings.currentMode(strings.mode.normal));
+  press(strings.mode.auto);
+  await act(async () => {});
+  expect(request.mock.calls).toEqual([
+    ['subscribe', { agentId: agent.id }, { generation }],
+    ['set_permission_mode', { agentId: agent.id, mode: 'auto' }, { generation }],
+  ]);
+  expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
+});
+
+test('home and desktop workspaces open the local account settings without changing language or inventory', async () => {
+  const onLanguageChange = jest.fn();
+  act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+    notificationsOff={false} language="es" onLanguageChange={onLanguageChange} onPair={jest.fn()}
+    onForget={jest.fn()} onOpen={onOpen} />));
+  press('Osdy Gentle · RDD');
+  expect(texts()).toContain('Modo de revisión (RDD)');
+  closeSheet();
+  press('English');
+  expect(onLanguageChange).toHaveBeenCalledWith('en');
+  expect(request).not.toHaveBeenCalled();
+
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
+  expect(texts()).toContain(workspace.name);
+  press('Osdy Gentle · RDD');
+  expect(texts()).toContain('Modo de revisión (RDD)');
+  closeSheet();
+  expect(texts()).toContain(workspace.name);
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});

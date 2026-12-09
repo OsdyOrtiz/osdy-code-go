@@ -122,25 +122,27 @@ function ActivitySection({ title, children }: { title: string; children: ReactNo
   );
 }
 
-export function ActivityPanel({ activity }: { activity: ActivitySnapshot }) {
+export function ActivityPanel({ activity, embedded = false }: { activity: ActivitySnapshot; embedded?: boolean }) {
   const copy = activityCopy();
   const [selection, setSelection] = useState<ActivitySelection | null>(null);
   const item = selectedItem(activity, selection);
 
-  return (
+  const content = item ? <ActivityDetail item={item} onBack={() => setSelection(null)} /> : (
+    <>
+      <SimulatedChip />
+      <ActivitySection title={`${copy.groups.subagents} · ${activity.subagents.length}`}>
+        <ActivityRows group="subagents" items={activity.subagents} onSelect={setSelection} />
+      </ActivitySection>
+      <ActivitySection title={`${copy.groups.jobs} · ${activity.jobs.length}`}>
+        <ActivityRows group="jobs" items={activity.jobs} onSelect={setSelection} />
+      </ActivitySection>
+    </>
+  );
+  return embedded ? <View style={styles.panelContent}>{content}</View> : (
     <Glass style={styles.panel}>
-      <ScrollView style={styles.panel} contentContainerStyle={styles.panelContent} keyboardShouldPersistTaps="handled">
-        {item ? <ActivityDetail item={item} onBack={() => setSelection(null)} /> : (
-          <>
-            <SimulatedChip />
-            <ActivitySection title={`${copy.groups.subagents} · ${activity.subagents.length}`}>
-              <ActivityRows group="subagents" items={activity.subagents} onSelect={setSelection} />
-            </ActivitySection>
-            <ActivitySection title={`${copy.groups.jobs} · ${activity.jobs.length}`}>
-              <ActivityRows group="jobs" items={activity.jobs} onSelect={setSelection} />
-            </ActivitySection>
-          </>
-        )}
+      <ScrollView style={styles.panel} contentContainerStyle={[styles.panelContent, styles.panelPadding]}
+        keyboardShouldPersistTaps="handled">
+        {content}
       </ScrollView>
     </Glass>
   );
@@ -163,7 +165,8 @@ export function ActivityPill({ activity, onPress }: { activity: ActivitySnapshot
 
 const styles = StyleSheet.create({
   panel: { flex: 1, minHeight: 0 },
-  panelContent: { padding: spacing.lg, gap: spacing.xl },
+  panelContent: { gap: spacing.lg },
+  panelPadding: { padding: spacing.lg },
   section: { gap: spacing.xs },
   sectionTitle: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', letterSpacing: 0.7 },
   row: {
