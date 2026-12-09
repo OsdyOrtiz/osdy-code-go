@@ -20,11 +20,13 @@ Branch: `feat/desktop-parity-ui` (stacked on `feat/ux-ui-osdy-identity`). SVG re
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S1–S4 | worker — brand + intro: `src/ui/brand/**` (SVG badge with masks + motion, glyph wordmark), `src/ui/Brand.tsx` (same exports, SVG inside), `src/ui/Intro.tsx`, intro tests | |
-| T2 | S5 S6 | worker — shell: icons, bottom tab bar, Inicio (Home) screen, workspace drawer, navigation in `App.tsx`, `strings.ts` | |
-| T3 | S5 | worker — session restyle: `AgentScreen.tsx` header/tab strip/subbar/transcript/rail/composer card | |
-| T4 | S5 S6 | worker — Historial restyle (`SessionsScreen.tsx`) + Escritorios/Cuenta tab screens | |
-| T5 | S1–S6 | verify — independent verifier (Risk: item 5, new native dependency) + typecheck, tests, expo-doctor, device build | |
+| T1 | S1–S4 | worker — brand + intro: `src/ui/brand/**`, `src/ui/Brand.tsx`, `src/ui/Intro.tsx`, intro tests (focused suite 8/8; device check pending) | 4347fb3 |
+| T2 | S5 S6 | worker — shell: icons, bottom tab bar, Inicio (Home) screen, workspace drawer, navigation in `App.tsx`, `strings.ts` (175/175 tests, typecheck ok; attention card reuses DialogCard so confirms read Sí/No) | 9aa9660 |
+| T3 | S5 | worker — session restyle: `AgentScreen.tsx` header/tab strip/subbar/transcript/rail/composer card (178/178; diff counts and shell duration omitted: not in protocol v1) | b00ade7 |
+| T4 | S5 S6 | worker — Historial restyle (`SessionsScreen.tsx`) + Escritorios/Cuenta tab screens (181/181) | 69ff54f |
+| T5 | S1–S6 | verify — independent verifier (Risk: item 5): S1–S4, S6 pass; S5 failed (2nd idle agent unreachable < 600 dp) → fixed in T7; native build pending | — |
+| T7 | S5 | inline — drawer lists each agent of a multi-agent started tab (RED→GREEN, 182/182) | d3b0c53 |
+| T6 | S1–S6 | device — `npm run android` dev-client rebuild + on-device check | |
 
 ## Log
 
@@ -33,3 +35,5 @@ Branch: `feat/desktop-parity-ui` (stacked on `feat/ux-ui-osdy-identity`). SVG re
 - **L3** (user): "si vamnos con el 05 de momento quiero que quede lo mas igual posible al canva luego vamos a ir haciendo ajustes en el camino"
 - **L4** (decision): design `design/go-desktop-parity/` — chosen artboard `05-combinado.html` (+ intro `01-intro-guino.html`); `02-gemelo-desktop`, `03-inicio-calido`, `04-consola-una-mano` are alternatives. Desktop's banner has a vertical bob, not a head tilt.
 - **L5** (decision): add `react-native-svg` (Expo SDK 58 compatible 15.16.0) to render the layered badge, glyph wordmark and icons crisply; requires rebuilding the Android dev client (`npm run android`).
+- **L6** (user decision): the "+ Nueva sesión" controls (tab bar and drawer "+") have no protocol support (`start_tab` only builds existing restored tabs; no create-tab command). User chose: "Dejar el «+» deshabilitado por ahora" — render them as in the canvas but disabled, with an accessible hint that new sessions are created on the desktop; wire them later. Starting an unstarted restored tab from its own row stays available.
+- **L7** (verify): T5 verdict fail on S5 only — second idle agent of a started tab unreachable on phones; fixed in T7. Accepted deviations from canvas (S6 / data): greeting without name, "Inactivas" count, DialogCard Sí/No, no diff counts/durations/history excerpts, paw instead of completed check. Pre-existing: react-native 0.88.1 vs expected 0.88.2.
