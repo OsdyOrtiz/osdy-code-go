@@ -37,7 +37,7 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 | T10 | S13 S5 | worker — `src/features/activity/**` jobs + subagents panel/sheet | committed |
 | T11 | S14 S5 | worker — `src/features/account/**` Osdy Gentle account switcher + RDD toggle | committed |
 | T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | ab5fdb7 |
-| T13 | S4 S8 S9 S10 S11 S13 | worker + independent verify — fix five review findings, rebuild ARM64 test APK | pending verification |
+| T13 | S4 S8 S9 S10 S11 S13 | worker + independent verify — fix five review findings, rebuild ARM64 test APK | b7bed00 (verified; device smoke test pending) |
 
 ## Log
 
@@ -59,3 +59,5 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 - **L16** (user decisions): protocol/desktop: "de momento solo Ui mobile con datos simulados, luego lo conectamos con osdy code"; priority order: "Composer completo", "Jobs y subagentes", "Osdy Gentle + RDD", "Pulir UI contra el canvas"; canvas gaps: "Pantalla del agente", "Pantalla abierta (2 paneles)", "Inicio / desktops / workspaces".
 - **L17** (independent review of `f82f983`): fix potential stuck Android splash, adaptive-icon clipping, contrast over bright scene pixels, untranslated activity/camera labels, and an open activity sheet obscuring the unfolded panel.
 - **L18** (T13 correction checks): worker RED on all five findings; parent confirmed typecheck and 169/169 Jest tests. `npx expo-doctor` remains 19/20 (RN 0.88.1 vs. 0.88.2). `npx expo lint` reported 18 errors and one warning; same lint rules, messages and counts on the previous commit. Expo's automatic ESLint setup was not retained in the source change.
+- **L19** (T13 independent recheck): `mxgfpdw3-j-ndtg` found no blockers in `b7bed00`. Typecheck and 169/169 Jest tests passed in isolated scratch; PNG safe-zone, contrast and locale probes failed on `f82f983` and passed on the candidate. Android cold start, launcher mask and physical fold transitions remain untested; the native iOS camera copy also needs a device smoke test.
+- **L20** (T13 Android artifact): `assembleRelease` for `arm64-v8a` succeeded for `b7bed00`. `/tmp/osdy-code-console-v4.apk` passed signature verification, matches the v3 signing certificate, and reports `Osdy Code` / `com.osdy.codego`.
