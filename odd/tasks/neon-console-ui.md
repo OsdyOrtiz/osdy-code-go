@@ -31,11 +31,11 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 | T4 | S1–S6 | verify — risk item 5 (new native dependency, app.json native config) | verdict L7, fixes fccb8f8 |
 | T5 | S7 S8 | inline — app icon + adaptive icon from the official logo, display name "Osdy Code", wordmark colors | bd53d94 |
 | T6 | S7 S9 | worker — native splash + in-app animated intro | fa5546e |
-| T7 | S10 S4 S5 | worker — animated Mapache Neon backdrop with messages, replaces static skyline | pending |
+| T7 | S10 S4 S5 | worker — animated Mapache Neon backdrop with messages, replaces static skyline | committed |
 | T8 | S11 S5 | worker — i18n: `strings.ts` es (default) + en, persisted selector, App re-render on change | 29e689b |
-| T9 | S12 S5 | worker — `src/preview/**` simulated capability source + `src/features/composer/**` (attach, model/effort, context meter, compact, quota) | pending |
-| T10 | S13 S5 | worker — `src/features/activity/**` jobs + subagents panel/sheet | pending |
-| T11 | S14 S5 | worker — `src/features/account/**` Osdy Gentle account switcher + RDD toggle | pending |
+| T9 | S12 S5 | worker — `src/preview/**` simulated capability source + `src/features/composer/**` (attach, model/effort, context meter, compact, quota) | committed |
+| T10 | S13 S5 | worker — `src/features/activity/**` jobs + subagents panel/sheet | committed |
+| T11 | S14 S5 | worker — `src/features/account/**` Osdy Gentle account switcher + RDD toggle | committed |
 | T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | pending |
 
 ## Log
