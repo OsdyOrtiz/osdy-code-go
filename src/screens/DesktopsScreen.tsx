@@ -1,33 +1,34 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
 import { AccountSettingsEntry } from '../features/account';
 import type { DesktopInfo } from '../protocol';
 import { strings, type Language } from '../strings';
-import { Badge, Wordmark } from '../ui/Brand';
-import { Button } from '../ui/Button';
-import { Chip, type ChipTone } from '../ui/Chip';
+import { Badge } from '../ui/Brand';
+import { wordmarkGlyphs } from '../ui/brand/artwork';
+import { GlyphWordmark } from '../ui/brand/GlyphWordmark';
 import { Glass } from '../ui/Glass';
+import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, radii, spacing } from '../ui/theme';
-import { useWideLayout } from '../ui/useWideLayout';
+import { colors, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
-const statusTone: Record<ConnectionStatus, ChipTone> = {
-  connected: 'ok',
-  connecting: 'work',
-  waiting: 'work',
-  closed: 'idle',
-  'closed:revoked': 'danger',
-  'closed:pairing_failed': 'danger',
-  'closed:unsupported_protocol': 'danger',
+const statusColor: Record<ConnectionStatus, string> = {
+  connected: colors.ok,
+  connecting: colors.warn,
+  waiting: colors.warn,
+  closed: colors.faint,
+  'closed:revoked': colors.danger,
+  'closed:pairing_failed': colors.danger,
+  'closed:unsupported_protocol': colors.danger,
 };
 
 export type DesktopState = { status: ConnectionStatus; info?: DesktopInfo };
-
 type Props = {
   desktops: Desktop[];
   states: ReadonlyMap<string, DesktopState>;
+  currentDesktop?: { id: string; tabCount?: number };
   loading: boolean;
   busy: boolean;
   message?: string;
@@ -40,42 +41,24 @@ type Props = {
 };
 
 export function DesktopsScreen({
-  desktops, states, loading, busy, message, notificationsOff, language, onLanguageChange, onPair, onForget, onOpen,
+  desktops, states, currentDesktop, loading, busy, message, notificationsOff, language, onLanguageChange, onPair, onForget, onOpen,
 }: Props) {
-  const wide = useWideLayout();
   const disabled = loading || busy;
   const empty = !loading && !message && !desktops.length;
-  const pair = <Button title={strings.pair} variant="primary" disabled={disabled} onPress={onPair} />;
   return (
-    <ScrollView contentContainerStyle={[local.content, wide && local.wide]}>
-      <Glass style={local.pane}>
-        <View accessible accessibilityLabel={strings.title}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.badges}>
-            <Badge />
-            <Wordmark />
+    <ScrollView contentContainerStyle={local.content}>
+      <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>
+      <View style={local.hero}>
+        <View accessible accessibilityLabel={strings.title} style={local.brand}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={local.brand}>
+            <Badge size={120} />
+            <GlyphWordmark width={200} visibleGlyphs={wordmarkGlyphs.length} />
           </View>
         </View>
-        <View style={local.toolbar}>
-          <Text accessibilityRole="header" style={styles.heading}>{strings.desktops}</Text>
-          {!empty && pair}
+        <View style={local.tagline}>
+          {strings.desktopTagline.map((line) => <Text key={line} style={local.taglineText}>{line}</Text>)}
         </View>
-        <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={styles.badges}>
-          <Text style={styles.text}>{strings.languageSelector}</Text>
-          <View style={local.segments}>
-            {(['es', 'en'] as const).map((option) => {
-              const selected = language === option;
-              return (
-                <Pressable key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
-                  accessibilityState={{ selected, checked: selected }} style={[local.segment, selected && local.selected]}
-                  onPress={() => onLanguageChange(option)}>
-                  <Text style={selected ? local.selectedLabel : styles.text}>{strings.languageCode[option]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-        <AccountSettingsEntry />
-      </Glass>
+      </View>
       {message && <Glass style={local.pane}>
         <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
       </Glass>}
@@ -86,52 +69,112 @@ export function DesktopsScreen({
         <Spinner />
         <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.loading}</Text>
       </Glass>}
-      {!!desktops.length && <View style={[local.grid, wide && local.wideGrid]}>
-        {desktops.map((desktop) => {
-          const { status, info } = states.get(desktop.id) ?? { status: 'closed' };
-          const open = () => onOpen(desktop.id);
-          const details = <>
-            <Text style={styles.title}>{desktop.name}</Text>
-            <Text style={styles.code}>{desktop.host}:{desktop.port}</Text>
-            {status === 'connected' && info && <Text style={styles.code}>{info.name} · {info.version}</Text>}
-            <View accessibilityLiveRegion="polite">
-              <Chip label={strings.status[status]} tone={statusTone[status]} />
+      {desktops.map((desktop) => {
+        const status = states.get(desktop.id)?.status ?? 'closed';
+        const connected = status === 'connected';
+        const count = connected && currentDesktop?.id === desktop.id ? currentDesktop.tabCount : undefined;
+        const statusLabel = count === undefined ? strings.status[status]
+          : `${strings.status[status]} · ${strings.desktopTabs(count)}`;
+        const details = <>
+          <View style={[local.tile, !connected && local.offlineTile]}>
+            <Icon name="monitor" size={20} color={connected ? colors.wordmarkOsdy : colors.faint} />
+          </View>
+          <View style={local.body}>
+            <Text style={local.title}>{desktop.name}</Text>
+            <View style={local.status}>
+              <View style={[local.dot, { backgroundColor: statusColor[status] }]} />
+              <Text accessibilityLiveRegion="polite" style={local.statusLabel}>{statusLabel}</Text>
             </View>
-          </>;
-          return (
-            <Glass key={desktop.id} style={[local.pane, wide && local.gridCard]}>
-              {status === 'connected' ? (
-                <Pressable accessible={false} importantForAccessibility="no" disabled={disabled}
-                  style={local.details} onPress={open}>{details}</Pressable>
-              ) : <View style={styles.stack}>{details}</View>}
-              <View style={styles.badges}>
-                {status === 'connected' && <Button title={strings.sessionOpen} variant="primary"
-                  disabled={disabled} onPress={open} />}
-                <Button title={strings.forget} variant="ghost" disabled={disabled} onPress={() => onForget(desktop.id)} />
-              </View>
-            </Glass>
-          );
-        })}
-      </View>}
-      {empty && <Glass style={local.pane}>
-        <Text style={styles.text}>{strings.empty}</Text>
-        {pair}
-      </Glass>}
+          </View>
+        </>;
+        return (
+          <View key={desktop.id} style={local.desk}>
+            {connected ? <Pressable accessibilityRole="button" accessibilityLabel={desktop.name}
+              accessibilityHint={`${strings.sessionOpen} · ${statusLabel}`} accessibilityState={{ disabled }} disabled={disabled}
+              style={({ pressed }) => [local.details, pressed && local.pressed]} onPress={() => onOpen(desktop.id)}>
+              {details}
+              <Icon name="right" size={17} color={colors.faint} />
+            </Pressable> : <View style={local.details}>{details}</View>}
+            <Pressable accessibilityRole="button" accessibilityLabel={strings.forgetDesktop(desktop.name)}
+              accessibilityState={{ disabled }} disabled={disabled} onPress={() => onForget(desktop.id)}
+              style={({ pressed }) => [local.forget, disabled && local.disabled, pressed && local.pressed]}>
+              <Text style={local.forgetLabel}>{strings.forget}</Text>
+            </Pressable>
+          </View>
+        );
+      })}
+      {empty && <Text style={local.empty}>{strings.empty}</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel={strings.pair} accessibilityState={{ disabled }}
+        disabled={disabled} onPress={onPair}
+        style={({ pressed }) => [local.cta, (pressed || disabled) && local.disabled]}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width="100%" height="100%" accessible={false}>
+            <Defs>
+              <LinearGradient id="pair-desktop" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0" stopColor={colors.wordmarkOsdy} />
+                <Stop offset="1" stopColor={colors.accent} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#pair-desktop)" />
+          </Svg>
+        </View>
+        <Icon name="grid" size={20} color={colors.onAccent} />
+        <Text style={local.ctaLabel}>{strings.pair}</Text>
+      </Pressable>
+      <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={local.language}>
+        <Text style={local.languageLabel}>{strings.languageSelector}</Text>
+        <View style={local.segments}>
+          {(['es', 'en'] as const).map((option) => {
+            const selected = language === option;
+            return (
+              <Pressable key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
+                accessibilityState={{ selected, checked: selected }} style={[local.segment, selected && local.selected]}
+                onPress={() => onLanguageChange(option)}>
+                <Text style={[local.languageLabel, selected && local.selectedLabel]}>{strings.languageCode[option]}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      {!currentDesktop && <AccountSettingsEntry />}
     </ScrollView>
   );
 }
 
 const local = StyleSheet.create({
-  content: { alignSelf: 'center', width: '100%', maxWidth: 520, padding: spacing.md, gap: spacing.lg },
-  wide: { maxWidth: 950 },
-  pane: { padding: spacing.lg, gap: spacing.md, borderRadius: radii.card },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  grid: { gap: spacing.lg },
-  wideGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
-  gridCard: { width: '48.5%' },
+  content: { alignSelf: 'center', width: '100%', maxWidth: 640, paddingHorizontal: spacing.xl,
+    paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.md },
+  heading: { ...styles.heading, fontWeight: '800', paddingHorizontal: spacing.xs },
+  hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
+  brand: { alignItems: 'center', gap: spacing.md },
+  tagline: { alignItems: 'center' },
+  taglineText: { color: colors.accent, fontSize: 17, fontWeight: '800', textAlign: 'center' },
+  pane: { padding: spacing.lg, gap: spacing.md },
+  desk: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingRight: spacing.sm, backgroundColor: colors.surface,
+    borderRadius: radii.pane, borderColor: colors.border, borderWidth: 1 },
+  details: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: spacing.lg,
+    paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radii.pane },
+  tile: { width: 40, height: 40, borderRadius: radii.card, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(122,162,247,0.14)' },
+  offlineTile: { backgroundColor: 'rgba(110,113,148,0.15)' },
+  body: { flex: 1, minWidth: 0, gap: 2 },
+  title: { color: colors.fg, fontSize: 15, fontWeight: '700' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  statusLabel: { flexShrink: 1, color: colors.muted, fontSize: typeSize.caption },
+  forget: { maxWidth: '32%', minHeight: 44, minWidth: 44, paddingHorizontal: spacing.xs,
+    alignItems: 'center', justifyContent: 'center', borderRadius: radii.card },
+  forgetLabel: { textAlign: 'center', color: colors.muted, fontSize: typeSize.caption, fontWeight: '600' },
+  pressed: { backgroundColor: colors.hover },
+  disabled: { opacity: 0.6 },
+  empty: { textAlign: 'center', color: colors.muted, fontSize: typeSize.label },
+  cta: { minHeight: 54, marginTop: spacing.lg, padding: spacing.lg, borderRadius: radii.pane, overflow: 'hidden',
+    backgroundColor: colors.wordmarkOsdy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
+  language: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  languageLabel: { color: colors.muted, fontSize: typeSize.small, fontWeight: '600' },
   segments: { flexDirection: 'row', backgroundColor: colors.well, borderRadius: radii.card },
   segment: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: radii.card },
-  selected: { backgroundColor: colors.accent },
-  selectedLabel: { ...styles.text, color: colors.onAccent, fontWeight: 'bold' },
-  details: { minWidth: 44, minHeight: 44, gap: spacing.md },
+  selected: { backgroundColor: colors.raised },
+  selectedLabel: { color: colors.fg },
 });

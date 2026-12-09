@@ -18,7 +18,8 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
   useSafeAreaInsets: () => ({ bottom: 12 }) }));
-jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse', Rect: 'Rect', Circle: 'Circle' }));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse',
+  Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', Stop: 'Stop' }));
 jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
@@ -294,7 +295,7 @@ test('the permission choice in the subbar still uses the desktop request', async
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('desktop picker and Cuenta open local account settings without changing language or inventory', async () => {
+test('the picker and Cuenta keep account settings local without changing language or inventory', async () => {
   const onLanguageChange = jest.fn();
   act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
     notificationsOff={false} language="es" onLanguageChange={onLanguageChange} onPair={jest.fn()}
@@ -306,14 +307,51 @@ test('desktop picker and Cuenta open local account settings without changing lan
   expect(onLanguageChange).toHaveBeenCalledWith('en');
   expect(request).not.toHaveBeenCalled();
 
-  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
-    listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
+  function Shell() {
+    const [showAccount, setShowAccount] = useState(false);
+    const account = { showAccount, onAccount: () => setShowAccount(true) };
+    return <DesktopScreen {...account} name="Desktop" status="connected" connection={connection}
+      listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
+      onBack={() => setShowAccount(false)} onOpen={onOpen} />;
+  }
+  await act(async () => root.render(<Shell />));
   expect(texts()).toContain(workspace.name);
   press('Cuenta');
-  expect(texts()).toContain('Modo de revisión (RDD)');
-  closeSheet();
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Cuenta')).toBe(true);
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Modo de revisión (RDD)', 'No se enviarán cambios a Osdy Code Desktop.']));
+  expect(texts()).not.toContain(workspace.name);
+  expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Cuenta')?.props.accessibilityState.selected).toBe(true);
+  press('Inicio');
   expect(texts()).toContain(workspace.name);
   expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});
+
+test('Escritorios shows the hero and known status without changing open, forget, or pair', () => {
+  const onForget = jest.fn();
+  const onPair = jest.fn();
+  const desktops = [
+    { id: 'd', name: 'MacBook', host: '100.64.0.1', port: 47615 },
+    { id: 'm', name: 'Mac mini', host: '100.64.0.2', port: 47615 },
+    { id: 'p', name: 'PC', host: '100.64.0.3', port: 47615 },
+  ];
+  const currentDesktop = { id: 'd', tabCount: 2 };
+  act(() => root.render(<DesktopsScreen {...{ currentDesktop }} desktops={desktops} states={new Map([
+    ['d', { status: 'connected' }], ['m', { status: 'connected' }], ['p', { status: 'closed' }],
+  ])} loading={false} busy={false} notificationsOff={false} language="es" onLanguageChange={jest.fn()}
+    onPair={onPair} onForget={onForget} onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Conocimiento de Senior,', 'Corazón de Junior', 'Conectado · 2 pestañas', 'Conectado', 'Sin conexión',
+  ]));
+  press('MacBook');
+  const forget = nodes('Pressable').find((node) => node.props.accessibilityRole === 'button' &&
+    node.props.accessibilityLabel === 'Desvincular: PC');
+  act(() => forget?.props.onPress());
+  press('Vincular un escritorio');
+  expect(onOpen.mock.calls).toEqual([['d']]);
+  expect(onForget.mock.calls).toEqual([['p']]);
+  expect(onPair).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
 });
 
 test('Inicio derives its summary from lights across the desktop, not running flags', async () => {
@@ -380,9 +418,9 @@ test('drawer lists workspaces and filters tabs without enabling either new-sessi
 test('the bottom tabs switch between Inicio, Historial, and Escritorios', async () => {
   const onHistory = jest.fn();
   const onDesktops = jest.fn();
-  const desktopsContent = <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+  const desktopsContent = jest.fn(() => <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
     notificationsOff={false} language="es" onLanguageChange={jest.fn()} onPair={jest.fn()}
-    onForget={jest.fn()} onOpen={onOpen} />;
+    onForget={jest.fn()} onOpen={onOpen} />);
   const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
     onDropDialog, onBack, onOpen, onHistory, onDesktops, desktopsContent };
   await act(async () => root.render(<DesktopScreen {...props} />));
@@ -395,6 +433,7 @@ test('the bottom tabs switch between Inicio, Historial, and Escritorios', async 
   expect(onDesktops).toHaveBeenCalledTimes(1);
   await act(async () => root.render(<DesktopScreen {...props} showDesktops />));
   expect(selected()).toBe('Escritorios');
+  expect(desktopsContent).toHaveBeenLastCalledWith(2);
   press('Inicio');
   expect(onBack).toHaveBeenCalledTimes(1);
 });

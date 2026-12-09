@@ -40,12 +40,14 @@ const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve();
 
 type Node = { type?: unknown; props?: { children?: unknown; title?: string; onPress?: () => void;
   accessibilityLabel?: string; accessibilityRole?: string; accessibilityState?: { selected?: boolean }; style?: unknown;
-  ListFooterComponent?: unknown; renderItem?: (props: { item: Session }) => unknown; data?: Session[] } };
+  ListHeaderComponent?: unknown; ListFooterComponent?: unknown;
+  renderItem?: (props: { item: unknown; index: number }) => unknown; data?: unknown[] } };
 function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
   if (Array.isArray(tree)) return tree.map((child) => find(child, match)).find(Boolean);
   if (!tree || typeof tree !== 'object') return;
   const node = tree as Node;
-  return match(node) ? node : find(node.props?.children, match) ?? find(node.props?.ListFooterComponent, match);
+  return match(node) ? node : find(node.props?.children, match) ?? find(node.props?.ListHeaderComponent, match)
+    ?? find(node.props?.ListFooterComponent, match);
 }
 const press = (tree: unknown, title: string) => find(tree, (node) => node.props?.title === title)!.props!.onPress!();
 const flatList = (tree: unknown) => find(tree, (node) => node.type === 'FlatList')!.props!;
@@ -94,13 +96,14 @@ beforeEach(() => {
   }) as typeof useState);
 });
 
-function history(request: jest.Mock) {
+function history(request: jest.Mock, workspaces = [workspace], selected = workspace) {
   const connection = { generation: 1, request };
   const onResume = jest.fn();
   const render = () => {
     slot = 0;
-    return SessionsScreen({ workspace, generation: 1, connection: connection as unknown as Connection,
-      onBack: jest.fn(), onResume });
+    const props = { workspace: selected, workspaces, generation: 1, connection: connection as unknown as Connection,
+      onBack: jest.fn(), onResume };
+    return SessionsScreen(props);
   };
   render();
   mount[0]!();
@@ -154,8 +157,80 @@ test('the home language selector changes visible copy and saves the choice for t
   if (typeof endEnglish === 'function') (endEnglish as () => void)();
 });
 
+const rows = (tree: unknown) => {
+  const list = flatList(tree);
+  return (list.data ?? []).map((item, index) => list.renderItem!({ item, index }));
+};
+const withText = (tree: unknown, value: string) => find(tree, (node) => node.type === 'Text' && node.props?.children === value);
+const scope = (tree: unknown, label: string) => find(tree, (node) => node.type === 'Pressable' && !!withText(node.props?.children, label));
+
+test('scope merges projects by day, paginates by workspace, and resumes using the source project', async () => {
+  const other = { ...workspace, id: 'other', name: 'Otro proyecto', tabs: [] };
+  const second = { ...session, title: 'Sesión de otro proyecto', modified: '2026-12-10T12:00:00Z' };
+  const request = jest.fn().mockResolvedValueOnce({ sessions: [session], nextCursor: 'this-page' })
+    .mockResolvedValueOnce({ sessions: [second], nextCursor: 'other-page' })
+    .mockResolvedValueOnce({ sessions: [] }).mockResolvedValueOnce({ sessions: [] })
+    .mockResolvedValueOnce({ tabId: 'u', agentIds: [] });
+  const { render, onResume } = history(request, [workspace, other]);
+  await flush();
+  expect(scope(render(), 'Este proyecto')?.props?.accessibilityState?.selected).toBe(true);
+  expect(rows(render())).toHaveLength(1);
+  expect(request.mock.calls).toEqual([['list_sessions', { workspaceId: 'w' }, { generation: 1 }]]);
+  scope(render(), 'Todos los proyectos')!.props!.onPress!();
+  render();
+  effect.at(-1)!();
+  await flush();
+  expect(scope(render(), 'Todos los proyectos')?.props?.accessibilityState?.selected).toBe(true);
+  const [first, secondRow] = rows(render());
+  expect(withText(first, second.title)).toBeDefined();
+  expect(withText(first, other.name)).toBeDefined();
+  expect(withText(secondRow, session.title)).toBeDefined();
+  press(render(), strings.loadMore);
+  await flush();
+  expect(rows(render())).toHaveLength(2);
+  expect(find(render(), (node) => node.props?.title === strings.loadMore)).toBeUndefined();
+  find(rows(render())[0], (node) => node.type === 'Pressable')!.props!.onPress!();
+  await flush();
+  expect(onResume).toHaveBeenCalledWith(undefined);
+  scope(render(), 'Este proyecto')!.props!.onPress!();
+  expect(rows(render())).toHaveLength(1);
+  expect(withText(rows(render())[0], session.title)).toBeDefined();
+  expect(request.mock.calls).toEqual([
+    ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
+    ['list_sessions', { workspaceId: 'other' }, { generation: 1 }],
+    ['list_sessions', { workspaceId: 'w', cursor: 'this-page' }, { generation: 1 }],
+    ['list_sessions', { workspaceId: 'other', cursor: 'other-page' }, { generation: 1 }],
+    ['resume_session', { workspaceId: 'other', sessionId: second.id }, { generation: 1 }],
+  ]);
+});
+
+test('history groups by local day and marks only the matching open desktop tab', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 11, 10, 15));
+  try {
+    const project = { ...workspace, tabs: [{ ...workspace.tabs[0], started: true },
+      { id: 'restored', title: 'Restored', started: false, agents: [] }] };
+    const today = { ...session, modified: new Date(2026, 11, 10, 12).toISOString() };
+    const yesterday = { id: 'y', title: 'Yesterday', modified: new Date(2026, 11, 9, 12).toISOString(), tabId: 'missing' };
+    const older = { id: 'o', title: 'Older', modified: new Date(2026, 11, 8, 12).toISOString(), tabId: 'restored' };
+    const { render } = history(jest.fn().mockResolvedValue({ sessions: [today, yesterday, older] }), [project], project);
+    await flush();
+    const [first, second, third] = rows(render());
+    expect(withText(first, 'Hoy')).toBeDefined();
+    expect(withText(second, 'Ayer')).toBeDefined();
+    expect(withText(third, new Date(older.modified).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }))).toBeDefined();
+    expect(withText(first, 'actual')).toBeDefined();
+    expect(withText(second, 'actual')).toBeUndefined();
+    expect(withText(third, 'actual')).toBeUndefined();
+    const time = new Date(today.modified).toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
+    expect(withText(first, `0 mensajes · ${time}`)).toBeDefined();
+    expect(withText(second, time)).toBeDefined();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('loads more with the opaque cursor and replaces the list when the cursor expires', async () => {
-  const replacement = { ...session, id: 'new' };
+  const replacement = { ...session, id: 'new', title: 'Replacement' };
   const request = jest.fn().mockResolvedValueOnce({ sessions: [session], nextCursor: 'opaque' })
     .mockRejectedValueOnce(new RemoteError('bad_request')).mockResolvedValueOnce({ sessions: [replacement] });
   const { render } = history(request);
@@ -167,7 +242,8 @@ test('loads more with the opaque cursor and replaces the list when the cursor ex
     ['list_sessions', { workspaceId: 'w', cursor: 'opaque' }, { generation: 1 }],
     ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
   ]);
-  expect(flatList(render()).data).toEqual([replacement]);
+  expect(rows(render())).toHaveLength(1);
+  expect(withText(rows(render())[0], replacement.title)).toBeDefined();
   expect(find(render(), (node) => node.props?.title === strings.loadMore)).toBeUndefined();
 });
 
@@ -190,9 +266,8 @@ test.each([{ agentIds: ['a1', 'a2'] }, { agentIds: [] }])('resumes a saved sessi
   const request = jest.fn().mockResolvedValueOnce({ sessions: [session] }).mockResolvedValueOnce({ tabId: 't', agentIds });
   const { render, onResume } = history(request);
   await flush();
-  const row = flatList(render()).renderItem!({ item: session });
-  expect(find(row, (node) => node.props?.children === strings.sessionOpen)).toBeDefined();
-  expect(find(row, (node) => node.props?.children === strings.sessionMessages(0))).toBeDefined();
+  const [row] = rows(render());
+  expect(withText(row, session.title)).toBeDefined();
   find(row, (node) => node.type === 'Pressable')!.props!.onPress!();
   await flush();
   expect(request.mock.calls).toEqual([
@@ -241,7 +316,15 @@ test('resume opens the Agent route or returns to Desktop with a notice when no a
   const desktops = find(render(), (node) => node.type === DesktopsScreen)!.props as Parameters<typeof DesktopsScreen>[0];
   const desktop = () => find(render(), (node) => node.type === DesktopScreen)!.props as Parameters<typeof DesktopScreen>[0];
   desktops.onOpen('d');
+  desktop().onDesktops!();
+  expect(desktop().showDesktops).toBe(true);
+  expect(find(desktop().desktopsContent!(2), (node) => node.type === DesktopsScreen)?.props)
+    .toMatchObject({ currentDesktop: { id: 'd', tabCount: 2 } });
+  desktop().onAccount!();
+  expect(desktop().showAccount).toBe(true);
+  expect(desktop().showDesktops).toBe(false);
   desktop().onHistory!(workspace, 1);
+  expect(desktop().showAccount).toBe(false);
   desktop().selectedHistory!.onResume({ id: 'a1', title: session.title });
   expect(desktop().selectedAgent).toEqual({ id: 'a1', title: session.title, resumedGeneration: 1 });
   desktop().onBack();

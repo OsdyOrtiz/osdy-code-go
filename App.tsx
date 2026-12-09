@@ -24,7 +24,7 @@ type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
   | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
-  | { kind: 'desktopPicker' }
+  | { kind: 'desktopPicker' | 'account' }
   | { kind: 'sessions'; workspace?: Pick<Workspace, 'id' | 'name'>; generation: number }
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } };
 const root: Screen = { kind: 'desktops' };
@@ -395,9 +395,16 @@ export default function App() {
 
   const [showIntro, setShowIntro] = useState(true);
   const hasShell = !!(desktop && connection && state && screen.kind !== 'scan' && screen.kind !== 'pairing');
-  const desktopsContent = (
+  function showShellTab(kind: 'account' | 'desktopPicker') {
+    setStack((current) => {
+      const index = current.findIndex((route) => route.kind === 'desktop');
+      return index === -1 ? current : [...current.slice(0, index + 1), { kind }];
+    });
+  }
+
+  const desktopsContent = (currentDesktop?: { id: string; tabCount?: number }) => (
     <DesktopsScreen
-      desktops={desktops} states={states} loading={loading} busy={busy}
+      desktops={desktops} states={states} loading={loading} busy={busy} currentDesktop={currentDesktop}
       message={message && strings[message]} notificationsOff={notificationsOff}
       language={language} onLanguageChange={changeLanguage}
       onForget={(id) => void forget(id)}
@@ -428,11 +435,10 @@ export default function App() {
               key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
               connection={connection} listen={listen} onBack={back}
               drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
-              showDesktops={screen.kind === 'desktopPicker'} desktopsContent={desktopsContent}
-              onDesktops={() => setStack((current) => {
-                const index = current.findIndex((route) => route.kind === 'desktop');
-                return index === -1 ? current : [...current.slice(0, index + 1), { kind: 'desktopPicker' }];
-              })}
+              showDesktops={screen.kind === 'desktopPicker'}
+              desktopsContent={(tabCount) => desktopsContent({ id: desktop.id, tabCount })}
+              onDesktops={() => showShellTab('desktopPicker')}
+              showAccount={screen.kind === 'account'} onAccount={() => showShellTab('account')}
               dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
               onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
                 event: 'dialog_closed', data: { agentId, requestId },
@@ -452,7 +458,7 @@ export default function App() {
               } : undefined}
               onHistory={(workspace, generation) => setStack((current) => {
                 const last = current[current.length - 1];
-                if (last.kind !== 'desktop' && last.kind !== 'desktopPicker') return current;
+                if (last.kind !== 'desktop' && last.kind !== 'desktopPicker' && last.kind !== 'account') return current;
                 return generation === connection.generation
                   ? [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }]
                   : current;
@@ -465,7 +471,7 @@ export default function App() {
                   : current;
               })}
             />
-          ) : desktopsContent}
+          ) : desktopsContent()}
       </SafeAreaView>
       {showIntro && <Intro language={language} onDone={() => setShowIntro(false)} />}
     </SafeAreaProvider>

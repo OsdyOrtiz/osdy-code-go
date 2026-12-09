@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { accountPreview, type AccountPreview, type PreviewAccount } from '../../preview/account';
+import { strings } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
@@ -59,6 +60,22 @@ export function AccountSettingsEntry() {
       </Pressable>
       <AccountSettingsSheet visible={open} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+export function AccountScreen() {
+  const t = accountCopy();
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
+      <Glass style={styles.previewCard}>
+        <Chip label={t.simulated} tone="need" />
+        <Text style={styles.note}>{t.simulation}</Text>
+      </Glass>
+      <Text accessibilityRole="header" style={styles.label}>{t.accounts}</Text>
+      <AccountList source={accountPreview} />
+      <RddToggle />
+    </ScrollView>
   );
 }
 
@@ -214,6 +231,10 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.fg, fontSize: typeSize.title, fontWeight: '700', flexShrink: 1 },
   content: { padding: spacing.xl, paddingTop: spacing.md, gap: spacing.md },
+  screen: { alignSelf: 'center', width: '100%', maxWidth: 640, gap: spacing.lg,
+    paddingHorizontal: spacing.xxl, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
+  heading: { color: colors.fg, fontSize: typeSize.heading, fontWeight: '800' },
+  previewCard: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.surface },
   list: { gap: spacing.md },
   account: {
     gap: spacing.xs, padding: spacing.lg, minWidth: 44, minHeight: 44, borderWidth: 1,

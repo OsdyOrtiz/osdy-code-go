@@ -5,6 +5,7 @@ import { parsePairingQr, type PairingQr, type QrFailure } from '../qr';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
+import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
 import { colors, radii, spacing } from '../ui/theme';
 import { useWideLayout } from '../ui/useWideLayout';
@@ -28,7 +29,10 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
   return (
     <ScrollView contentContainerStyle={[local.content, wide && local.wide]}>
       <Glass style={local.pane}>
-        <Text accessibilityRole="header" style={styles.heading}>{strings.scan}</Text>
+        <View style={local.header}>
+          <View style={local.tile}><Icon name="grid" size={20} color={colors.wordmarkOsdy} /></View>
+          <Text accessibilityRole="header" style={local.heading}>{strings.scan}</Text>
+        </View>
         {!permission ? (
           <View style={styles.badges}>
             <Spinner />
@@ -56,7 +60,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
           </>
         ) : (
           <>
-            <Text style={styles.text}>{strings.scanHint}</Text>
+            <Text style={local.hint}>{strings.scanHint}</Text>
             <View style={[styles.camera, local.frame, wide && local.wideCamera]}>
               <CameraView
                 style={StyleSheet.absoluteFill}
@@ -76,7 +80,12 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
 const local = StyleSheet.create({
   content: { padding: spacing.xxl },
   wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
-  pane: { padding: spacing.xl, gap: spacing.lg },
+  pane: { padding: spacing.xl, gap: spacing.lg, backgroundColor: colors.surface, borderColor: colors.border },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  heading: { ...styles.heading, fontWeight: '800', flexShrink: 1 },
+  hint: { ...styles.text, color: colors.muted },
+  tile: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.raised, borderRadius: radii.card },
   frame: { borderRadius: radii.pane, borderWidth: 1, borderColor: colors.accent },
   wideCamera: { alignSelf: 'center', width: '100%', maxWidth: 420 },
 });

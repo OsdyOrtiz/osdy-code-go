@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
-import { AccountSettingsSheet } from '../features/account';
+import { AccountScreen } from '../features/account';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
@@ -33,7 +33,9 @@ type Props = DrawerOpener & {
   };
   drawerOpen?: boolean;
   showDesktops?: boolean;
-  desktopsContent?: ReactNode;
+  desktopsContent?: (tabCount?: number) => ReactNode;
+  showAccount?: boolean;
+  onAccount?: () => void;
   onCloseDrawer?: () => void;
   onBack: () => void;
   onDesktops?: () => void;
@@ -43,7 +45,7 @@ type Props = DrawerOpener & {
 
 export function DesktopScreen({
   name, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
-  selectedHistory, drawerOpen, showDesktops, desktopsContent, onOpenDrawer, onCloseDrawer,
+  selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
   onBack, onOpen, onHistory, onDesktops,
 }: Props) {
   const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
@@ -105,10 +107,9 @@ export function DesktopScreen({
 
   const [workspaceId, setWorkspaceId] = useState<string>();
   const [activeTabId, setActiveTabId] = useState<string>();
-  const [accountOpen, setAccountOpen] = useState(false);
   const currentWorkspace = agentWorkspace ?? workspaces?.find(({ id }) => id === workspaceId) ?? workspaces?.[0];
   const activeTab = currentWorkspace?.id === workspaceId ? activeTabId : undefined;
-  const shellTab = showDesktops ? 'desktops' : selectedHistory ? 'history' : 'home';
+  const shellTab = showAccount ? 'account' : showDesktops ? 'desktops' : selectedHistory ? 'history' : 'home';
 
   function selectWorkspace(id: string) {
     if (id !== workspaceId) {
@@ -132,7 +133,7 @@ export function DesktopScreen({
 
   function selectTab(tab: ShellTab) {
     if (tab === shellTab) return;
-    if (tab === 'account') setAccountOpen(true);
+    if (tab === 'account') onAccount?.();
     else if (tab === 'desktops') onDesktops?.();
     else if (tab === 'history') {
       onHistory?.(currentWorkspace && { id: currentWorkspace.id, name: currentWorkspace.name }, generation);
@@ -156,16 +157,21 @@ export function DesktopScreen({
         status={status} connection={connection} listen={listen} onBack={onBack}
       />
     );
+  } else if (showAccount) {
+    content = <AccountScreen />;
   } else if (showDesktops) {
-    content = desktopsContent;
+    const tabCount = status === 'connected'
+      ? workspaces?.reduce((total, group) => total + group.tabs.length, 0) : undefined;
+    content = desktopsContent?.(tabCount);
   } else if (selectedHistory) {
-    const { workspace = currentWorkspace, generation: historyGeneration, onResume } = selectedHistory;
+    const { workspace: selected = currentWorkspace, generation: historyGeneration, onResume } = selectedHistory;
+    const workspace = workspaces?.find(({ id }) => id === selected?.id);
     const reason = status !== 'connected' ? strings.status[status] :
       historyGeneration !== generation ? strings.historyExpired :
       loadFailed ? strings.workspacesFailed : !workspaces ? strings.workspacesLoading :
-      !workspace ? strings.workspacesEmpty :
-      !workspaces.some(({ id }) => id === workspace.id) ? strings.workspaceGone : undefined;
-    content = reason || !workspace ? (
+      !selected ? strings.workspacesEmpty :
+      !workspace ? strings.workspaceGone : undefined;
+    content = reason || !workspace || !workspaces ? (
       <ScrollView contentContainerStyle={desktopStyles.content}>
         <Glass style={desktopStyles.card}>
           <Button variant="ghost" title={strings.back} onPress={onBack} />
@@ -174,8 +180,8 @@ export function DesktopScreen({
         </Glass>
       </ScrollView>
     ) : (
-      <SessionsScreen key={workspace.id} workspace={workspace} connection={connection}
-        generation={historyGeneration} onBack={onBack} onResume={onResume} />
+      <SessionsScreen key={workspace.id} workspace={workspace} workspaces={workspaces} connection={connection}
+        generation={historyGeneration} onResume={onResume} />
     );
   } else {
     content = <HomeScreen name={name} status={status} workspaces={workspaces} workspace={currentWorkspace}
@@ -188,14 +194,13 @@ export function DesktopScreen({
       <View style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}
         importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
         <View style={desktopStyles.frame}>{content}</View>
-        {!selectedAgent && <TabBar active={accountOpen ? 'account' : shellTab} onSelect={selectTab} />}
+        {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
       </View>
       {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
         currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}
         starting={starting} startErrors={startErrors} onSelectWorkspace={selectWorkspace} onOpen={openAgent}
         onStartTab={(id) => void startTab(id)} onClose={() => onCloseDrawer?.()}
         onDesktops={() => { onCloseDrawer?.(); onDesktops?.(); }} />}
-      {accountOpen && <AccountSettingsSheet visible onClose={() => setAccountOpen(false)} />}
     </View>
   );
 }
