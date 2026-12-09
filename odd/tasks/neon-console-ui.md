@@ -36,7 +36,7 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 | T9 | S12 S5 | worker — `src/preview/**` simulated capability source + `src/features/composer/**` (attach, model/effort, context meter, compact, quota) | committed |
 | T10 | S13 S5 | worker — `src/features/activity/**` jobs + subagents panel/sheet | committed |
 | T11 | S14 S5 | worker — `src/features/account/**` Osdy Gentle account switcher + RDD toggle | committed |
-| T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | pending |
+| T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | committed |
 
 ## Log
 
