@@ -14,6 +14,7 @@ Branch: `feat/desktop-parity-ui` (stacked on `feat/ux-ui-osdy-identity`). SVG re
   - **Workspaces (cajón)**: drawer over the dimmed screen with badge + "Osdy Code_" header, desktop card, search, accordion of workspaces (avatar, name, tab count, +) with tab rows (live / waiting / done / idle markers, selected row with accent stripe).
   - **Sesión**: pushed screen without the bottom tab bar: back, workspace chip (opens drawer), horizontal tab strip, + tab, status subbar, desktop-style transcript (user bubble right, flat assistant with live rose line, thinking row, collapsed tool lines, shell card with well), right rail, composer card (clip, model, effort, context ring, send/stop).
   - **Historial**: title, scope segment "Este proyecto / Todos los proyectos", day groups, rows with icon tile, title, meta, current row stripe + "actual" chip; bottom tab bar with Historial active.
+- **S7** (L9): "quiero que el corazon pixel tambien tenga alguna animacion, quita las notas y las huellitas a menos que no salgan como emojis y que salgan tipo pixel como en osdy code desktop.. y quiero que siempre tener la animacion del cometa y que cuadno presione el logo del mapache vuelvan a salir las huellas y las notas" — intro: the pixel heart keeps animating after it lands; paws and notes are pixel-art sprites like the desktop banner (no emoji/text glyphs); the comet orbits the badge continuously; pressing the raccoon badge emits a new burst of pixel paws and notes (it does not start the app).
 - **S6** (truthfulness, from L3 data map): elements with no data source in the protocol (user name, per-agent model, completed-today count, history excerpt/model) are not faked: they are omitted or replaced by derivable data (counts from agent `light`, session `messageCount`/`modified`). Existing simulated previews (composer model/effort/context, account) stay as they are today.
 
 ## Tasks
@@ -26,6 +27,7 @@ Branch: `feat/desktop-parity-ui` (stacked on `feat/ux-ui-osdy-identity`). SVG re
 | T4 | S5 S6 | worker — Historial restyle (`SessionsScreen.tsx`) + Escritorios/Cuenta tab screens (181/181) | 69ff54f |
 | T5 | S1–S6 | verify — independent verifier (Risk: item 5): S1–S4, S6 pass; S5 failed (2nd idle agent unreachable < 600 dp) → fixed in T7; native build pending | — |
 | T7 | S5 | inline — drawer lists each agent of a multi-agent started tab (RED→GREEN, 182/182) | d3b0c53 |
+| T8 | S7 | worker — intro: pixel paw/note sprites from the desktop, heart idle animation, continuous comet, badge press re-emits particles | |
 | T6 | S1–S6 | device — `npm run android` dev-client rebuild + on-device check | |
 
 ## Log
@@ -38,3 +40,4 @@ Branch: `feat/desktop-parity-ui` (stacked on `feat/ux-ui-osdy-identity`). SVG re
 - **L6** (user decision): the "+ Nueva sesión" controls (tab bar and drawer "+") have no protocol support (`start_tab` only builds existing restored tabs; no create-tab command). User chose: "Dejar el «+» deshabilitado por ahora" — render them as in the canvas but disabled, with an accessible hint that new sessions are created on the desktop; wire them later. Starting an unstarted restored tab from its own row stays available.
 - **L7** (verify): T5 verdict fail on S5 only — second idle agent of a started tab unreachable on phones; fixed in T7. Accepted deviations from canvas (S6 / data): greeting without name, "Inactivas" count, DialogCard Sí/No, no diff counts/durations/history excerpts, paw instead of completed check. Pre-existing: react-native 0.88.1 vs expected 0.88.2.
 - **L8** (user): "hasta ahora solo tenemos la intro? a la intro yo le quitaria el segundo Osdy Code: podriamos dejar en ambar lo de conocimiento de Senior, corazon de Junior."
+- **L9** (user): "si super mejor, pero quiero que el corazon pixel tambien tenga alguna animacion, quita las notas y las huellitas a menos que no salgan como emojis y que salgan tipo pixel como en osdy code desktop.. y quiero que siempre tener la animacion del cometa y que cuadno presione el logo del mapache vuelvan a salir las huellas y las notas"
