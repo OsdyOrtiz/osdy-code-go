@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "05-combinado.html",
+  "handoffs": {
+    "05-combinado.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-09T22:40:44.756Z",
+      "startedAt": "2026-12-09T22:40:56.766Z",
+      "implementedAt": null,
+      "note": "Planificando: intro + Inicio/cajón/sesión/historial"
+    }
+  }
+}

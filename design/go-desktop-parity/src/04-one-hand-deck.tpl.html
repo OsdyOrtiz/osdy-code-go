@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Osdy Code Go — Consola de una mano</title>
+<style>
+%%BASECSS%%
+.top { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 8px 16px; position: relative; z-index: 2; }
+.top .wordmark-text { font-size: 17px; }
+.top .desk { margin-left: auto; }
+.ctx-title { flex: none; padding: 0 16px 10px; position: relative; z-index: 2; border-bottom: 1px solid var(--glass-border); }
+.ctx-title b { font-size: 20px; font-weight: 800; display: block; }
+.ctx-title small { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.deck { flex: none; display: flex; gap: 8px; padding: 10px 12px 8px; overflow: hidden; position: relative; z-index: 3; mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.pill { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.pill .mini-badge { width: 26px; height: 26px; }
+.pill .av { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--on-accent); }
+.pill.on { background: var(--raised); color: var(--fg); border-color: rgba(187,154,247,.5); box-shadow: 0 0 0 3px rgba(187,154,247,.12); }
+.pill .badge-n { background: var(--warn); color: var(--on-accent); font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 1px 6px; }
+.hint { flex: none; text-align: center; font-size: 11px; color: var(--faint); padding-bottom: 6px; position: relative; z-index: 3; }
+.composer { margin-bottom: 26px; }
+/* tab overview */
+.ov-head { flex: none; padding: 4px 16px 12px; display: flex; align-items: center; gap: 10px; position: relative; z-index: 2; }
+.ov-head b { font-size: 24px; font-weight: 800; }
+.ov-head .icon-btn { margin-left: auto; background: var(--raised); }
+.grp { padding: 10px 16px 8px; font-size: 12px; color: var(--faint); font-weight: 700; display: flex; align-items: center; gap: 8px; letter-spacing: .04em; text-transform: uppercase; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 14px; }
+.tcard { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; min-height: 168px; }
+.tcard.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(187,154,247,.18); }
+.tcard .th { display: flex; align-items: center; gap: 7px; padding: 10px 10px 6px; font-size: 12.5px; font-weight: 700; }
+.tcard .th span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard .pv { flex: 1; margin: 0 8px 8px; border-radius: 10px; background: var(--well); padding: 8px; font-size: 10px; line-height: 1.45; color: var(--muted); overflow: hidden; }
+.tcard .pv .u { background: var(--raised); color: var(--fg); border-radius: 8px 8px 3px 8px; padding: 4px 6px; margin: 0 0 6px 20%; }
+.tcard .pv .l { display: flex; gap: 4px; align-items: center; margin-bottom: 3px; font-family: var(--mono); font-size: 9.5px; }
+.tcard .st { font-size: 11px; padding: 0 10px 10px; color: var(--faint); display: flex; gap: 6px; align-items: center; }
+.tcard.new { border-style: dashed; align-items: center; justify-content: center; color: var(--muted); gap: 8px; font-size: 13px; background: transparent; }
+.tcard.new .icon { width: 26px; height: 26px; }
+.deskbar { flex: none; margin: 10px 16px 28px; height: 52px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 13.5px; position: relative; z-index: 3; }
+.deskbar small { color: var(--muted); }
+/* desktops / pairing */
+.pair-hero { display: flex; flex-direction: column; align-items: center; padding: 26px 24px 10px; position: relative; z-index: 1; text-align: center; }
+.pair-hero .hb { width: 120px; height: 120px; animation: bob 5s ease-in-out infinite; }
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+.hero-wm { width: 280px; margin-top: 16px; } .hero-wm svg { width: 100%; height: auto; display: block; }
+.pair-hero p { margin: 8px 0 0; font-size: 17px; font-weight: 800; color: var(--accent); }
+.dlist { padding: 16px 16px 0; position: relative; z-index: 1; display: grid; gap: 8px; }
+.desk-row { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+.desk-row .ti { width: 40px; height: 40px; border-radius: 12px; background: rgba(122,162,247,.14); color: var(--osdy); }
+.desk-row .ti .icon { width: 20px; height: 20px; }
+.desk-row b { display: block; font-size: 15px; }
+.desk-row small { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.desk-row .go { margin-left: auto; color: var(--faint); }
+.cta { margin: 18px 16px 0; min-height: 54px; border-radius: 16px; border: 0; width: calc(100% - 32px); background: linear-gradient(135deg, var(--osdy), var(--accent)); color: var(--bg); font-size: 16px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; position: relative; z-index: 1; }
+.lang { position: relative; z-index: 1; text-align: center; margin-top: 14px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+%%ICONS%%
+%%BADGESYM%%
+<header class="board-head">
+  <h1>04 · Consola de una mano <b>— la sesión es la app</b></h1>
+  <p>Abrís y estás en la conversación. Los agentes viven en un mazo de píldoras sobre el composer: deslizás para cambiar, mantenés presionado para ver todas como tarjetas. Lo más rápido con el pulgar; la jerarquía workspace → pestaña queda en la vista de tarjetas.</p>
+</header>
+<main class="phones">
+  <section class="phone-col" aria-labelledby="c1"><h2 id="c1">Sesión + mazo de agentes</h2>
+    <div class="phone">
+      <div class="sb"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <div class="top"><span class="wordmark-text"><span class="o">Osdy</span> <span class="c">Code</span><span class="u">_</span></span><span class="chip desk"><span class="dot ok"></span>MacBook de Osdy</span><button class="icon-btn" aria-label="Ver todas las pestañas"><svg class="icon"><use href="#i-grid"/></svg></button></div>
+      <div class="ctx-title"><b>Intro con guiño</b><small><span class="dot live"></span><span style="color:var(--accent)">Trabajando</span> · OsdyCodeGo · Pedir permiso</small></div>
+      <div class="scroll">%%TRANSCRIPT%%</div>
+      <div class="deck" role="tablist" aria-label="Agentes abiertos">
+        <button class="pill on" role="tab" aria-selected="true"><svg class="mini-badge"><use href="#osdy-badge"/></svg>Intro con guiño</button>
+        <button class="pill" role="tab" aria-selected="false"><span class="av" style="background:var(--warn)">P</span>Push<span class="badge-n">1</span></button>
+        <button class="pill" role="tab" aria-selected="false"><span class="av" style="background:var(--osdy)">D</span>Protocolo v1</button>
+        <button class="pill" role="tab" aria-selected="false"><span class="av" style="background:var(--ok)">Q</span>Fix QR</button>
+      </div>
+      <div class="hint">Deslizá para cambiar · mantené para ver todas</div>
+      <div class="composer">
+        <div class="ph">Negociando con el compilador…</div>
+        <div class="row">
+          <button class="icon-btn" style="width:36px;height:36px" aria-label="Adjuntar"><svg class="icon"><use href="#i-clip"/></svg></button>
+          <span class="chip">opus-4</span><span class="chip"><svg class="icon" style="width:12px;height:12px"><use href="#i-bolt"/></svg>Alto</span>
+          <svg class="ctx" viewBox="0 0 28 28" role="img" aria-label="Contexto 38 % usado"><circle cx="14" cy="14" r="10" fill="none" stroke="#373054" stroke-width="3"/><circle cx="14" cy="14" r="10" fill="none" stroke="#bb9af7" stroke-width="3" stroke-dasharray="23.9 62.8" transform="rotate(-90 14 14)" stroke-linecap="round"/></svg>
+          <button class="send" aria-label="Enviar"><svg class="icon"><use href="#i-up"/></svg></button>
+        </div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+  </section>
+
+  <section class="phone-col" aria-labelledby="c2"><h2 id="c2">Todas las pestañas</h2>
+    <div class="phone">
+      <div class="sb"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <div class="ov-head"><b>Pestañas</b><span class="chip">5 abiertas</span><button class="icon-btn" aria-label="Buscar"><svg class="icon"><use href="#i-search"/></svg></button></div>
+      <div class="scroll">
+        <div class="grp"><span class="dot" style="background:var(--accent)"></span>OsdyCodeGo</div>
+        <div class="grid">
+          <article class="tcard on"><div class="th"><span class="dot live"></span><span>Intro con guiño</span></div><div class="pv"><div class="u">Usá el badge del desktop…</div><div class="l" style="color:var(--accent)">✎ Brand.tsx +42 −18</div><div class="l" style="color:var(--ok)">✓ 6 passed</div>Listo: el badge ahora se arma por capas…</div><div class="st">Trabajando · ahora</div></article>
+          <article class="tcard"><div class="th"><span class="dot wait"></span><span>Push notifications</span></div><div class="pv"><div class="u">Avisame cuando termine</div><div class="l" style="color:var(--amber)">$ npm run android</div><div style="color:var(--warn)">Esperando tu permiso</div></div><div class="st">Te espera · 1 min</div></article>
+          <article class="tcard"><div class="th"><svg class="icon" style="width:13px;height:13px;color:var(--ok)"><use href="#i-check"/></svg><span>Fix QR pairing</span></div><div class="pv"><div class="u">El escáner se queda negro</div><div class="l">✎ ScanScreen.tsx +9 −3</div>Listo: reintenta al perder el foco.</div><div class="st">Lista · 12 min</div></article>
+          <article class="tcard new"><svg class="icon"><use href="#i-plus"/></svg>Nueva pestaña</article>
+        </div>
+        <div class="grp"><span class="dot" style="background:var(--osdy)"></span>osdy-code-desktop</div>
+        <div class="grid">
+          <article class="tcard"><div class="th"><span class="dot live"></span><span>Protocolo remoto v1</span></div><div class="pv"><div class="l" style="color:var(--amber)">$ cargo test -p core</div>running 214 tests…</div><div class="st">Trabajando · 3 min</div></article>
+          <article class="tcard"><div class="th"><svg class="icon" style="width:13px;height:13px"><use href="#i-paw"/></svg><span>Temas animados</span></div><div class="pv"><div class="u">Agregá lluvia al koi pond</div>koi-pond.js actualizado.</div><div class="st">Inactiva · ayer</div></article>
+        </div>
+      </div>
+      <div class="deskbar"><svg class="icon" style="color:var(--osdy)"><use href="#i-monitor"/></svg><span>MacBook de Osdy <small>· Tailscale</small></span><span class="dot ok" style="margin-left:auto"></span></div>
+    </div>
+  </section>
+
+  <section class="phone-col" aria-labelledby="c3"><h2 id="c3">Escritorios (sin sesión abierta)</h2>
+    <div class="phone">
+      <div class="sb"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <div class="scroll">
+        <div class="pair-hero"><svg class="hb" aria-hidden="true"><use href="#osdy-badge"/></svg><div class="hero-wm" role="img" aria-label="Osdy Code">%%WORDMARK%%</div><p>Conocimiento de Senior,<br>Corazón de Junior</p></div>
+        <div class="dlist">
+          <div class="desk-row"><span class="ti"><svg class="icon"><use href="#i-monitor"/></svg></span><div><b>MacBook de Osdy</b><small><span class="dot ok"></span>Conectado · 5 pestañas</small></div><svg class="icon go"><use href="#i-right"/></svg></div>
+          <div class="desk-row"><span class="ti" style="background:rgba(110,113,148,.15);color:var(--faint)"><svg class="icon"><use href="#i-monitor"/></svg></span><div><b>PC de la oficina</b><small><span class="dot idle"></span>Sin conexión · visto ayer</small></div><svg class="icon go"><use href="#i-right"/></svg></div>
+        </div>
+        <button class="cta"><svg class="icon" style="width:20px;height:20px;stroke-width:2.2"><use href="#i-grid"/></svg>Vincular un escritorio</button>
+        <div class="lang">Idioma: Español ▾</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

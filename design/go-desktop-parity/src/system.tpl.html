@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Osdy Code Go — Design system</title>
+<style>
+%%BASECSS%%
+body { width: 1440px; }
+section.blk { margin: 0 0 30px; }
+section.blk > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin: 0 0 12px; }
+.sw { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
+.sw div { border-radius: 12px; border: 1px solid var(--border); overflow: hidden; font-size: 11.5px; }
+.sw i { display: block; height: 54px; }
+.sw span { display: block; padding: 6px 8px; } .sw small { display: block; padding: 0 8px 8px; color: var(--faint); font-family: var(--mono); }
+.type div { display: flex; align-items: baseline; gap: 18px; padding: 6px 0; border-bottom: 1px solid var(--glass-border); }
+.type code { width: 150px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.row { display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; }
+.sp i { display: block; background: var(--accent); height: 16px; border-radius: 3px; }
+.sp div, .rd div { font-size: 11.5px; color: var(--muted); text-align: center; }
+.rd i { display: block; width: 72px; height: 52px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 6px; }
+.brand { display: flex; align-items: center; gap: 28px; padding: 24px; border-radius: 18px; background: var(--bg); border: 1px solid var(--border); }
+.brand .b { width: 140px; height: 140px; } .brand .w { width: 420px; } .brand svg { width: 100%; height: auto; display: block; }
+.brand p { font-size: 26px; font-weight: 800; color: var(--accent); margin: 10px 0 0; }
+.comps { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.btn { min-height: 44px; border-radius: 14px; border: 1px solid var(--border); background: var(--raised); font-weight: 700; padding: 0 18px; }
+.btn.primary { background: var(--osdy); color: var(--bg); border-color: transparent; }
+.motion li { font-size: 13px; color: var(--muted); margin: 4px 0; } .motion code { color: var(--amber); font-family: var(--mono); }
+</style>
+</head>
+<body>
+%%ICONS%%
+<header class="board-head"><h1>Osdy Code Go · <b>design system</b></h1><p>Tokens de <code class="mono">src/ui/theme.ts</code>; arte de marca del desktop (<code class="mono">crates/app/assets/brand</code>).</p></header>
+<main>
+<section class="blk"><h2>Marca</h2>
+  <div class="brand"><div class="b">%%BADGE%%</div><div><div class="w">%%WORDMARK%%</div><p>Conocimiento de Senior, Corazón de Junior</p></div></div>
+</section>
+<section class="blk"><h2>Color</h2>
+  <div class="sw" id="sw"></div>
+</section>
+<section class="blk type"><h2>Tipografía</h2>
+  <div><code>heading · 26</code><span style="font-size:26px;font-weight:800">Espacios de trabajo</span></div>
+  <div><code>title · 18</code><span style="font-size:18px;font-weight:700">Intro con guiño</span></div>
+  <div><code>body · 16</code><span style="font-size:16px">Dale nuevas indicaciones al agente…</span></div>
+  <div><code>label · 14</code><span style="font-size:14px">Permitir una vez</span></div>
+  <div><code>small · 13</code><span style="font-size:13px" class="muted">Razonamiento · 6 s</span></div>
+  <div><code>caption · 12</code><span style="font-size:12px" class="faint">14 mensajes · ahora</span></div>
+  <div><code>mono</code><span class="mono" style="font-size:13px">npm run android</span></div>
+</section>
+<section class="blk"><h2>Espaciado y radios</h2>
+  <div class="row sp">
+    <div><i style="width:4px"></i>xs 4</div><div><i style="width:6px"></i>sm 6</div><div><i style="width:8px"></i>md 8</div><div><i style="width:12px"></i>lg 12</div><div><i style="width:16px"></i>xl 16</div><div><i style="width:20px"></i>xxl 20</div>
+    <span style="width:40px"></span>
+    <div class="rd"><i style="border-radius:6px"></i>xs 6</div><div class="rd"><i style="border-radius:8px"></i>well 8</div><div class="rd"><i style="border-radius:12px"></i>card 12</div><div class="rd"><i style="border-radius:16px"></i>pane 16</div><div class="rd"><i style="border-radius:18px"></i>island 18</div><div class="rd"><i style="border-radius:999px"></i>pill</div>
+  </div>
+</section>
+<section class="blk"><h2>Componentes</h2>
+  <div class="comps"><button class="btn primary">Permitir</button><button class="btn">Ver</button><span class="chip"><span class="dot live"></span>Trabajando</span><span class="chip"><span class="dot wait"></span>Te espera</span><span class="chip"><span class="dot ok"></span>Lista</span>
+  <span class="tool" style="width:340px"><span class="ti edit"><svg class="icon"><use href="#i-pen"/></svg></span><span class="t">Editó</span><span class="subj">src/ui/Brand.tsx</span><span class="add">+42</span><span class="del">−18</span></span></div>
+</section>
+<section class="blk motion"><h2>Motion</h2><ul>
+  <li>Teclas del wordmark <code>260 · 355 · 420 · 490 · 580 · 1030 · 1135 · 1215 · 1300 ms</code></li>
+  <li>Salto <code>180 ms ease-out + 270 ms ease-in</code> · partículas <code>850 ms, 80 ms stagger</code></li>
+  <li>Desktop: ojo cada <code>10 s</code> (parpadeo 4.85–5 s, guiño 9.3–10 s) · cursor aguanta <code>1.5 s</code> y respira <code>1.4 s</code></li>
+  <li>Reducir movimiento: cuadro final quieto <code>600 ms</code></li></ul>
+</section>
+</main>
+<script>
+const t=[['bg','#15112b'],['fg','#c0caf5'],['accent','#bb9af7'],['brand','#739bfd'],['amber','#e0af68'],['wordmarkOsdy','#7aa2f7'],['ok','#8ccf7e'],['warn','#e5c07b'],['danger','#e06c75'],['window','#1a1731'],['panel','#1d1834'],['screen','#1e1a36'],['popover','#201b38'],['surface','#241f3d'],['raised','#2e2849'],['hover','#3a3358'],['well','#18142f'],['border','#373054'],['muted','#9096bc'],['faint','#6e7194'],['onAccent','#221c3b'],['glass','rgba(21, 17, 43, 0.90)'],['glassBorder','rgba(192, 202, 245, 0.09)'],['sky','linear-gradient(#0c0a22,#1a1240,#2a1a52,#45206a,#6a2a78)']];
+document.getElementById('sw').innerHTML=t.map(([n,v])=>`<div><i style="background:${v}"></i><span>${n}</span><small>${v.startsWith('linear')?'5 stops':v}</small></div>`).join('');
+</script>
+</body>
+</html>

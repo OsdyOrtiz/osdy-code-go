@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Osdy Code Go — Intro de arranque</title>
+<style>
+  :root {
+    --bg: #15112b; --fg: #c0caf5; --accent: #bb9af7; --brand: #739bfd; --amber: #e0af68;
+    --osdy: #7aa2f7; --muted: #9096bc; --faint: #6e7194; --panel: #1d1834; --surface: #241f3d;
+    --raised: #2e2849; --border: #373054; --well: #18142f; --heart: #f7768e; --teal: #7dcfff;
+    --sys: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #0d0b1d; color: var(--fg); font-family: var(--sys); display: grid; grid-template-columns: 430px 1fr; gap: 40px; padding: 28px 40px; }
+  main { display: contents; }
+  .phone { width: 390px; height: 844px; border-radius: 44px; background: var(--bg); position: relative; overflow: hidden;
+    box-shadow: 0 0 0 10px #050410, 0 0 0 11px #2a2547, 0 30px 80px rgba(0,0,0,.6); margin: 10px 0 0 10px; }
+  .statusbar { position: absolute; top: 0; left: 0; right: 0; height: 44px; display: flex; justify-content: space-between; align-items: center; padding: 0 28px; font-size: 14px; font-weight: 600; color: var(--fg); z-index: 5; }
+  .sky { position: absolute; inset: 0; background: radial-gradient(120% 70% at 50% 110%, #45206a 0%, #2a1a52 35%, #1a1240 60%, #15112b 85%); opacity: .55; }
+  .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #c0caf5; opacity: .35; }
+  .stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 40px; cursor: pointer; border: 0; background: none; color: inherit; font: inherit; width: 100%; }
+  .stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; border-radius: 40px; }
+  .badge-wrap { position: relative; width: 148px; height: 148px; }
+  .badge-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .badge-move { position: absolute; inset: 0; will-change: transform; }
+  .comet { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); pointer-events: none; overflow: visible; }
+  .eyes-closed, .eye-wink { opacity: 0; }
+  .wordmark { width: 316px; margin-top: 18px; position: relative; }
+  .wordmark-art { width: 100%; height: auto; display: block; overflow: visible; }
+  .glyph { opacity: 0; }
+  .farewell { margin-top: 26px; text-align: center; min-height: 150px; }
+  .farewell .title { display: block; margin: 0; font-size: 40px; line-height: 1.2; font-weight: 800; color: var(--accent); letter-spacing: -.01em; }
+  .farewell .tagline { display: block; margin: 6px 0 0; font-size: 22px; line-height: 1.25; font-weight: 800; color: var(--accent); }
+  .farewell .line { display: block; }
+  .ch { display: inline-block; opacity: 0; transform: translateY(14px); }
+  .ch.on { animation: rise .5s cubic-bezier(.34,1.56,.64,1) forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  .heart { width: 44px; height: 40px; margin: 14px auto 0; opacity: 0; transform: translateY(-40px); display: block; }
+  .heart.on { animation: drop .45s cubic-bezier(.34,1.56,.64,1) forwards, beat .95s ease-in-out .45s; }
+  @keyframes drop { to { opacity: 1; transform: none; } }
+  @keyframes beat { 0%,100% { transform: scale(1); } 15% { transform: scale(1.14); } 30% { transform: scale(1); } }
+  .particles { position: absolute; inset: 0; pointer-events: none; }
+  .particles span { position: absolute; font-weight: 800; opacity: 0; will-change: transform, opacity; }
+  .hint { position: absolute; bottom: 34px; left: 0; right: 0; text-align: center; font-size: 13px; color: var(--muted); animation: breathe 1.8s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.05); } }
+  .veil { position: absolute; inset: 0; background: var(--bg); opacity: 0; pointer-events: none; z-index: 4; }
+  .home-peek { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; z-index: 3; }
+  .stage[hidden], .home-peek[hidden] { display: none; }
+  .home-peek .badge-art { position: static; width: 84px; height: 84px; }
+  .home-peek h2 { margin: 0; color: var(--accent); }
+  .home-peek:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; border-radius: 40px; }
+  .home-peek small { color: var(--muted); font-size: 14px; }
+  /* side panel */
+  aside { max-width: 560px; padding-top: 16px; }
+  aside h2 { margin: 0 0 6px; font-size: 26px; color: var(--fg); }
+  aside h2 b { color: var(--accent); }
+  aside p { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 0 0 14px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 22px; }
+  .controls button { font: inherit; font-size: 14px; font-weight: 600; color: var(--fg); background: var(--raised); border: 1px solid var(--border); border-radius: 999px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
+  .controls button.primary { background: var(--osdy); color: #15112b; border-color: transparent; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--border); }
+  .timeline li { position: relative; padding: 0 0 14px 18px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .timeline li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--border); transition: background .2s; }
+  .timeline li.on::before { background: var(--accent); box-shadow: 0 0 0 4px rgba(187,154,247,.2); }
+  .timeline li.on { color: var(--fg); }
+  .timeline code { font-family: Menlo, monospace; color: var(--amber); font-size: 12px; }
+  .note { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .composed .ch, .composed .heart { animation: none; opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { .hint { animation: none; } .timeline li::before { transition: none; } }
+</style>
+</head>
+<body>
+%%BADGESYM%%
+<main>
+  <section aria-label="Vista del teléfono">
+    <div class="phone" id="phone">
+      <div class="sky"></div>
+      <div class="stars" id="stars" aria-hidden="true"></div>
+      <div class="statusbar" aria-hidden="true"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <button class="stage" id="stage" type="button" aria-label="Saltar la animación" aria-description="Osdy Code: Conocimiento de Senior, Corazón de Junior.">
+        <span class="badge-wrap" id="badgeWrap" aria-hidden="true">
+          <svg class="comet" id="comet" viewBox="-40 -40 228 228"></svg>
+          <span class="badge-move" id="badgeMove">%%BADGE%%</span>
+        </span>
+        <span class="wordmark" id="wordmark" aria-hidden="true">%%WORDMARK%%</span>
+        <span class="farewell" aria-hidden="true">
+          <span class="title" id="title"></span>
+          <span class="tagline" id="tagline"></span>
+          <svg class="heart" id="heart" viewBox="0 0 11 10" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="#f7768e" d="M1 1h3v1h1v1h1V2h1V1h3v1h1v3h-1v1h-1v1H8v1H7v1H4V8H3V7H2V6H1V5H0V2h1z"/>
+            <path fill="#ffb3c1" d="M2 2h1v1H2z"/>
+          </svg>
+        </span>
+        <span class="particles" id="particles" aria-hidden="true"></span>
+        <span class="hint" id="hint" hidden>Tocá para empezar</span>
+      </button>
+      <section class="home-peek" id="home" aria-labelledby="home-title" tabindex="-1" hidden>
+        <svg class="badge-art" aria-hidden="true"><use href="#osdy-badge"/></svg>
+        <h2 id="home-title">Buenas, Osdy</h2>
+        <small>Estás en Inicio</small>
+      </section>
+      <div class="veil" id="veil"></div>
+    </div>
+  </section>
+  <aside>
+    <h2>Intro de arranque · <b>como en Osdy Code</b></h2>
+    <p>El mapache es el mismo badge del desktop, armado por capas (disco, pelaje, mechón ámbar, cejas, hocico, nariz y ojos de código), así el ojo puede guiñar sin rehacer la imagen. El logo flota, el wordmark se tipea glifo por glifo con el cursor ámbar, y la despedida usa el mismo estilo del desktop: extra-bold, en violeta y cálido.</p>
+    <div class="controls">
+      <button class="primary" id="replay" type="button">↻ Repetir intro</button>
+    </div>
+    <ol class="timeline" id="steps">
+      <li>El mapache aparece y empieza a flotar <code>0.00 s</code></li>
+      <li>Se tipea <b>Osdy Code</b> con huellitas y notas desde cada tecla <code>0.15 → 1.45 s</code></li>
+      <li>Última tecla: salto del mapache, <b>guiño</b> y destello del cometa <code>1.45 s</code></li>
+      <li>“Osdy Code:” se escribe y rebota hacia arriba <code>2.10 s</code></li>
+      <li>“Conocimiento de Senior, Corazón de Junior” <code>2.35 s</code></li>
+      <li>Cae el corazón pixelado y late <code>3.20 → 4.60 s</code></li>
+      <li>Espera tu toque → fundido a la app</li>
+    </ol>
+    <div class="note">Una sola intro, de <b>4.6 s</b>. Cuando aterriza el corazón, aparece «Tocá para empezar»: el cuadro queda a la espera, con el mapache flotando y el cursor respirando. Si tocás antes, saltás al cuadro final. Con «Reducir movimiento», ves ese cuadro quieto desde el inicio.</div>
+  </aside>
+</main>
+<script>
+(() => {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id);
+  const stars = $('stars');
+  for (let i = 0; i < 46; i++) { const s = document.createElement('i'); s.style.left = (Math.random()*100)+'%'; s.style.top = (Math.random()*70)+'%'; s.style.opacity = (0.15+Math.random()*0.4).toFixed(2); stars.appendChild(s); }
+  const KEYS = [0.26, 0.355, 0.42, 0.49, 0.58, 1.03, 1.135, 1.215, 1.3];
+  const GLYPH_OF_KEY = [0, 1, 2, 3, null, 4, 5, 6, 7];
+  const glyphs = [...document.querySelectorAll('.glyph')];
+  const cursor = document.querySelector('.wm-cursor');
+  const wink = document.querySelector('.eye-wink');
+  const closed = document.querySelector('.eyes-closed');
+  const move = $('badgeMove');
+  const comet = $('comet');
+  const particlesEl = $('particles');
+  const veil = $('veil');
+  const titleEl = $('title'), tagEl = $('tagline'), heart = $('heart');
+  let ends = [];
+  glyphs.forEach((g) => { const b = g.getBBox(); ends.push(b.x + b.width + 10); });
+  const spaceEnd = ends[3] + 60;
+  const cursorX = (n) => n <= 0 ? 14 : n === 5 ? spaceEnd : ends[GLYPH_OF_KEY[n-1] ?? 3];
+
+  const fill = (el, text) => {
+    el.innerHTML = '';
+    const lines = el === tagEl ? ['Conocimiento de Senior,', 'Corazón de Junior'] : [text];
+    lines.forEach((ln) => { const span = document.createElement('span'); span.className = 'line';
+      [...ln].forEach((c) => { const ch = document.createElement('span'); ch.className = 'ch'; ch.setAttribute('aria-hidden','true'); ch.textContent = c === ' ' ? '\u00a0' : c; span.appendChild(ch); });
+      el.appendChild(span); });
+    return [...el.querySelectorAll('.ch')];
+  };
+  let titleCh, tagCh;
+
+  const timing = { write: 0.15, title: 2.10, tag: 2.35, heart: 3.20, ready: 3.65, end: 4.60 };
+  const lastKey = KEYS[KEYS.length - 1];
+  const stage = $('stage'), hint = $('hint'), home = $('home');
+
+  // Particles: paws and notes from keys and mouth.
+  const glyphsP = [
+    { t: '🐾︎', c: '#bb9af7' }, { t: '♪', c: '#e0af68' }, { t: '♫', c: '#7aa2f7' }, { t: '🐾︎', c: '#7dcfff' },
+  ];
+  let parts = [];
+  const spawnParticles = () => {
+    particlesEl.innerHTML = ''; parts = [];
+    const stage = $('stage').getBoundingClientRect();
+    const bw = $('badgeWrap').getBoundingClientRect();
+    const mouth = { x: bw.left - stage.left + bw.width * 0.5, y: bw.top - stage.top + bw.height * (260/384) };
+    const wm = $('wordmark').getBoundingClientRect();
+    KEYS.forEach((k, i) => { if (GLYPH_OF_KEY[i] === null) return;
+      const x = wm.left - stage.left + (cursorX(i+1) / 1130) * wm.width; const y = wm.top - stage.top + 10;
+      parts.push({ born: timing.write + k, life: 1.1, x, y, dx: (Math.random()-.5)*40, dy: -50 - Math.random()*30, g: glyphsP[i % 4], size: 14 }); });
+    for (let j = 0; j < 14; j++) {
+      const a = -Math.PI/2 + (j/13 - .5) * 2.6;
+      parts.push({ born: timing.write + lastKey + 0.45 + j * 0.06, life: 1.7, x: mouth.x, y: mouth.y, dx: Math.cos(a) * (90 + (j%3)*30), dy: Math.sin(a) * (80 + (j%4)*22), g: glyphsP[j % 4], size: 18 + (j%3)*4 });
+    }
+    parts.forEach((q) => { const s = document.createElement('span'); s.textContent = q.g.t; s.style.color = q.g.c; s.style.fontSize = q.size+'px'; s.style.left = q.x+'px'; s.style.top = q.y+'px'; particlesEl.appendChild(s); q.el = s; });
+  };
+
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  const spring = (x) => { const c = 1.70158 * 1.525; return x < 1 ? 1 + (c+1)*Math.pow(x-1,3) + c*Math.pow(x-1,2) : 1; };
+
+  // Comet on a tilted ellipse; hidden while behind the disc.
+  const drawComet = (phase, bob, burst) => {
+    let out = '';
+    for (let i = 10; i >= 0; i--) {
+      const a = (phase - i * 0.006) * Math.PI * 2;
+      const ex = 74 + Math.cos(a) * 104, ey = 74 + Math.sin(a) * 30;
+      const rot = -0.32; const cx = 74 + (ex-74)*Math.cos(rot) - (ey-74)*Math.sin(rot); const cy = 74 + (ex-74)*Math.sin(rot) + (ey-74)*Math.cos(rot) + bob*148/384;
+      const behind = Math.sin(a) < 0 && Math.hypot(cx-74, cy-74) < 54;
+      if (behind) continue;
+      const s = 148/384;
+      if (i === 0) {
+        out += `<circle cx="${cx}" cy="${cy}" r="${(33*(1+1.6*burst))/2*s}" fill="#bb9af7" opacity="${0.18+0.25*burst}"/>`;
+        out += `<circle cx="${cx}" cy="${cy}" r="${(23*(1+0.8*burst))/2*s}" fill="#7dcfff" opacity=".45"/>`;
+        out += `<circle cx="${cx}" cy="${cy}" r="${7*s}" fill="#7dcfff" opacity=".95"/><circle cx="${cx}" cy="${cy}" r="${4*s}" fill="#fff"/>`;
+      } else { const f = 1 - i/11; out += `<circle cx="${cx}" cy="${cy}" r="${(5+8*f)/2*s}" fill="${i<4?'#7dcfff':'#bb9af7'}" opacity="${0.82*f}"/>`; }
+    }
+    comet.innerHTML = out;
+  };
+
+  let start = 0, raf = 0, dissolveAt = null, restoreFocus = false;
+  const steps = [...document.querySelectorAll('#steps li')];
+  const marks = [0, timing.write, timing.write + lastKey, timing.title, timing.tag, timing.heart, timing.ready];
+  const setReady = (ready) => {
+    hint.hidden = !ready;
+    stage.setAttribute('aria-label', ready ? hint.textContent : 'Saltar la animación');
+  };
+  const drawIntro = (t) => {
+    const typing = t - timing.write;
+    // keys
+    const typed = KEYS.filter((k) => typing >= k).length;
+    glyphs.forEach((g, gi) => { const k = GLYPH_OF_KEY.indexOf(gi); g.style.opacity = typed > k ? 1 : 0; });
+    const cx = cursorX(typed);
+    cursor.setAttribute('x', cx);
+    const landed = typing - lastKey;
+    let cOn;
+    if (landed < 0) cOn = typed === 0 ? (Math.floor(t / 0.265) % 2 === 0) : true;
+    else if (landed < 1.5) cOn = 1;
+    else cOn = 0.15 + 0.85 * (0.5 + 0.5 * Math.cos(((landed - 1.5) / 1.4) * Math.PI * 2));
+    cursor.style.opacity = cOn === true ? 1 : cOn === false ? 0 : cOn;
+    // badge bob + hop
+    const bob = Math.sin((t / 10) * Math.PI * 4) * 6;
+    let lift = 0; if (landed >= 0 && landed < 0.45) lift = Math.sin((landed / 0.45) * Math.PI) * 18;
+    const intro = Math.min(1, t / 0.35);
+    move.style.transform = `translateY(${bob*148/384 - lift}px) scale(${0.9 + 0.1 * easeOut(intro)})`;
+    move.style.opacity = easeOut(intro);
+    const winkNow = (landed >= 0.10 && landed <= 0.75) || (t % 10) >= 9.3;
+    wink.style.opacity = winkNow ? 1 : 0;
+    closed.style.opacity = !winkNow && (t % 10) >= 4.85 && (t % 10) < 5 ? 1 : 0;
+    const burst = landed >= 0 && landed < 0.9 ? 1 - landed / 0.9 : 0;
+    if (t < timing.end) drawComet(t * 0.4 + 0.18, bob, burst);
+    else {
+      if (comet.firstChild) comet.replaceChildren();
+      if (parts.length) { particlesEl.replaceChildren(); parts = []; }
+    }
+    // particles
+    parts.forEach((q) => { const a = (t - q.born) / q.life; if (a < 0 || a > 1) { q.el.style.opacity = 0; return; }
+      const e = easeOut(a); const g = spring(Math.min(1, a * 3));
+      q.el.style.opacity = a < .15 ? a/.15 : a > .8 ? (1-a)/.2 : 1;
+      q.el.style.transform = `translate(${q.dx*e}px, ${q.dy*e}px) scale(${0.4 + 0.6*g})`; });
+    // Despedida
+    if (t <= timing.end || hint.hidden) {
+      titleCh.forEach((c, i) => c.classList.toggle('on', t >= timing.title + i * 0.025));
+      tagCh.forEach((c, i) => c.classList.toggle('on', t >= timing.tag + i * 0.025));
+      heart.classList.toggle('on', t >= timing.heart);
+      steps.forEach((li, i) => li.classList.toggle('on', t >= marks[i]));
+      if (t >= timing.ready && hint.hidden) setReady(true);
+    }
+  };
+  const showHome = () => {
+    stage.hidden = true;
+    home.hidden = false;
+  };
+  const frame = (now) => {
+    if (dissolveAt !== null) {
+      const progress = Math.min(1, Math.max(0, (now - dissolveAt) / 600));
+      const d = 1 - Math.abs(2 * progress - 1);
+      veil.style.opacity = d * d * (3 - 2 * d);
+      if (progress >= .5) showHome();
+      if (progress === 1) {
+        if (restoreFocus) home.focus();
+        return;
+      }
+    }
+    if (!stage.hidden) drawIntro((now - start) / 1000);
+    raf = requestAnimationFrame(frame);
+  };
+  const compose = () => {
+    stage.classList.add('composed');
+    drawIntro(timing.end);
+    if (reduced) {
+      move.style.transform = 'none';
+      cursor.style.opacity = 1;
+      wink.style.opacity = 0;
+      closed.style.opacity = 0;
+    }
+  };
+  const play = () => {
+    cancelAnimationFrame(raf);
+    dissolveAt = null;
+    veil.style.opacity = 0;
+    home.hidden = true;
+    stage.hidden = false;
+    stage.inert = false;
+    stage.classList.remove('composed');
+    setReady(false);
+    titleCh = fill(titleEl, 'Osdy Code:'); tagCh = fill(tagEl); heart.classList.remove('on');
+    if (reduced) { compose(); return; }
+    spawnParticles();
+    start = performance.now();
+    drawIntro(0);
+    raf = requestAnimationFrame(frame);
+  };
+  $('replay').addEventListener('click', play);
+  stage.addEventListener('click', () => {
+    if (dissolveAt !== null) return;
+    if (hint.hidden) {
+      start = performance.now() - timing.end * 1000;
+      compose();
+      return;
+    }
+    restoreFocus = document.activeElement === stage;
+    if (reduced) {
+      showHome();
+      if (restoreFocus) home.focus();
+      return;
+    }
+    stage.inert = true;
+    dissolveAt = performance.now();
+  });
+  play();
+})();
+</script>
+</body>
+</html>
