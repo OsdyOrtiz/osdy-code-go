@@ -188,3 +188,24 @@ test('resume opens the Agent route or returns to Desktop with a notice when no a
   expect(desktop().notice).toBe(strings.openingOnDesktop);
   if (typeof disconnect === 'function') (disconnect as () => void)();
 });
+
+test('opening another session from an agent replaces only the agent route', async () => {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  jest.mocked(listDesktops).mockResolvedValue([{ id: 'd', name: 'Desktop', host: '100.64.0.1', port: 47615 }]);
+  const render = () => { slot = 0; return App(); };
+  render();
+  const disconnect = effect[0]!();
+  await flush();
+  Socket.last.open();
+  const desktops = find(render(), (node) => node.type === DesktopsScreen)!.props as Parameters<typeof DesktopsScreen>[0];
+  const desktop = () => find(render(), (node) => node.type === DesktopScreen)!.props as Parameters<typeof DesktopScreen>[0];
+  desktops.onOpen('d');
+  desktop().onHistory!(workspace, 1);
+  desktop().selectedHistory!.onResume({ id: 'a1', title: session.title });
+  desktop().onOpen({ id: 'a2', title: 'Other' });
+  expect(desktop().selectedAgent).toEqual({ id: 'a2', title: 'Other' });
+  desktop().onBack();
+  expect(desktop().selectedAgent).toBeUndefined();
+  expect(desktop().selectedHistory?.workspace).toEqual(workspace);
+  if (typeof disconnect === 'function') (disconnect as () => void)();
+});

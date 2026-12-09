@@ -394,6 +394,7 @@ export default function App() {
               })}
               onOpen={(agent) => setStack((current) => {
                 const last = current[current.length - 1];
+                if (last.kind === 'agent') return [...current.slice(0, -1), { kind: 'agent', agent }];
                 return last.kind === 'desktop'
                   ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
                   : current;
