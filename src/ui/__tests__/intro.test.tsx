@@ -94,7 +94,8 @@ test('the intro holds the Spanish finale after 4.6 seconds until tapped', () => 
   advance(4599);
   expect(labels()).not.toContain('Tocá para empezar');
   advance(1);
-  expect(labels()).toEqual(expect.arrayContaining([title, ...tagline, 'Tocá para empezar']));
+  expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
+  expect(labels()).not.toContain(title);
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Tocá para empezar' });
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
@@ -105,7 +106,7 @@ test('the first tap composes the finale and the second fades for 600 ms before c
   layout();
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Skip intro' });
   press();
-  expect(labels()).toEqual(expect.arrayContaining([title, ...tagline, 'Tap to start']));
+  expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tap to start']));
   expect(onDone).not.toHaveBeenCalled();
 
   press();
@@ -123,7 +124,7 @@ test('reduced motion shows the static finale and hint until one tap completes it
   jest.mocked(useReducedMotion).mockReturnValue(true);
   const onDone = openIntro();
   layout();
-  expect(labels()).toEqual(expect.arrayContaining([title, ...tagline, 'Tocá para empezar']));
+  expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
   expect(Animated.timing).not.toHaveBeenCalled();

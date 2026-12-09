@@ -15,7 +15,6 @@ const copy = {
   es: { skip: 'Saltar intro', hint: 'Tocá para empezar' },
   en: { skip: 'Skip intro', hint: 'Tap to start' },
 };
-const title = 'Osdy Code:';
 const tagline = ['Conocimiento de Senior,', 'Corazón de Junior'];
 const badgeSize = 148;
 const readinessTimeoutMs = 1000;
@@ -23,7 +22,6 @@ const writeAt = 150;
 const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
 const spaceKey = 4;
 const landedAt = keyTimes[keyTimes.length - 1];
-const titleAt = 2100;
 const taglineAt = 2350;
 const heartAt = 3200;
 const finalAt = 4600;
@@ -245,7 +243,6 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
               cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
           </View>
           <View style={styles.finale}>
-            <RiseLine text={title} delay={titleAt} play={play} composed={composed} fontSize={40 * artScale} lineHeight={48 * artScale} />
             <View style={styles.tagline}>
               {tagline.map((line, i) => (
                 <RiseLine key={line} text={line} delay={taglineAt + (i ? tagline[0].length * charDelay : 0)}
@@ -281,7 +278,7 @@ const styles = StyleSheet.create({
   finale: { alignItems: 'center', marginTop: 26 },
   tagline: { marginTop: 6 },
   line: { flexDirection: 'row', justifyContent: 'center' },
-  copy: { color: colors.accent, fontWeight: '800', includeFontPadding: false },
+  copy: { color: colors.amber, fontWeight: '800', includeFontPadding: false },
   heart: { marginTop: 14 },
   hint: { position: 'absolute', bottom: 34, left: 0, right: 0 },
   hintText: { color: colors.muted, fontSize: 13, textAlign: 'center' },
