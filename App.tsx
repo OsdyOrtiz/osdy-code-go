@@ -18,6 +18,7 @@ import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
 import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
 import { Backdrop } from './src/ui/Backdrop';
+import { Intro } from './src/ui/Intro';
 
 type Screen =
   | { kind: 'desktops' | 'scan' }
@@ -384,11 +385,14 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
+  const [showIntro, setShowIntro] = useState(true);
+
   return (
     <SafeAreaProvider>
-      <Backdrop />
+      <Backdrop language={language} />
       <StatusBar style="light" />
-      <SafeAreaView style={styles.app} edges={['top', 'bottom', 'left', 'right']}>
+      <SafeAreaView style={styles.app} edges={['top', 'bottom', 'left', 'right']}
+        accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
         {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
           screen.kind === 'pairing' ? (
             <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
@@ -445,6 +449,7 @@ export default function App() {
             />
           )}
       </SafeAreaView>
+      {showIntro && <Intro language={language} onDone={() => setShowIntro(false)} />}
     </SafeAreaProvider>
   );
 }

@@ -22,6 +22,7 @@ jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', Fla
 jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));
 
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+jest.mock('../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));
 jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));

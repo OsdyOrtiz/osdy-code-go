@@ -16,6 +16,7 @@ jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Press
   AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: (styles: unknown) => styles } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/useWideLayout', () => ({ useWideLayout: () => false }));
