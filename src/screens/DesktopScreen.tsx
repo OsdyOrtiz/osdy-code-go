@@ -1,10 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
-import { AgentScreen } from './AgentScreen';
+import { Badge, Wordmark } from '../ui/Brand';
+import { Button } from '../ui/Button';
+import { Chip } from '../ui/Chip';
+import { Glass } from '../ui/Glass';
+import { colors, radii, spacing, typeSize } from '../ui/theme';
+import { AgentLightChip, AgentScreen } from './AgentScreen';
 import { isInventory, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
@@ -29,14 +34,6 @@ type Props = {
   onHistory?: (workspace: Pick<Workspace, 'id' | 'name'>, generation: number) => void;
 };
 
-const lightColor: Record<Agent['light'], string> = {
-  needs_you: '#ffc278',
-  working: '#85c9ff',
-  subagents: '#d8b8ff',
-  jobs: '#9cdec4',
-  idle: '#c5ccd7',
-};
-
 export function DesktopScreen({
   name, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
   selectedHistory, onBack, onOpen, onHistory,
@@ -47,7 +44,9 @@ export function DesktopScreen({
   const [startErrors, setStartErrors] = useState<Record<string, string | undefined>>({});
   const generation = connection.generation;
   const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
-  const agent = selectedAgent && workspaces?.flatMap(({ tabs }) => tabs).flatMap(({ agents }) => agents)
+  const agentWorkspace = selectedAgent && workspaces?.find(({ tabs }) =>
+    tabs.some(({ agents }) => agents.some(({ id }) => id === selectedAgent.id)));
+  const agent = selectedAgent && agentWorkspace?.tabs.flatMap(({ agents }) => agents)
     .find(({ id }) => id === selectedAgent.id);
   const seenAgent = useRef<Props['selectedAgent']>(undefined);
   useLayoutEffect(() => {
@@ -103,6 +102,8 @@ export function DesktopScreen({
         key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
+        desktopName={name} workspace={agentWorkspace} onOpen={onOpen}
+        pendingDialogCount={dialogGeneration === generation ? dialogs.get(selectedAgent.id)?.length ?? 0 : 0}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
         status={status} connection={connection} listen={listen} onBack={onBack}
@@ -117,10 +118,12 @@ export function DesktopScreen({
       !workspaces ? strings.workspacesLoading :
       !workspaces.some(({ id }) => id === workspace.id) ? strings.workspaceGone : undefined;
     return unavailable ? (
-      <ScrollView contentContainerStyle={styles.content}>
-        <Button title={strings.back} onPress={onBack} />
-        <Text style={styles.heading}>{strings.history}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.notice}>{unavailable}</Text>
+      <ScrollView contentContainerStyle={desktopStyles.content}>
+        <Glass style={desktopStyles.card}>
+          <Button variant="ghost" title={strings.back} onPress={onBack} style={desktopStyles.back} />
+          <Text style={styles.heading}>{strings.history}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.notice}>{unavailable}</Text>
+        </Glass>
       </ScrollView>
     ) : (
       <SessionsScreen key={workspace.id} workspace={workspace} connection={connection}
@@ -129,52 +132,81 @@ export function DesktopScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Button title={strings.back} onPress={onBack} />
-      <Text style={styles.heading}>{name}</Text>
-      {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-      {status !== 'connected' ? <Text style={styles.text}>{strings.status[status]}</Text> :
-        loadFailed ? <Text style={styles.notice}>{strings.workspacesFailed}</Text> :
-        !workspaces ? <Text style={styles.text}>{strings.workspacesLoading}</Text> :
-        workspaces.length === 0 ? <Text style={styles.text}>{strings.workspacesEmpty}</Text> :
-        workspaces.map((workspace) => (
-          <View key={workspace.id} style={styles.stack}>
-            <Text accessibilityRole="header" style={styles.title}>{workspace.name}</Text>
-            {onHistory && <Button title={strings.history}
-              onPress={() => onHistory({ id: workspace.id, name: workspace.name }, generation)} />}
-            {workspace.tabs.map((tab) => (
-              <View key={tab.id} style={styles.row}>
-                <Text style={styles.title}>{tab.title}</Text>
-                {!tab.started && (
-                  <>
-                    <Button
-                      title={starting[tab.id] === true ? strings.startingTab : strings.startTab}
-                      disabled={starting[tab.id] === true}
-                      onPress={() => void startTab(tab.id)}
-                    />
-                    {typeof startErrors[tab.id] === 'string' && (
-                      <Text accessibilityLiveRegion="polite" style={styles.notice}>{startErrors[tab.id]}</Text>
-                    )}
-                  </>
-                )}
-                {tab.agents.map((agent) => (
-                  <Pressable key={agent.id} accessibilityRole="button" style={styles.stack}
-                    onPress={() => onOpen({ id: agent.id, title: agent.title })}>
-                    <Text style={styles.text}>{agent.title}</Text>
-                    <View style={styles.badges}>
-                      <Text style={[styles.chip, { backgroundColor: lightColor[agent.light] }]}>
-                        {strings.light[agent.light]}
-                      </Text>
-                      {agent.running && <Text style={styles.text}>{strings.running}</Text>}
-                      {agent.mode && <Text style={styles.text}>{strings.mode[agent.mode]}</Text>}
-                      <Text style={styles.text}>{strings.pendingDialogs(dialogs.get(agent.id)?.length ?? 0)}</Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            ))}
+    <ScrollView contentContainerStyle={desktopStyles.content}>
+      <Glass style={desktopStyles.card}>
+        <View style={desktopStyles.line}>
+          <Button variant="ghost" title={strings.back} onPress={onBack} style={desktopStyles.back} />
+          <Badge />
+          <View style={desktopStyles.flex}>
+            <Wordmark />
+            <Text accessibilityRole="header" style={styles.title}>{name}</Text>
           </View>
-        ))}
+        </View>
+        {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
+        {status !== 'connected' ? <Text style={styles.text}>{strings.status[status]}</Text> :
+          loadFailed ? <Text style={styles.notice}>{strings.workspacesFailed}</Text> :
+          !workspaces ? <Text style={styles.text}>{strings.workspacesLoading}</Text> :
+          workspaces.length === 0 ? <Text style={styles.text}>{strings.workspacesEmpty}</Text> : null}
+      </Glass>
+      {status === 'connected' && !loadFailed && workspaces?.map((workspace) => (
+        <Glass key={workspace.id} style={desktopStyles.card}>
+          <View style={desktopStyles.line}>
+            <View accessible={false} style={desktopStyles.avatar}>
+              <Text accessible={false} style={desktopStyles.avatarText}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>
+            </View>
+            <Text accessibilityRole="header" style={[styles.title, desktopStyles.flex]}>{workspace.name}</Text>
+            {onHistory && <Button title={strings.history} variant="secondary"
+              onPress={() => onHistory({ id: workspace.id, name: workspace.name }, generation)} />}
+          </View>
+          {workspace.tabs.map((tab) => (
+            <View key={tab.id} style={styles.row}>
+              <Text style={styles.title}>{tab.title}</Text>
+              {!tab.started && (
+                <>
+                  <Button
+                    title={starting[tab.id] === true ? strings.startingTab : strings.startTab}
+                    variant="primary" disabled={starting[tab.id] === true}
+                    onPress={() => void startTab(tab.id)}
+                  />
+                  {typeof startErrors[tab.id] === 'string' && (
+                    <Text accessibilityLiveRegion="polite" style={styles.notice}>{startErrors[tab.id]}</Text>
+                  )}
+                </>
+              )}
+              {tab.agents.map((agent) => (
+                <Pressable key={agent.id} accessibilityRole="button" style={desktopStyles.agent}
+                  onPress={() => onOpen({ id: agent.id, title: agent.title })}>
+                  <Text style={styles.text}>{agent.title}</Text>
+                  <View style={styles.badges}>
+                    <AgentLightChip light={agent.light} />
+                    {agent.running && <Text style={desktopStyles.meta}>{strings.running}</Text>}
+                    {agent.mode && <Text style={desktopStyles.meta}>{strings.mode[agent.mode]}</Text>}
+                    <Text style={desktopStyles.meta}>{strings.pendingDialogs(dialogs.get(agent.id)?.length ?? 0)}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ))}
+        </Glass>
+      ))}
     </ScrollView>
   );
 }
+
+const desktopStyles = StyleSheet.create({
+  content: { alignSelf: 'center', width: '100%', maxWidth: 720, padding: spacing.md, gap: spacing.lg },
+  card: { padding: spacing.lg, gap: spacing.md, borderRadius: radii.card },
+  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  flex: { flex: 1, minWidth: 0 },
+  back: { alignSelf: 'flex-start', paddingHorizontal: spacing.sm },
+  avatar: {
+    width: 40, height: 40, borderRadius: radii.card, backgroundColor: colors.raised,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  avatarText: { color: colors.accent, fontSize: typeSize.title, fontWeight: 'bold' },
+  agent: {
+    minHeight: 44, gap: spacing.xs, justifyContent: 'center', padding: spacing.md,
+    backgroundColor: colors.raised, borderRadius: radii.well,
+  },
+  meta: { color: colors.muted, fontSize: typeSize.caption },
+});

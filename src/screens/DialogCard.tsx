@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
-import { Button, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
 import { answerParams, type DialogReply } from '../dialogs';
 import type { Dialog } from '../protocol';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
+import { colors, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 export function DialogCard({ agentId, dialog, generation, connection, onStale }: {
@@ -43,13 +45,14 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale }:
   }
 
   return (
-    <ScrollView style={styles.dialogPanel} contentContainerStyle={styles.row} keyboardShouldPersistTaps="handled">
+    <ScrollView style={island.frame} contentContainerStyle={island.content} keyboardShouldPersistTaps="handled">
+      <Text style={island.label}>{strings.light.needs_you}</Text>
       <Text accessibilityRole="header" style={styles.title}>{dialog.title || strings.dialog}</Text>
       {dialog.kind === 'confirm' && (
         <>
-          <Text selectable style={styles.text}>{dialog.message}</Text>
+          <Text selectable style={[styles.code, island.well, island.message]}>{dialog.message}</Text>
           <View style={styles.badges}>
-            <Button title={strings.yes} disabled={busy} onPress={() => void answer({ confirmed: true })} />
+            <Button variant="primary" title={strings.yes} disabled={busy} onPress={() => void answer({ confirmed: true })} />
             <Button title={strings.no} disabled={busy} onPress={() => void answer({ confirmed: false })} />
           </View>
         </>
@@ -65,16 +68,27 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale }:
           <>
             <TextInput
               accessibilityLabel={strings.dialogInput}
-              style={styles.input} placeholderTextColor="#aab4c1"
+              style={[styles.input, island.well]} placeholderTextColor={colors.muted}
               placeholder={dialog.kind === 'input' ? dialog.placeholder : undefined}
               multiline={dialog.kind === 'editor'} editable={!busy} value={value} onChangeText={setValue}
             />
-            <Button title={strings.send} disabled={busy} onPress={() => void answer({ value })} />
+            <Button variant="primary" title={strings.send} disabled={busy} onPress={() => void answer({ value })} />
           </>
         )}
       {dialog.truncated && !truncatedEditor && <Text style={styles.notice}>{strings.cut}</Text>}
-      <Button title={strings.cancel} disabled={busy} onPress={() => void answer({ cancelled: true })} />
+      <Button variant="ghost" title={strings.cancel} disabled={busy} onPress={() => void answer({ cancelled: true })} />
       {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{problem}</Text>}
     </ScrollView>
   );
 }
+
+const island = StyleSheet.create({
+  frame: {
+    maxHeight: '45%', flexGrow: 0, borderRadius: radii.island, backgroundColor: colors.popover,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  content: { padding: spacing.lg, gap: spacing.md },
+  label: { color: colors.warn, fontSize: typeSize.caption, fontWeight: 'bold', textTransform: 'uppercase' },
+  well: { borderRadius: radii.well },
+  message: { padding: spacing.md, color: colors.fg, backgroundColor: colors.well },
+});

@@ -1,18 +1,22 @@
 import * as LocalAuthentication from 'expo-local-authentication';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Button, Pressable, Text, View } from 'react-native';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
 import type { PermissionMode, Results } from '../protocol';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
+import { Chip } from '../ui/Chip';
+import { spacing } from '../ui/theme';
 import { styles } from './styles';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
 
-export function PermissionPicker({ agentId, mode, generation, connection }: {
+export function PermissionPicker({ agentId, mode, generation, connection, activity }: {
   agentId: string;
   mode: PermissionMode | null;
   generation: number;
   connection: Connection;
+  activity?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,14 +81,18 @@ export function PermissionPicker({ agentId, mode, generation, connection }: {
 
   return (
     <View style={styles.stack}>
-      <View style={styles.badges}>
+      <View style={pickerStyles.row}>
+        {activity}
+        <View style={pickerStyles.spacer} />
         <Pressable accessibilityRole="button" accessibilityState={{ expanded, disabled: busy }} disabled={busy}
-          style={styles.option} onPress={() => setExpanded(!expanded)}>
-          <Text style={styles.text}>{mode ? strings.currentMode(strings.mode[mode]) : strings.permissionMode}</Text>
+          accessibilityLabel={mode ? strings.currentMode(strings.mode[mode]) : strings.permissionMode}
+          style={pickerStyles.trigger} onPress={() => setExpanded(!expanded)}>
+          <Chip label={mode ? strings.mode[mode] : strings.permissionMode} tone="idle" />
         </Pressable>
       </View>
       {expanded && <View style={styles.badges}>
         {modes.map((option) => <Button key={option} title={strings.mode[option]} disabled={busy}
+          variant={mode === option ? 'primary' : 'secondary'}
           onPress={() => void choose(option)} />)}
       </View>}
       {result && <Text accessibilityLiveRegion="polite" style={styles.text}>
@@ -94,3 +102,9 @@ export function PermissionPicker({ agentId, mode, generation, connection }: {
     </View>
   );
 }
+
+const pickerStyles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  spacer: { flex: 1 },
+  trigger: { minHeight: 44, minWidth: 44, flexShrink: 1, justifyContent: 'center' },
+});

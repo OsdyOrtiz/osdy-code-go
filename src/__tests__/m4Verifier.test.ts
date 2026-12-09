@@ -1,5 +1,6 @@
 import * as auth from 'expo-local-authentication';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 import App from '../../App';
 import { Connection, fitsUtf8, RemoteError } from '../connection';
 import type { Agent, Dialog, PermissionMode } from '../protocol';
@@ -16,7 +17,9 @@ jest.mock('expo-local-authentication', () => ({ hasHardwareAsync: jest.fn(), isE
 jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(), useCallback: (cb: unknown) => cb, useLayoutEffect: jest.fn(), useEffect: jest.fn() }));
 jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
   ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android' }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
-  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) }, StyleSheet: { create: (s: unknown) => s } }));
+  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
+  StyleSheet: { create: (s: unknown) => s, hairlineWidth: 0.5 }, useWindowDimensions: jest.fn() }));
+jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));
 
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
@@ -88,6 +91,7 @@ function reconnect(connection: Connection, old = Socket.last) {
 const originalWebSocket = globalThis.WebSocket;
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(useWindowDimensions).mockReturnValue({ width: 599, height: 800, scale: 1, fontScale: 1 });
   jest.useFakeTimers();
   state = [];
   Socket.all = [];
@@ -205,6 +209,35 @@ function screen(connection: Connection, current?: Agent, draft = 'Read the curre
     inventoryGeneration: current && connection.generation,
     connection, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
 }
+
+test('wide workspace tabs open started agents at 600 dp without opening unstarted or unrelated tabs', () => {
+  const connection = fakeConnection(jest.fn());
+  const second = { ...agent, id: 'a2', title: 'Second agent', light: 'needs_you' as const };
+  const workspace = { id: 'w', name: 'Workspace', root: '/workspace', tabs: [
+    { id: 't1', title: 'Current tab', started: true, agents: [agent] },
+    { id: 't2', title: 'Second tab', started: true, agents: [second] },
+    { id: 't3', title: 'Saved tab', started: false, agents: [] },
+  ] };
+  state = [{ value: { generation: connection.generation, workspaces: [workspace, {
+    ...workspace, id: 'other', tabs: [{ id: 't4', title: 'Other tab', started: true, agents: [{ ...second, id: 'other-agent' }] }],
+  }] }, set: jest.fn() }];
+  const onOpen = jest.fn();
+  const desktop = DesktopScreen({ name: 'Mac', status: 'connected', connection, listen: () => () => {},
+    dialogs: new Map(), selectedAgent: agent, onBack: jest.fn(), onOpen, onDropDialog: jest.fn() });
+  const props = find(desktop, (node) => node.type === AgentScreen)!.props as unknown as Parameters<typeof AgentScreen>[0];
+  const tab = (tree: unknown, title: string) => find(tree, (node) => {
+    const props = node.props as { accessibilityRole?: string; accessibilityLabel?: string } | undefined;
+    return props?.accessibilityRole === 'tab' && props.accessibilityLabel === title;
+  });
+  expect(tab(AgentScreen(props), 'Second tab')).toBeUndefined();
+  jest.mocked(useWindowDimensions).mockReturnValue({ width: 600, height: 800, scale: 1, fontScale: 1 });
+  const wide = AgentScreen(props);
+  expect(tab(wide, 'Current tab')?.props).toMatchObject({ accessibilityState: { selected: true } });
+  expect(tab(wide, 'Saved tab')?.props).toMatchObject({ disabled: true });
+  expect(tab(wide, 'Other tab')).toBeUndefined();
+  tab(wide, 'Second tab')!.props!.onPress!();
+  expect(onOpen.mock.calls).toEqual([[{ id: second.id, title: second.title }]]);
+});
 
 test('prompt and stop both use the current selected agent connection', () => {
   const connection = connected();
