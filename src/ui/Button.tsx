@@ -18,7 +18,8 @@ const palette = {
   primary: { backgroundColor: colors.accent, ink: colors.onAccent },
   secondary: { backgroundColor: colors.surface, ink: colors.fg },
   ghost: { backgroundColor: 'transparent', ink: colors.muted },
-  stop: { backgroundColor: '#3a2138', ink: colors.danger },
+  send: { backgroundColor: colors.wordmarkOsdy, ink: colors.bg },
+  stop: { backgroundColor: colors.raised, ink: colors.fg },
 } as const;
 
 export function Button({ title, onPress, disabled = false, variant = 'secondary', style }: ButtonProps) {
@@ -32,11 +33,12 @@ export function Button({ title, onPress, disabled = false, variant = 'secondary'
 }
 
 export function IconButton({ title, onPress, disabled = false, variant, icon, style }: IconButtonProps) {
-  const { backgroundColor, ink } = palette[variant === 'send' ? 'primary' : 'stop'];
+  const { backgroundColor, ink } = palette[variant];
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled}
       onPress={onPress} style={({ pressed }) => [
-        styles.base, styles.round, { backgroundColor }, style, disabled ? styles.disabled : pressed && styles.pressed,
+        styles.base, styles.round, { backgroundColor }, variant === 'stop' && styles.stop,
+        style, disabled ? styles.disabled : pressed && styles.pressed,
       ]}>
       {icon(ink)}
     </Pressable>
@@ -49,6 +51,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   round: { width: 44, height: 44, borderRadius: radii.pill, paddingHorizontal: 0, flexShrink: 0 },
+  stop: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   label: { fontSize: typeSize.label, fontWeight: '600', textAlign: 'center' },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.8 },

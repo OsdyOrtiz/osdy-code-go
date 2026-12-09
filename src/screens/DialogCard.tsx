@@ -5,15 +5,17 @@ import { answerParams, type DialogReply } from '../dialogs';
 import type { Dialog } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
 import { colors, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
-export function DialogCard({ agentId, dialog, generation, connection, onStale }: {
+export function DialogCard({ agentId, dialog, generation, connection, onStale, session = false }: {
   agentId: string;
   dialog: Dialog;
   generation: number;
   connection: Connection;
   onStale: (requestId: string) => void;
+  session?: boolean;
 }) {
   const [value, setValue] = useState(dialog.kind === 'editor' ? dialog.prefill ?? '' : '');
   const [problem, setProblem] = useState<'frameTooLarge' | 'agentNotReady' | 'answerFailed'>();
@@ -45,15 +47,23 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale }:
   }
 
   return (
-    <ScrollView style={island.frame} contentContainerStyle={island.content} keyboardShouldPersistTaps="handled">
+    <ScrollView style={[island.frame, session && island.session]}
+      contentContainerStyle={island.content} keyboardShouldPersistTaps="handled">
       <Text style={island.label}>{strings.light.needs_you}</Text>
-      <Text accessibilityRole="header" style={styles.title}>{dialog.title || strings.dialog}</Text>
+      {session ? <View style={island.titleRow}>
+        <View style={island.tile}>
+          <Icon name={dialog.kind === 'confirm' ? 'term' : 'shield'} size={16} color={colors.amber} />
+        </View>
+        <Text accessibilityRole="header" style={[styles.title, island.title]}>{dialog.title || strings.dialog}</Text>
+      </View> : <Text accessibilityRole="header" style={styles.title}>{dialog.title || strings.dialog}</Text>}
       {dialog.kind === 'confirm' && (
         <>
           <Text selectable style={[styles.code, island.well, island.message]}>{dialog.message}</Text>
           <View style={styles.badges}>
-            <Button variant="primary" title={strings.yes} disabled={busy} onPress={() => void answer({ confirmed: true })} />
-            <Button title={strings.no} disabled={busy} onPress={() => void answer({ confirmed: false })} />
+            <Button variant="primary" style={session && island.primary} title={strings.yes}
+              disabled={busy} onPress={() => void answer({ confirmed: true })} />
+            <Button variant={session ? 'ghost' : 'secondary'} title={strings.no}
+              disabled={busy} onPress={() => void answer({ confirmed: false })} />
           </View>
         </>
       )}
@@ -87,7 +97,13 @@ const island = StyleSheet.create({
     maxHeight: '45%', flexGrow: 0, borderRadius: radii.island, backgroundColor: colors.popover,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
   },
+  session: { marginHorizontal: 12, borderColor: 'rgba(229,192,123,0.35)' },
   content: { padding: spacing.lg, gap: spacing.md },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  tile: { width: 30, height: 30, borderRadius: radii.well, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(224,175,104,0.14)' },
+  title: { flexShrink: 1 },
+  primary: { flexGrow: 1 },
   label: { color: colors.warn, fontSize: typeSize.caption, fontWeight: 'bold', textTransform: 'uppercase' },
   well: { borderRadius: radii.well },
   message: { padding: spacing.md, color: colors.fg, backgroundColor: colors.well },

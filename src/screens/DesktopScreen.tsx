@@ -143,14 +143,13 @@ export function DesktopScreen({
   if (selectedAgent) {
     // The resume reply can precede agents_changed; subscribe can already resolve the new agent.
     const awaitingInventory = selectedAgent.resumedGeneration === generation && seenAgent.current !== selectedAgent;
-    const drawerOpener: DrawerOpener = { onOpenDrawer };
     content = (
       <AgentScreen
-        {...drawerOpener}
+        onOpenDrawer={onOpenDrawer}
         key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
-        desktopName={name} workspace={agentWorkspace} workspaces={workspaces} onOpen={openAgent}
+        desktopName={name} workspace={agentWorkspace} onOpen={openAgent}
         pendingDialogCount={dialogGeneration === generation ? dialogs.get(selectedAgent.id)?.length ?? 0 : 0}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}

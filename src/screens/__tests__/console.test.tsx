@@ -31,6 +31,7 @@ const unlisten = jest.fn();
 const listen = jest.fn(() => unlisten);
 const onOpen = jest.fn();
 const onBack = jest.fn();
+const onOpenDrawer = jest.fn();
 const onDropDialog = jest.fn();
 const agent: Agent = {
   id: 'active', title: 'Agente activo', state: 'ready', running: true, light: 'working',
@@ -74,8 +75,9 @@ function closeSheet() {
 }
 const advance = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 function renderAgent(current = agent) {
-  act(() => root.render(<AgentScreen agentId={current.id} title={current.title} agent={current}
-    workspace={workspace} workspaces={[workspace]} inventoryGeneration={generation} gone={false}
+  const drawer = { onOpenDrawer };
+  act(() => root.render(<AgentScreen {...drawer} agentId={current.id} title={current.title} agent={current}
+    desktopName="Desktop" workspace={workspace} inventoryGeneration={generation} gone={false}
     status="connected" connection={connection} listen={listen} onBack={onBack}
     onDropDialog={onDropDialog} onOpen={onOpen} />));
 }
@@ -162,8 +164,7 @@ test('unfolding at 600 dp keeps the same live activity and shows sessions alongs
   expect(texts()).toEqual(expect.arrayContaining(['Último paso', other.title]));
   press('Segunda');
   expect(onOpen).toHaveBeenCalledWith({ id: other.id, title: other.title });
-  press(strings.switchWorkspace);
-  press(other.title);
+  press(`${other.title} · ${strings.light[other.light]}`);
   expect(onOpen).toHaveBeenCalledTimes(2);
   press('Osdy Gentle · RDD');
   expect(texts()).toContain('Modo de revisión (RDD)');
@@ -187,25 +188,84 @@ test('unfolding with the activity sheet open dismisses it and shows the side pan
   expect(texts()).not.toContain(strings.workspaceSessions);
 });
 
-test('assistant errors and transcript notices have opaque backing on the glass transcript', () => {
+test('the phone session shows the workspace tabs, opens the drawer, and cannot create tabs', () => {
+  renderAgent();
+  const tab = (label: string) => nodes('Pressable').find((node) => node.props.accessibilityRole === 'tab' &&
+    node.props.accessibilityLabel === label);
+  expect(tab('Primera')?.props.accessibilityState.selected).toBe(true);
+  expect(tab('Segunda')?.props.accessibilityState.selected).toBe(false);
+  press('Segunda');
+  expect(onOpen).toHaveBeenCalledWith({ id: other.id, title: other.title });
+  press(strings.switchWorkspace);
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+  const add = nodes('Pressable').find((node) => node.props.accessibilityLabel === strings.newSession);
+  expect(add?.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true },
+    accessibilityHint: strings.newSessionOnDesktop });
+  expect(add?.props.onPress).toBeUndefined();
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+});
+
+test('the subbar uses the inventory light rather than the running flag', () => {
+  renderAgent();
+  expect(texts()).toEqual(expect.arrayContaining([`${strings.light.working}…`, '· Proyecto · Desktop']));
+  renderAgent({ ...agent, light: 'needs_you' });
+  expect(texts()).toContain(strings.light.needs_you);
+  expect(texts()).not.toContain(`${strings.light.working}…`);
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+});
+
+test('the idle prompt hint rotates without altering the draft; steering retains its hint', async () => {
+  renderAgent(other);
+  const input = () => nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder)?.props;
+  expect(input()?.placeholder).toBe(strings.promptPlaceholder);
+  await advance(8000);
+  expect(input()?.placeholder).not.toBe(strings.promptPlaceholder);
+  typePrompt('hola');
+  renderAgent({ ...other, running: true });
+  expect(input()?.placeholder).toBe(strings.steerPlaceholder);
+  expect(input()?.value).toBe('hola');
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: other.id }, { generation }]]);
+});
+
+test('the transcript distinguishes prompts, live prose, tool details, and notices using only wire data', () => {
   renderAgent();
   const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
   const items = [
-    { kind: 'assistant', blocks: [], streaming: false, error: 'Assistant error' },
+    { kind: 'user', text: 'Please read the file' },
+    { kind: 'assistant', blocks: [{ type: 'text', text: 'Reading it now' }], streaming: true, error: 'Assistant error' },
+    { kind: 'tool', callId: '1', name: 'Read', args: '{"file_path":"src/a.ts"}', status: 'done', output: 'Some text', durationMs: 240 },
+    { kind: 'shell', command: 'npm test', status: 'running', output: 'Testing…' },
+    { kind: 'future_item' },
+    { kind: 'user', text: 'Second prompt' },
     ...(['error', 'warning', 'info'] as const).map((severity) =>
       ({ kind: 'notice', severity, text: `Transcript ${severity}` })),
   ];
   act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
   const { data, renderItem } = nodes('FlatList')[0].props;
   expect(data).toEqual(items);
+  const marks = () => nodes('View').filter((node) => node.props.testID === 'message-rail-mark');
+  expect(marks()).toHaveLength(2);
+  const isCurrent = (mark: ReturnType<typeof marks>[number]) => [mark.props.style].flat()
+    .some((style) => style?.backgroundColor === '#bb9af7');
+  expect(marks().map(isCurrent)).toEqual([false, true]);
+  act(() => nodes('FlatList')[0].props.onViewableItemsChanged({ viewableItems: [{ index: 1 }], changed: [] }));
+  expect(marks().map(isCurrent)).toEqual([true, false]);
   act(() => root.render(<>{data.map((item: object, index: number) =>
     <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
-  const notices = nodes('Text').filter((node) => /Assistant error|Transcript (error|warning|info)/.test(node.children.join('')));
-  expect(notices).toHaveLength(4);
-  for (const node of notices) {
-    const style = Object.assign({}, ...[node.props.style].flat());
-    expect(style.backgroundColor).toMatch(/^#[\da-f]{6}$/i);
-  }
+  const textStyle = (value: string) => nodes('Text').find((node) => node.children.join('') === value)?.props.style;
+  expect(nodes('View').some((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
+    node.queryAll((child) => child.props.accessibilityLabel === strings.userMessage(items[0].text!)).length === 1)).toBe(true);
+  expect(nodes('View').some((node) => [node.props.style].flat().some((style) => style?.backgroundColor === '#f7768e'))).toBe(true);
+  expect(texts()).toEqual(expect.arrayContaining(['Reading it now', 'Read', 'src/a.ts', strings.durationMs(240),
+    'npm test', 'Testing…', strings.unsupportedItem]));
+  expect(texts()).toEqual(expect.arrayContaining((['error', 'warning', 'info'] as const)
+    .map((severity) => `${strings.severity[severity]}: Transcript ${severity}`)));
+  expect(texts()).not.toContain('Some text');
+  press(['Read', strings.itemStatus.done, strings.durationMs(240)].join(' · '));
+  expect(texts()).toContain('Some text');
+  expect(Object.assign({}, ...[textStyle('Assistant error')].flat()).backgroundColor).toMatch(/^#[\da-f]{6}$/i);
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
+    ['unsubscribe', { agentId: agent.id }, { generation }]]);
 });
 
 test('an idle agent still sends the prompt and Back uses the existing callback', async () => {
@@ -221,7 +281,7 @@ test('an idle agent still sends the prompt and Back uses the existing callback',
   ]);
 });
 
-test('the permission choice beside the account control still uses the desktop request', async () => {
+test('the permission choice in the subbar still uses the desktop request', async () => {
   renderAgent();
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
   press(strings.currentMode(strings.mode.normal));

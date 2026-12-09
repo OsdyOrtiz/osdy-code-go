@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import type { ComposerEffort, ContextUsage, PreviewAttachment } from '../../preview/composer';
+import { Icon } from '../../ui/Icon';
 import { colors, mono, radii, spacing, typeSize } from '../../ui/theme';
 import { composerCopy } from './copy';
-import { SimulatedChip, UsageBar } from './parts';
+import { SimulatedChip } from './parts';
 
 export type ComposerBarProps = {
   model: string;
@@ -24,24 +26,45 @@ export function ComposerBar({ model, effort, context, onAttach, attaching, onMod
   return (
     <View style={styles.strip}>
       <Control label={`${attaching ? t.attaching : t.attach} (${t.simulated})`} onPress={onAttach} disabled={attaching}>
-        <Text style={styles.attach} accessibilityLiveRegion="polite">{attaching ? '…' : '📎'}</Text>
+        {attaching ? <Text style={styles.label} accessibilityLiveRegion="polite">…</Text> :
+          <Icon name="clip" size={20} color={colors.muted} />}
       </Control>
       <Control label={`${t.model}: ${model}`} onPress={onModelPress}>
-        <Text style={styles.pill} numberOfLines={1}>{model}</Text>
+        <View style={styles.pill}>
+          <Text style={styles.pillText} numberOfLines={1}>{model}</Text>
+          <Icon name="down" size={12} color={colors.muted} />
+        </View>
       </Control>
       <Control label={`${t.effort}: ${t.efforts[effort]}`} onPress={onEffortPress}>
-        <Text style={styles.pill}>{t.efforts[effort]}</Text>
+        <View style={styles.pill}>
+          <Icon name="bolt" size={12} color={colors.muted} />
+          <Text style={styles.pillText} numberOfLines={1}>{t.efforts[effort]}</Text>
+        </View>
       </Control>
       <Control label={`${t.context}: ${percent}`} onPress={onContextPress}>
-        <View style={styles.context}>
-          <Text style={[styles.label, styles.mono, styles.percent]}>{percent}</Text>
-          <UsageBar percent={context.percent} />
-        </View>
+        <ContextRing percent={context.percent} />
       </Control>
       <View style={styles.end}>
         <View style={styles.badge}><SimulatedChip /></View>
         {send}
       </View>
+    </View>
+  );
+}
+
+function ContextRing({ percent }: { percent: number }) {
+  const radius = 13;
+  const circumference = 2 * Math.PI * radius;
+  const used = Math.max(0, Math.min(100, percent));
+  return (
+    <View style={styles.context}>
+      <Svg width={32} height={32} viewBox="0 0 32 32" fill="none" accessible={false}>
+        <Circle cx={16} cy={16} r={radius} stroke={colors.border} strokeWidth={2.5} />
+        {used > 0 && <Circle cx={16} cy={16} r={radius} stroke={colors.accent} strokeWidth={2.5}
+          strokeDasharray={`${circumference * used / 100} ${circumference}`} strokeLinecap="round"
+          transform="rotate(-90 16 16)" />}
+      </Svg>
+      <Text style={styles.percent} numberOfLines={1}>{percent}%</Text>
     </View>
   );
 }
@@ -78,21 +101,21 @@ function Control({ label, onPress, disabled, children }: {
 }
 
 const styles = StyleSheet.create({
-  strip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  end: { flexGrow: 1, marginLeft: 'auto', flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'flex-end', gap: spacing.sm, maxWidth: '100%' },
+  strip: { flexDirection: 'row', alignItems: 'center', columnGap: spacing.xs },
+  end: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'flex-end', gap: spacing.xs, flexShrink: 1 },
   badge: { alignItems: 'center', flexShrink: 1 },
   target: { minWidth: 44, minHeight: 44, maxWidth: '100%', flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
   tray: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   dim: { opacity: 0.6 },
-  pill: { color: colors.fg, fontSize: typeSize.caption, fontWeight: '600', backgroundColor: colors.surface,
-    borderRadius: radii.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
-  attach: { fontSize: typeSize.title, color: colors.accent },
+  pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
+    borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  pillText: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', flexShrink: 1 },
   label: { fontSize: typeSize.caption, color: colors.fg },
   mono: { fontFamily: mono },
-  percent: { textAlign: 'center' },
-  context: { alignSelf: 'stretch', gap: spacing.xs, paddingHorizontal: spacing.xs, alignItems: 'stretch' },
+  percent: { position: 'absolute', textAlign: 'center', color: colors.muted, fontSize: 9, fontVariant: ['tabular-nums'] },
+  context: { alignItems: 'center', justifyContent: 'center' },
   file: { backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
     flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radii.pill },
   filename: { flexShrink: 1 },

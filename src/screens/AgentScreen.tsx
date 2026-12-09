@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  type NativeScrollEvent, type NativeSyntheticEvent,
+  type FlatListProps, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { AccountSettingsEntry, AccountSwitcher } from '../features/account';
 import { ActivityPanel, ActivityPill, ActivitySheet, useActivity } from '../features/activity';
@@ -11,24 +12,25 @@ import { createActivitySource } from '../preview/activity';
 import type { Agent, Dialog, Item, ItemStatus, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
-import { Badge, Wordmark } from '../ui/Brand';
-import { Button, IconButton } from '../ui/Button';
+import { Badge } from '../ui/Brand';
+import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
-import { Spinner } from '../ui/Spinner';
+import { Icon, type IconName } from '../ui/Icon';
 import { colors, radii, spacing, typeSize } from '../ui/theme';
 import { useWideLayout } from '../ui/useWideLayout';
+import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
 import { isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
+import type { DrawerOpener } from './WorkspaceDrawer';
 
-type Props = {
+type Props = DrawerOpener & {
   agentId: string;
   title: string;
   desktopName?: string;
   workspace?: Pick<Workspace, 'name' | 'tabs'>;
-  workspaces?: Pick<Workspace, 'id' | 'name' | 'tabs'>[];
   pendingDialogCount?: number;
   onOpen?: (agent: Pick<Agent, 'id' | 'title'>) => void;
   gone: boolean;
@@ -52,8 +54,8 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 }
 
 export function AgentScreen({
-  agentId, title, desktopName, workspace, workspaces, pendingDialogCount, onOpen, gone, agent, inventoryGeneration,
-  dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack,
+  agentId, title, desktopName, workspace, pendingDialogCount, onOpen, gone, agent, inventoryGeneration,
+  dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack, onOpenDrawer,
 }: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
   const [problem, setProblem] = useState<'agentGone' | 'subscribeFailed'>();
@@ -63,7 +65,8 @@ export function AgentScreen({
   const [commandProblem, setCommandProblem] = useState<
     'promptTooLong' | 'frameTooLarge' | 'agentGone' | 'agentNotReady' | 'promptFailed' | 'stopFailed'
   >();
-  const [switching, setSwitching] = useState(false);
+  const [hint, setHint] = useState(0);
+  const [visibleThrough, setVisibleThrough] = useState<number>();
   const [activityOpen, setActivityOpen] = useState(false);
   const [activitySource] = useState(createActivitySource);
   const activity = useActivity(activitySource);
@@ -72,6 +75,10 @@ export function AgentScreen({
   const list = useRef<FlatList<Item>>(null);
   const atBottom = useRef(true);
   const userScrolling = useRef(false);
+  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<Item>['onViewableItemsChanged']>>(({ viewableItems }) => {
+    const last = viewableItems.at(-1)?.index;
+    if (last != null) setVisibleThrough(last);
+  }).current;
   const generation = connection.generation;
   const wide = useWideLayout();
 
@@ -88,6 +95,7 @@ export function AgentScreen({
       if (frame.event === 'snapshot') {
         awaitingSnapshot = false;
         setProblem(undefined);
+        setVisibleThrough(undefined);
       }
       if (!awaitingSnapshot) setTranscript((current) => reduceTranscript(current, frame));
     });
@@ -114,6 +122,19 @@ export function AgentScreen({
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
   const ready = available && currentAgent?.state === 'ready';
   const running = currentAgent?.running ?? false;
+  const promptHints = [strings.promptPlaceholder, ...agentCopy().promptHints];
+  const rotateHint = ready && !running && !draft;
+  useEffect(() => {
+    if (!rotateHint) return;
+    const timer = setInterval(() => setHint((current) => (current + 1) % promptHints.length), 8000);
+    return () => clearInterval(timer);
+  }, [rotateHint, promptHints.length]);
+
+  const items = transcript?.items;
+  const marks = useMemo(() => items?.flatMap(({ kind }, index) => kind === 'user' ? [index] : []) ?? [], [items]);
+  const nextMark = marks.findIndex((mark) => mark > (visibleThrough ?? Infinity));
+  const currentMark = nextMark < 0 ? marks.at(-1) : marks[Math.max(0, nextMark - 1)];
+  const lastItemIndex = Math.max(1, (items?.length ?? 0) - 1);
 
   async function command(method: 'prompt' | 'stop') {
     if (!available || inFlight.current[method] || (method === 'prompt' ? !ready || !draft : !running)) return;
@@ -143,13 +164,6 @@ export function AgentScreen({
   }
 
   const showConversation = !gone && problem !== 'agentGone';
-  const agentActivity = (
-    <View style={consoleStyles.activityRow}>
-      <Badge size={22} />
-      {currentAgent && <Text style={consoleStyles.activity}>{running ? strings.light.working : strings.light.idle}</Text>}
-    </View>
-  );
-  const account = <AccountSwitcher showRdd />;
   const subtitle = [workspace?.name, desktopName].filter(Boolean).join(' · ');
 
   function openSession(next: Agent) {
@@ -157,93 +171,92 @@ export function AgentScreen({
       onOpen?.({ id: next.id, title: next.title });
     }
   }
-  const switchable = (workspaces ?? []).map((entry) => ({
-    ...entry, agents: entry.tabs.filter((tab) => tab.started).flatMap((tab) => tab.agents),
-  })).filter((entry) => entry.agents.length > 0);
-  const canSwitch = available && !!onOpen && switchable.length > 0;
-  const workspaceLabel = wide ? subtitle : workspace?.name ?? desktopName;
-  const tabs = wide && workspace && workspace.tabs.length > 0 && (
-    <ScrollView style={consoleStyles.flex} horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={consoleStyles.tabs}>
-      {workspace.tabs.map((tab) => {
-        const selectedAgent = tab.agents.find((entry) => entry.id === agentId);
-        const next = selectedAgent ?? tab.agents[0];
-        const disabled = !available || !tab.started || !next || !onOpen;
-        return (
-          <Pressable key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.title}
-            accessibilityHint={next ? strings.light[next.light] : tab.started ? undefined : strings.notStarted}
-            accessibilityState={{ selected: !!selectedAgent, disabled }} disabled={disabled}
-            onPress={() => { if (next) openSession(next); }}
-            style={[consoleStyles.tab, selectedAgent && consoleStyles.selectedTab]}>
-            <Text numberOfLines={1} style={[styles.text, consoleStyles.tabTitle]}>{tab.title}</Text>
-            {next ? <AgentLightChip light={next.light} /> : !tab.started && <Chip label={strings.notStarted} tone="idle" />}
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+
+  const light = currentAgent?.light;
+  const stateLabel = currentAgent?.state === 'starting' ? strings.startingTab :
+    currentAgent?.state === 'failed' ? strings.itemStatus.failed :
+    light === 'working' ? `${strings.light.working}…` : light && strings.light[light];
+  const summary = (
+    <View style={consoleStyles.stateSummary}>
+      {stateLabel && <>
+        <View style={[consoleStyles.dot, { backgroundColor: currentAgent?.state === 'failed' ? colors.danger :
+          light === 'needs_you' ? colors.warn : light === 'idle' ? colors.faint : colors.accent }]} />
+        <Text numberOfLines={1} style={consoleStyles.stateText}>{stateLabel}</Text>
+      </>}
+      {!!subtitle && <Text numberOfLines={1} style={[consoleStyles.meta, consoleStyles.flex]}>
+        {stateLabel ? `· ${subtitle}` : subtitle}
+      </Text>}
+    </View>
   );
 
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
-      <Glass style={consoleStyles.header}>
+      <View style={consoleStyles.header}>
         <View style={consoleStyles.headerRow}>
-          <Button title={strings.back} variant="ghost" style={consoleStyles.back} onPress={onBack} />
-          <View style={consoleStyles.brand}>
-            <Badge />
-            <Wordmark />
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.back}
+            onPress={onBack} style={consoleStyles.iconButton}>
+            <Icon name="left" size={20} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
+            disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
+            onPress={onOpenDrawer} style={consoleStyles.workspaceChip}>
+            <Badge size={26} />
+            <Icon name="menu" size={14} color={colors.muted} />
+          </Pressable>
+          <View style={consoleStyles.tabStrip}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+              contentContainerStyle={consoleStyles.tabs} accessibilityRole="tablist">
+              {workspace?.tabs.length ? workspace.tabs.map((tab) => {
+                const selectedAgent = tab.agents.find((entry) => entry.id === agentId);
+                const next = selectedAgent ?? tab.agents[0];
+                const disabled = !available || !tab.started || !next || !onOpen;
+                return (
+                  <Pressable key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.title}
+                    accessibilityHint={next ? strings.light[next.light] : tab.started ? undefined : strings.notStarted}
+                    accessibilityState={{ selected: !!selectedAgent, disabled }} disabled={disabled}
+                    onPress={() => { if (next) openSession(next); }}
+                    style={[consoleStyles.tab, selectedAgent && consoleStyles.selectedTab]}>
+                    <TabMarker light={next?.light} />
+                    <Text numberOfLines={1} style={[consoleStyles.tabTitle, selectedAgent && consoleStyles.selectedTitle]}>
+                      {tab.title}
+                    </Text>
+                  </Pressable>
+                );
+              }) : <Text accessibilityRole="header" numberOfLines={1} style={consoleStyles.selectedTitle}>{title}</Text>}
+            </ScrollView>
+            {workspace && workspace.tabs.length > 2 && <View pointerEvents="none" style={consoleStyles.fade}>
+              <Svg width={14} height="100%" accessible={false}>
+                <Defs>
+                  <LinearGradient id="tab-fade" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <Stop offset="0" stopColor={colors.window} stopOpacity={0} />
+                    <Stop offset="1" stopColor={colors.window} />
+                  </LinearGradient>
+                </Defs>
+                <Rect width={14} height="100%" fill="url(#tab-fade)" />
+              </Svg>
+            </View>}
           </View>
-          {tabs || <View style={consoleStyles.flex} />}
-          {canSwitch ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
-              accessibilityState={{ expanded: switching }} onPress={() => setSwitching(!switching)}
-              style={({ pressed }) => [consoleStyles.switcher, pressed && consoleStyles.selectedRow]}>
-              <Text numberOfLines={1} style={consoleStyles.switcherText}>
-                {workspaceLabel || strings.switchWorkspace} {switching ? '▴' : '▾'}
-              </Text>
-            </Pressable>
-          ) : !!workspaceLabel && <Text numberOfLines={1} style={[consoleStyles.meta, consoleStyles.workspaceLabel]}>
-            {workspaceLabel}
-          </Text>}
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.newSession}
+            accessibilityHint={strings.newSessionOnDesktop} disabled accessibilityState={{ disabled: true }}
+            style={[consoleStyles.iconButton, consoleStyles.add]}>
+            <Icon name="plus" size={20} />
+          </Pressable>
         </View>
-        <View style={consoleStyles.summary}>
-          <View style={consoleStyles.flex}>
-            <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-            {!wide && !!subtitle && <Text numberOfLines={1} style={consoleStyles.meta}>{subtitle}</Text>}
-          </View>
-          {currentAgent && (currentAgent.state === 'ready' ? <AgentLightChip light={currentAgent.light} /> :
-            <Chip label={currentAgent.state === 'starting' ? strings.startingTab : strings.itemStatus.failed}
-              tone={currentAgent.state === 'starting' ? 'work' : 'danger'} />)}
+        <View style={consoleStyles.subbar}>
+          {ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
+            connection={connection} generation={generation} summary={summary} /> : summary}
         </View>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-      </Glass>
-      {canSwitch && switching && (
-        <Glass style={consoleStyles.island}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={consoleStyles.sideContent}>
-            {switchable.map((entry) => (
-              <View key={entry.id} style={consoleStyles.sessionGroup}>
-                <Text accessibilityRole="header" style={consoleStyles.label}>{entry.name}</Text>
-                {entry.agents.map((next) => (
-                  <Pressable key={next.id} accessibilityRole="button" accessibilityLabel={next.title}
-                    accessibilityHint={strings.light[next.light]} accessibilityState={{ selected: next.id === agentId }}
-                    onPress={() => { setSwitching(false); openSession(next); }}
-                    style={[consoleStyles.sessionRow, next.id === agentId && consoleStyles.selectedRow]}>
-                    <Text numberOfLines={1} style={[styles.text, consoleStyles.flex]}>{next.title}</Text>
-                    <AgentLightChip light={next.light} />
-                  </Pressable>
-                ))}
-              </View>
-            ))}
-          </ScrollView>
-        </Glass>
-      )}
-      {!wide && showConversation && <ActivityPill activity={activity} onPress={() => setActivityOpen(true)} />}
-      <View style={consoleStyles.columns}>
+      </View>
+      <View style={[consoleStyles.columns, wide && consoleStyles.wideColumns]}>
         <View style={consoleStyles.conversation}>
           {showConversation && (
-            <Glass style={consoleStyles.transcript}>
+            <View style={consoleStyles.transcript}>
               <FlatList
                 ref={list}
-                data={transcript?.items}
+                data={items}
+                onViewableItemsChanged={onViewableItemsChanged}
                 contentContainerStyle={consoleStyles.transcriptContent}
                 keyExtractor={(_, index) => `${transcript?.epoch}:${(transcript?.omitted ?? 0) + index}`}
                 renderItem={({ item }) => <ItemRow item={item} />}
@@ -260,23 +273,31 @@ export function AgentScreen({
                   if (atBottom.current && !userScrolling.current) list.current?.scrollToEnd({ animated: false });
                 }}
               />
-            </Glass>
+              {marks.length > 0 && <View pointerEvents="none" accessible={false}
+                importantForAccessibility="no-hide-descendants" style={consoleStyles.rail}>
+                {marks.map((mark) => <View key={mark} testID="message-rail-mark" style={[
+                  consoleStyles.railMark, { top: `${100 * (mark / lastItemIndex)}%` },
+                  mark === currentMark && consoleStyles.currentMark,
+                ]} />)}
+              </View>}
+            </View>
           )}
           {available && dialog && dialogGeneration === generation && <DialogCard
             key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
-            agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration}
+            agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
             onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
           />}
           {showConversation && (
-            <Glass style={consoleStyles.composer}>
-              {ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
-                connection={connection} generation={generation} activity={agentActivity} account={account} /> :
-                <View style={consoleStyles.composerHeader}>{agentActivity}{account}</View>}
-              <View style={consoleStyles.composerWell}>
+            <>
+              <View style={consoleStyles.utility}>
+                {!wide && <ActivityPill activity={activity} onPress={() => setActivityOpen(true)} />}
+                <AccountSwitcher showRdd />
+              </View>
+              <Glass style={consoleStyles.composer}>
                 <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
                 <TextInput
                   accessibilityLabel={strings.promptPlaceholder}
-                  placeholder={running ? strings.steerPlaceholder : strings.promptPlaceholder}
+                  placeholder={running ? strings.steerPlaceholder : promptHints[hint]}
                   style={consoleStyles.input} placeholderTextColor={colors.muted} multiline
                   value={draft} editable={ready && !sending} onChangeText={setDraft}
                 />
@@ -287,16 +308,17 @@ export function AgentScreen({
                   send={(
                     <View style={consoleStyles.actions}>
                       {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
-                        icon={(color) => <View style={[consoleStyles.stopIcon, { backgroundColor: color }]} />}
+                        icon={(color) => <Icon name="stop" size={21} color={color} />}
                         onPress={() => void command('stop')} />}
-                      <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
-                        icon={(color) => <Text style={[consoleStyles.sendIcon, { color }]}>↑</Text>}
-                        onPress={() => void command('prompt')} />
+                      {(!running || !!draft) &&
+                        <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
+                          icon={(color) => <Icon name="up" size={21} color={color} />}
+                          onPress={() => void command('prompt')} />}
                     </View>
                   )} />
-              </View>
-              {commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>}
-            </Glass>
+                {commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>}
+              </Glass>
+            </>
           )}
         </View>
         {wide && (
@@ -350,46 +372,78 @@ export function AgentScreen({
   );
 }
 
+const teal = '#7dcfff';
+
+function TabMarker({ light }: { light?: Agent['light'] }) {
+  if (!light || light === 'idle') return <Icon name="paw" size={14} color={colors.faint} />;
+  return <View style={[consoleStyles.dot, { backgroundColor: light === 'needs_you' ? colors.warn : colors.accent }]} />;
+}
+
 function Thought({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <View>
       <Pressable accessibilityRole="button" accessibilityLabel={strings.thought} accessibilityState={{ expanded }}
-        style={consoleStyles.disclosure} onPress={() => setExpanded(!expanded)}>
-        <Text style={consoleStyles.meta}>{expanded ? '▾' : '▸'}  {strings.thought}</Text>
+        style={consoleStyles.line} onPress={() => setExpanded(!expanded)}>
+        <Icon name="brain" size={16} color={colors.muted} />
+        <Text style={[consoleStyles.thinking, consoleStyles.flex]}>{strings.thought}</Text>
+        <Icon name={expanded ? 'down' : 'right'} size={14} color={colors.faint} />
       </Pressable>
-      {expanded && <Text selectable style={styles.text}>{text}</Text>}
+      {expanded && <Text selectable style={consoleStyles.prose}>{text}</Text>}
     </View>
   );
 }
 
-function Step({ name, detail, detailLabel, status, output, durationMs }: {
-  name: string; detail: string; detailLabel: string; status: ItemStatus; output: string; durationMs?: number;
+const toolTiles = {
+  file: { icon: 'file', color: teal, tint: 'rgba(125,207,255,0.12)' },
+  edit: { icon: 'pen', color: colors.accent, tint: 'rgba(187,154,247,0.14)' },
+  shell: { icon: 'term', color: colors.amber, tint: 'rgba(224,175,104,0.14)' },
+} satisfies Record<string, { icon: IconName; color: string; tint: string }>;
+
+function toolPresentation(name: string, args: string): { tile: keyof typeof toolTiles; subject: string } {
+  const tool = name.toLowerCase();
+  const tile = ['edit', 'write', 'apply_patch', 'edit_file', 'write_file'].includes(tool) ? 'edit' :
+    ['bash', 'shell', 'exec_command'].includes(tool) ? 'shell' : 'file';
+  try {
+    // v1 supplies raw argument text, not a dedicated subject or diff summary.
+    const data: unknown = JSON.parse(args);
+    if (data && typeof data === 'object') {
+      for (const key of tile === 'shell' ? ['command', 'cmd'] : ['file_path', 'path']) {
+        const value = (data as Record<string, unknown>)[key];
+        if (typeof value === 'string' && value) return { tile, subject: value };
+      }
+    }
+  } catch { /* Truncated arguments may not be valid JSON. */ }
+  return { tile, subject: args };
+}
+
+function Step({ name, subject, detail, detailLabel, status, output, durationMs, tile, shell = false }: {
+  name: string; subject: string; detail?: string; detailLabel?: string; status: ItemStatus;
+  output: string; durationMs?: number; tile: keyof typeof toolTiles; shell?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const excerpt = detail.replace(/\s+/g, ' ').trim();
+  const [expanded, setExpanded] = useState(shell);
+  const excerpt = subject.replace(/\s+/g, ' ').trim();
   const duration = typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0 ?
     strings.durationMs(durationMs) : undefined;
+  const { icon, color, tint } = toolTiles[tile];
   return (
-    <View>
+    <View style={(shell || expanded) && consoleStyles.stepCard}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
         accessibilityLabel={[name, strings.itemStatus[status], duration].filter(Boolean).join(' · ')}
-        style={[consoleStyles.disclosure, consoleStyles.line]} onPress={() => setExpanded(!expanded)}>
-        <View style={consoleStyles.statusTile}>
-          {status === 'running' ? <Spinner /> :
-            <Text style={{ color: status === 'done' ? colors.ok : colors.danger }}>
-              {status === 'done' ? '✓' : '✕'}
-            </Text>}
+        style={[consoleStyles.line, (shell || expanded) && consoleStyles.cardHeader]}
+        onPress={() => setExpanded(!expanded)}>
+        <View style={[consoleStyles.toolTile, { backgroundColor: tint }]}>
+          <Icon name={icon} size={14} color={color} />
         </View>
-        <Text numberOfLines={1} style={consoleStyles.stepName}>{name}</Text>
+        {!shell && <Text numberOfLines={1} style={consoleStyles.stepName}>{name}</Text>}
         <Text numberOfLines={1} style={[styles.code, consoleStyles.flex]}>{excerpt}</Text>
         {!!duration && <Text style={consoleStyles.meta}>{duration}</Text>}
-        <Text style={consoleStyles.meta}>{expanded ? '▾' : '▸'}</Text>
       </Pressable>
       {expanded && <View style={consoleStyles.well}>
-        <Text style={consoleStyles.label}>{detailLabel}</Text>
-        <Text selectable style={styles.code}>{detail}</Text>
-        <Text style={consoleStyles.label}>{strings.output}</Text>
+        {detailLabel && <Text style={consoleStyles.label}>{detailLabel}</Text>}
+        {detail !== undefined && <Text selectable style={styles.code}>{detail}</Text>}
+        {shell && subject !== excerpt && <Text selectable style={styles.code}>{subject}</Text>}
+        {!shell && <Text style={consoleStyles.label}>{strings.output}</Text>}
         <Text selectable style={styles.code}>{output}</Text>
       </View>}
     </View>
@@ -398,7 +452,9 @@ function Step({ name, detail, detailLabel, status, output, durationMs }: {
 
 function ItemRow({ item }: { item: Item }) {
   return (
-    <View style={item.kind === 'user' ? consoleStyles.userBubble : styles.stack}>
+    <View style={[styles.stack, item.kind === 'user' && consoleStyles.userBubble,
+      item.kind === 'assistant' && consoleStyles.assistant, item.kind === 'notice' && consoleStyles.notice]}>
+      {item.kind === 'assistant' && item.streaming && <View style={consoleStyles.liveLine} />}
       <ItemBody item={item} />
       {item.truncated === true && <Text style={styles.notice}>{strings.cut}</Text>}
     </View>
@@ -408,67 +464,76 @@ function ItemRow({ item }: { item: Item }) {
 function ItemBody({ item }: { item: Item }) {
   switch (item.kind) {
     case 'user':
-      return <Text selectable accessibilityLabel={strings.userMessage(item.text)} style={styles.text}>{item.text}</Text>;
+      return <Text selectable accessibilityLabel={strings.userMessage(item.text)} style={consoleStyles.prose}>{item.text}</Text>;
     case 'assistant':
       return (
         <>
           {item.blocks.map((block, index) => block.type === 'thinking' ? (
             <Thought key={index} text={block.text} />
           ) : <Text key={index} selectable accessibilityLabel={strings.assistantMessage(block.text)}
-            style={styles.text}>{block.text}</Text>)}
-          {item.streaming && <Text style={consoleStyles.meta}>{strings.streaming}</Text>}
+            style={consoleStyles.prose}>{block.text}</Text>)}
+          {item.streaming && <Text accessibilityLiveRegion="polite" style={consoleStyles.meta}>{strings.streaming}</Text>}
           {item.error && <Text selectable style={styles.error}>{item.error}</Text>}
         </>
       );
-    case 'tool':
-      return <Step name={item.name} detail={item.args} detailLabel={strings.toolArgs} output={item.output}
-        status={item.status} durationMs={item.durationMs} />;
+    case 'tool': {
+      const { subject, tile } = toolPresentation(item.name, item.args);
+      return <Step name={item.name} subject={subject} detail={item.args} detailLabel={strings.toolArgs}
+        output={item.output} status={item.status} durationMs={item.durationMs} tile={tile} />;
+    }
     case 'shell':
-      return <Step name={strings.shell} detail={item.command} detailLabel={strings.command}
-        output={item.output} status={item.status} />;
+      return <Step name={strings.shell} subject={item.command} output={item.output} status={item.status} tile="shell" shell />;
     case 'notice': {
-      const color = item.severity === 'error' ? colors.danger : item.severity === 'warning' ? colors.warn : colors.brand;
+      const color = item.severity === 'error' ? colors.danger : item.severity === 'warning' ? colors.warn : colors.faint;
       return (
-        <Text selectable style={[styles.text, consoleStyles.notice, { color, borderColor: color }]}>
-          {strings.severity[item.severity]}: {item.text}
-        </Text>
+        <View style={consoleStyles.noticeRow}>
+          <Icon name="paw" size={14} color={color} />
+          <Text selectable style={[consoleStyles.meta, consoleStyles.noticeText, { color }]}>
+            {`${strings.severity[item.severity]}: ${item.text}`}
+          </Text>
+        </View>
       );
     }
     case 'message':
-      return <Text selectable style={styles.text}>{item.text}</Text>;
+      return <Text selectable style={consoleStyles.prose}>{item.text}</Text>;
     default:
-      return <Text style={styles.text}>{strings.unsupportedItem}</Text>;
+      return <Text style={consoleStyles.prose}>{strings.unsupportedItem}</Text>;
   }
 }
 
 const consoleStyles = StyleSheet.create({
-  screen: { width: '100%', maxWidth: 974, alignSelf: 'center', padding: spacing.md, gap: spacing.sm },
-  header: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs, gap: spacing.xs },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  brand: { flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: spacing.sm },
-  summary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingBottom: spacing.xs },
-  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  back: { paddingHorizontal: spacing.sm },
+  screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
+  header: { backgroundColor: colors.window },
+  headerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 4, gap: 4 },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  workspaceChip: { minWidth: 48, height: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4,
+    paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.raised,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
+  tabStrip: { flex: 1, minWidth: 0 },
+  tabs: { gap: 6, padding: 2, alignItems: 'center' },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 44, height: 40, maxWidth: 104,
+    paddingHorizontal: 8, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent' },
+  tabTitle: { flexShrink: 1, color: colors.muted, fontSize: 12.5 },
+  selectedTitle: { color: colors.fg, fontSize: 12.5, fontWeight: '600' },
+  selectedTab: { backgroundColor: colors.popover, borderColor: colors.glassBorder,
+    boxShadow: '0px 2px 8px rgba(0,0,0,0.35)' },
+  fade: { position: 'absolute', right: 0, top: 0, bottom: 0 },
+  add: { opacity: 0.45 },
+  subbar: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
+  stateSummary: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
+  stateText: { color: colors.accent, fontSize: typeSize.caption, flexShrink: 1 },
+  dot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
   flex: { flex: 1, minWidth: 0 },
-  tabs: { gap: spacing.xs, paddingHorizontal: spacing.sm },
-  tab: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 44, minHeight: 46, maxWidth: 240,
-    paddingHorizontal: spacing.md, borderBottomWidth: 2, borderBottomColor: 'transparent',
-  },
-  tabTitle: { flexShrink: 1 },
-  selectedTab: { borderBottomColor: colors.accent },
   selectedRow: { backgroundColor: colors.raised, borderRadius: radii.card },
-  switcher: {
-    minHeight: 44, minWidth: 44, maxWidth: '34%', justifyContent: 'center', flexShrink: 1,
-    paddingHorizontal: spacing.lg, borderRadius: radii.pill, backgroundColor: colors.surface,
-  },
-  workspaceLabel: { flexShrink: 1, maxWidth: '34%' },
-  switcherText: { color: colors.fg, fontSize: typeSize.caption, fontWeight: '600' },
-  island: { backgroundColor: colors.popover, borderRadius: radii.island, maxHeight: 320 },
-  columns: { flex: 1, minHeight: 0, flexDirection: 'row', gap: spacing.sm },
+  columns: { flex: 1, minHeight: 0, flexDirection: 'row' },
+  wideColumns: { gap: spacing.sm, padding: spacing.md },
   conversation: { flex: 1, minWidth: 0, maxWidth: 640, gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
-  transcriptContent: { padding: spacing.lg, gap: spacing.lg },
+  transcriptContent: { paddingTop: 8, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
+  rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
+  railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
+  currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   side: { width: '34%', maxWidth: 290, minWidth: 0 },
   sideContent: { gap: spacing.lg, padding: spacing.lg },
   sideSection: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingBottom: spacing.lg, gap: spacing.sm },
@@ -477,31 +542,33 @@ const consoleStyles = StyleSheet.create({
     minWidth: 44, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md,
     backgroundColor: colors.surface, borderRadius: radii.well,
   },
-  composer: { padding: spacing.md, gap: spacing.xs, borderRadius: radii.island },
-  composerHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  activityRow: { flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexShrink: 1, gap: spacing.sm },
-  activity: { color: colors.fg, fontWeight: '600', fontSize: typeSize.small, flexShrink: 1 },
-  composerWell: { backgroundColor: colors.well, borderRadius: radii.card, paddingHorizontal: spacing.md },
-  input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, padding: spacing.md },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
-  stopIcon: { width: 12, height: 12, borderRadius: 2 },
-  sendIcon: { fontSize: 24, fontWeight: 'bold' },
+  utility: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end',
+    gap: spacing.sm, paddingHorizontal: 12 },
+  composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
+    backgroundColor: colors.popover, boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
+  input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
+    fontSize: 15 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
+  prose: { color: colors.fg, fontSize: 14, lineHeight: 21 },
   userBubble: {
-    alignSelf: 'flex-end', maxWidth: '88%', paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
-    backgroundColor: colors.raised, borderTopLeftRadius: radii.pane, borderTopRightRadius: radii.pane,
-    borderBottomRightRadius: 4, borderBottomLeftRadius: radii.pane,
+    alignSelf: 'flex-end', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
+    backgroundColor: colors.raised, borderTopLeftRadius: 16, borderTopRightRadius: 16,
+    borderBottomRightRadius: 6, borderBottomLeftRadius: 16,
   },
-  disclosure: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
-  statusTile: {
-    width: 20, height: 20, borderRadius: radii.xs, backgroundColor: colors.surface,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  stepName: { maxWidth: '40%', color: colors.fg, fontSize: typeSize.label, fontWeight: 'bold' },
-  well: {
-    backgroundColor: colors.well, borderRadius: radii.well, borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border, padding: spacing.md, gap: spacing.xs,
-  },
-  meta: { color: colors.muted, fontSize: typeSize.caption, fontVariant: ['tabular-nums'] },
-  notice: { backgroundColor: colors.well, borderLeftWidth: 2, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  assistant: { paddingLeft: 12 },
+  liveLine: { position: 'absolute', left: 0, top: 4, bottom: 4, width: 2, borderRadius: 2, backgroundColor: '#f7768e' },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  thinking: { color: colors.muted, fontSize: 13, fontStyle: 'italic' },
+  toolTile: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  stepName: { maxWidth: '40%', color: colors.fg, fontSize: 13, fontWeight: '600' },
+  stepCard: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border, overflow: 'hidden' },
+  cardHeader: { paddingHorizontal: 12, paddingVertical: 6 },
+  well: { backgroundColor: colors.well, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+    paddingVertical: 10, paddingHorizontal: 12, gap: 4 },
+  meta: { color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
+  notice: { alignItems: 'center' },
+  noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  noticeText: { textAlign: 'center', flexShrink: 1 },
   label: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', textTransform: 'uppercase' },
 });

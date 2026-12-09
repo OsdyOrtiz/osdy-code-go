@@ -15,7 +15,8 @@ import { strings } from '../strings';
 
 jest.mock('expo-local-authentication', () => ({ hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn() }));
 jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(),
-  useCallback: (cb: unknown) => cb, useLayoutEffect: jest.fn(), useEffect: jest.fn(),
+  useCallback: (cb: unknown) => cb, useMemo: (compute: () => unknown) => compute(),
+  useLayoutEffect: jest.fn(), useEffect: jest.fn(),
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }));
 jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
@@ -59,7 +60,7 @@ const button = (node: unknown, title: string) => find(node, (n) => n.type === 'B
 const press = (node: unknown, title: string) => button(node, title)!.onPress!();
 function choose(connection: Connection, next: PermissionMode, mode: PermissionMode = 'normal') {
   state = [{ value: true, set: jest.fn() }];
-  const node = PermissionPicker({ agentId: 'a1', mode, connection, generation: connection.generation });
+  const node = PermissionPicker({ agentId: 'a1', mode, connection, generation: connection.generation, summary: null });
   press(node, strings.mode[next]);
   return node;
 }
@@ -235,7 +236,10 @@ test('wide workspace tabs open started agents at 600 dp without opening unstarte
     const props = node.props as { accessibilityRole?: string; accessibilityLabel?: string } | undefined;
     return props?.accessibilityRole === 'tab' && props.accessibilityLabel === title;
   });
-  expect(tab(AgentScreen(props), 'Second tab')).toBeUndefined();
+  const phone = AgentScreen(props);
+  expect(tab(phone, 'Current tab')?.props).toMatchObject({ accessibilityState: { selected: true } });
+  expect(tab(phone, 'Second tab')?.props).toMatchObject({ disabled: false });
+  expect(tab(phone, 'Other tab')).toBeUndefined();
   jest.mocked(useWindowDimensions).mockReturnValue({ width: 600, height: 800, scale: 1, fontScale: 1 });
   const wide = AgentScreen(props);
   expect(tab(wide, 'Current tab')?.props).toMatchObject({ accessibilityState: { selected: true } });
@@ -364,15 +368,18 @@ test('new socket subscribes anew and only its own cleanup can unsubscribe', () =
     const { method, params } = JSON.parse(frame);
     return [method, params];
   });
-  screen(connection, agent);
-  const leaveOld = effects.shift()!();
+  const mount = () => {
+    screen(connection, agent);
+    const cleanups = effects.splice(0).map((effect) => effect());
+    return () => cleanups.forEach((leave) => leave?.());
+  };
+  const leaveOld = mount();
   expect(methods()).toEqual([['subscribe', { agentId: 'a1' }]]);
   reconnect(connection);
-  leaveOld?.();
-  screen(connection, agent);
-  const leaveNew = effects.shift()!();
+  leaveOld();
+  const leaveNew = mount();
   expect(methods()).toEqual([['subscribe', { agentId: 'a1' }]]);
-  leaveNew?.();
+  leaveNew();
   expect(methods()).toEqual([['subscribe', { agentId: 'a1' }], ['unsubscribe', { agentId: 'a1' }]]);
   connection.close();
 });
@@ -478,33 +485,32 @@ const switcherWorkspaces = () => {
     { id: 'o', name: 'Other workspace', root: '/other', tabs: [{ id: 't4', title: 'Other tab', started: true, agents: [other] }] },
   ];
 };
-const switcherScreen = (connection: Connection, onOpen: jest.Mock, expanded: boolean) => {
-  const workspaces = switcherWorkspaces();
-  state = [{ value: undefined, set: jest.fn() }, { value: undefined, set: jest.fn() }, { value: '', set: jest.fn() },
-    { value: false, set: jest.fn() }, { value: false, set: jest.fn() }, { value: undefined, set: jest.fn() },
-    { value: expanded, set: jest.fn() }];
-  return AgentScreen({ agentId: agent.id, title: agent.title, agent, gone: false, status: 'connected',
-    workspace: workspaces[0], workspaces, inventoryGeneration: connection.generation, connection,
-    listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn(), onOpen });
-};
+function sessionWithDrawer(connection: Connection, onOpenDrawer = jest.fn(), onOpen = jest.fn()) {
+  state = [{ value: { generation: connection.generation, workspaces: switcherWorkspaces() }, set: jest.fn() }];
+  const desktop = DesktopScreen({ name: 'Mac', status: 'connected', connection, listen: () => () => {},
+    dialogs: new Map(), selectedAgent: agent, onBack: jest.fn(), onOpen, onOpenDrawer, onDropDialog: jest.fn() });
+  return AgentScreen(find(desktop, (node) => node.type === AgentScreen)!.props as unknown as Parameters<typeof AgentScreen>[0]);
+}
 
-test('the header workspace switcher lists agents of every workspace and opens the chosen one', () => {
-  const connection = fakeConnection(jest.fn());
+test('the header workspace chip opens the desktop drawer without switching the agent', () => {
+  const request = jest.fn();
+  const onOpenDrawer = jest.fn();
   const onOpen = jest.fn();
-  const labelled = (tree: unknown, label: string) => find(tree, (node) =>
+  const tree = sessionWithDrawer(fakeConnection(request), onOpenDrawer, onOpen);
+  const labelled = (label: string) => find(tree, (node) =>
     (node.props as { accessibilityLabel?: string } | undefined)?.accessibilityLabel === label);
-  const closed = switcherScreen(connection, onOpen, false);
-  expect(labelled(closed, strings.switchWorkspace)?.props).toMatchObject({ accessibilityState: { expanded: false } });
-  expect(labelled(closed, 'Other agent')).toBeUndefined();
-  const open = switcherScreen(connection, onOpen, true);
-  expect(labelled(open, 'Second agent')).toBeDefined();
-  labelled(open, 'Other agent')!.props!.onPress!();
-  expect(onOpen.mock.calls).toEqual([[{ id: 'a3', title: 'Other agent' }]]);
+  expect(labelled('Other tab')).toBeUndefined();
+  labelled(strings.switchWorkspace)!.props!.onPress!();
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });
 
 test('a started tab without agents is never described as not started', () => {
   jest.mocked(useWindowDimensions).mockReturnValue({ width: 600, height: 800, scale: 1, fontScale: 1 });
-  const tree = switcherScreen(fakeConnection(jest.fn()), jest.fn(), false);
+  const tree = sessionWithDrawer(fakeConnection(jest.fn()));
+  const empty = find(tree, (node) => (node.props as { accessibilityLabel?: string } | undefined)?.accessibilityLabel === 'Empty started tab');
+  expect(empty?.props).toMatchObject({ disabled: true });
   expect(JSON.stringify(tree)).not.toContain(strings.notStarted);
 });
 
