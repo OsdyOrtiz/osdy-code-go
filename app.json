@@ -47,6 +47,15 @@
           "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan a desktop pairing QR.",
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#15162A",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 144,
+          "resizeMode": "contain"
+        }
       ]
     ],
     "scheme": "osdycodego",

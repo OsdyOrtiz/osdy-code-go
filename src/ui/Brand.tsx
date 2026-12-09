@@ -1,20 +1,27 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Image, StyleSheet, Text, View, type ImageProps, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, radii, typeSize } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
-export function Badge({ size = 30 }: { size?: number }) {
-  return <Image accessible={false} source={require('../../assets/mascot.png')}
+export function Badge({ size = 30, onLoadEnd }: { size?: number; onLoadEnd?: ImageProps['onLoadEnd'] }) {
+  return <Image accessible={false} source={require('../../assets/mascot.png')} onLoadEnd={onLoadEnd}
     style={[styles.badge, { width: size, height: size }]} resizeMode="contain" />;
 }
 
-export function Wordmark({ style }: { style?: StyleProp<ViewStyle> }) {
+const osdy = 'Osdy ';
+const code = 'Code';
+
+export function Wordmark({ style, visibleCharacters = Infinity, blinkCursor = true }: {
+  style?: StyleProp<ViewStyle>;
+  visibleCharacters?: number;
+  blinkCursor?: boolean;
+}) {
   const reduced = useReducedMotion();
   const opacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     opacity.setValue(1);
-    if (reduced) return;
+    if (reduced || !blinkCursor) return;
     const blink = Animated.loop(Animated.sequence([
       Animated.delay(640),
       Animated.timing(opacity, { toValue: 0.25, duration: 320, useNativeDriver: true, isInteraction: false }),
@@ -23,12 +30,12 @@ export function Wordmark({ style }: { style?: StyleProp<ViewStyle> }) {
     ]));
     blink.start();
     return () => blink.stop();
-  }, [opacity, reduced]);
+  }, [blinkCursor, opacity, reduced]);
 
   return (
     <View accessible accessibilityLabel="Osdy Code" style={[styles.wordmark, style]}>
-      <Text style={[styles.text, styles.osdy]}>Osdy </Text>
-      <Text style={[styles.text, styles.code]}>Code</Text>
+      <Text style={[styles.text, styles.osdy]}>{osdy.slice(0, visibleCharacters)}</Text>
+      <Text style={[styles.text, styles.code]}>{code.slice(0, Math.max(0, visibleCharacters - osdy.length))}</Text>
       <Animated.Text accessible={false} style={[styles.text, styles.cursor, { opacity }]}>_</Animated.Text>
     </View>
   );
