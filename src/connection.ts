@@ -1,0 +1,225 @@
+import { CloseCode, PROTOCOL_VERSION, type Method, type Request, type Results } from './protocol';
+
+type Opening = { token: string } | { pairing: Omit<Extract<Request, { method: 'pair' }>['params'], 'protocol'> };
+type TerminalReason = 'revoked' | 'pairing_failed' | 'unsupported_protocol';
+export type ConnectionStatus = 'connecting' | 'connected' | 'waiting' | 'closed' | `closed:${TerminalReason}`;
+
+type Callbacks = {
+  onStatus?: (status: ConnectionStatus) => void;
+  onEvent?: (frame: { event: string; data: unknown }) => void;
+  onPaired?: (token: string, result: Results['pair']) => void;
+  onOpened?: (result: Results['hello']) => void;
+};
+
+type Pending = {
+  timer: ReturnType<typeof setTimeout>;
+  resolve: (result: unknown) => void;
+  reject: (error: RemoteError) => void;
+};
+
+const backoff = [1_000, 2_000, 5_000, 10_000, 30_000];
+const requestTimeout = 15_000;
+const pairingTimeout = 150_000;
+
+export class RemoteError extends Error {
+  constructor(public readonly code: string, message = code) {
+    super(message);
+    this.name = 'RemoteError';
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isOpened(result: unknown): result is Results['hello'] {
+  return isObject(result) && isObject(result.device) &&
+    typeof result.device.id === 'string' && result.device.id.length > 0 &&
+    isObject(result.desktop) && typeof result.desktop.name === 'string' &&
+    typeof result.desktop.version === 'string';
+}
+
+export class Connection {
+  private socket?: WebSocket;
+  private status: ConnectionStatus = 'closed';
+  private started = false;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private attempt = 0;
+  private nextId = 0;
+  private readonly pending = new Map<string, Pending>();
+
+  constructor(
+    private readonly desktop: { host: string; port: number },
+    private opening: Opening,
+    private readonly callbacks: Callbacks,
+  ) {}
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.connect();
+  }
+
+  retryNow(): void {
+    if (this.status !== 'waiting') return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.connect();
+  }
+
+  close(): void {
+    this.started = true;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.detach(true);
+    this.setStatus('closed');
+  }
+
+  request<M extends Method>(method: M, params?: Extract<Request, { method: M }>['params']): Promise<Results[M]> {
+    if (this.status !== 'connected' || !this.socket) {
+      return Promise.reject(new RemoteError('disconnected', 'Not connected'));
+    }
+    const socket = this.socket;
+    return new Promise((resolve, reject) => {
+      this.send(socket, method, params, requestTimeout, (result) => resolve(result as Results[M]), reject);
+    });
+  }
+
+  private setStatus(status: ConnectionStatus): void {
+    this.status = status;
+    this.callbacks.onStatus?.(status);
+  }
+
+  private connect(): void {
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(`ws://${this.desktop.host}:${this.desktop.port}/v1`);
+    } catch {
+      this.afterDrop();
+      return;
+    }
+    this.socket = socket;
+    socket.onopen = () => {
+      if (this.socket === socket) this.authenticate(socket);
+    };
+    socket.onmessage = ({ data }) => {
+      if (this.socket === socket && typeof data === 'string') this.receive(data);
+    };
+    socket.onclose = ({ code }) => {
+      if (this.socket !== socket) return;
+      this.detach(false);
+      this.afterDrop(code);
+    };
+    this.setStatus('connecting');
+  }
+
+  private authenticate(socket: WebSocket): void {
+    const opening = this.opening;
+    const pairing = 'pairing' in opening;
+    const params = pairing ? opening.pairing : opening;
+    this.send(socket, pairing ? 'pair' : 'hello', { protocol: PROTOCOL_VERSION, ...params },
+      pairing ? pairingTimeout : requestTimeout,
+      (result) => {
+        if (!isOpened(result)) {
+          this.failAttempt();
+          return;
+        }
+        let paired: Results['pair'] | undefined;
+        if (pairing) {
+          if (!('token' in result) || typeof result.token !== 'string' || !result.token) {
+            this.failAttempt();
+            return;
+          }
+          paired = { ...result, token: result.token };
+          this.opening = { token: result.token };
+        }
+        this.attempt = 0;
+        this.setStatus('connected');
+        if (paired) this.callbacks.onPaired?.(paired.token, paired);
+        this.callbacks.onOpened?.(result);
+      },
+      (error) => {
+        if (this.socket !== socket) return;
+        const code = error.code === 'unsupported_protocol' ? CloseCode.UnsupportedProtocol
+          : error.code === 'pairing_refused' || error.code === 'pairing_expired' ? CloseCode.PairingFailed
+          : error.code === 'unauthorized' ? CloseCode.Unauthorized : undefined;
+        this.failAttempt(code);
+      },
+    );
+  }
+
+  private send(
+    socket: WebSocket, method: Method, params: unknown, timeout: number,
+    resolve: Pending['resolve'], reject: Pending['reject'],
+  ): void {
+    const id = String(++this.nextId);
+    const timer = setTimeout(() => {
+      this.pending.delete(id);
+      reject(new RemoteError('timeout', 'No answer from the desktop'));
+    }, timeout);
+    this.pending.set(id, { timer, resolve, reject });
+    try {
+      socket.send(JSON.stringify({ id, method, params }));
+    } catch {
+      this.failAttempt();
+    }
+  }
+
+  private receive(data: string): void {
+    let frame: unknown;
+    try {
+      frame = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (!isObject(frame)) return;
+    if (typeof frame.event === 'string' && !('id' in frame)) {
+      this.callbacks.onEvent?.({ ...frame, event: frame.event, data: frame.data });
+      return;
+    }
+    if (typeof frame.id !== 'string') return;
+    const call = this.pending.get(frame.id);
+    if (!call) return;
+    const hasResult = 'result' in frame;
+    const hasError = 'error' in frame;
+    if (hasResult === hasError) return;
+    let error: RemoteError | undefined;
+    if (hasError) {
+      const { error: rpcError } = frame;
+      if (!isObject(rpcError) || typeof rpcError.code !== 'string' || typeof rpcError.message !== 'string') return;
+      error = new RemoteError(rpcError.code, rpcError.message);
+    }
+    this.pending.delete(frame.id);
+    clearTimeout(call.timer);
+    if (error) call.reject(error);
+    else call.resolve(frame.result);
+  }
+
+  private detach(closeSocket: boolean): void {
+    const socket = this.socket;
+    this.socket = undefined;
+    for (const { timer, reject } of this.pending.values()) {
+      clearTimeout(timer);
+      reject(new RemoteError('disconnected', 'Connection lost'));
+    }
+    this.pending.clear();
+    if (closeSocket) socket?.close();
+  }
+
+  private failAttempt(code?: number): void {
+    this.detach(true);
+    this.afterDrop(code);
+  }
+
+  private afterDrop(code?: number): void {
+    if (code === CloseCode.Unauthorized) this.setStatus('closed:revoked');
+    else if (code === CloseCode.UnsupportedProtocol) this.setStatus('closed:unsupported_protocol');
+    else if (code === CloseCode.PairingFailed || 'pairing' in this.opening) this.setStatus('closed:pairing_failed');
+    else {
+      const delay = backoff[this.attempt];
+      this.attempt = Math.min(this.attempt + 1, backoff.length - 1);
+      this.retryTimer = setTimeout(() => this.retryNow(), delay);
+      this.setStatus('waiting');
+    }
+  }
+}
