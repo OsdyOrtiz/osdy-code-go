@@ -128,5 +128,5 @@ test('the mascot and wordmark expose the brand without reading the cursor aloud'
   });
   const wordmark = Wordmark({});
   expect(wordmark.props.accessibilityLabel).toBe('Osdy Code');
-  expect(wordmark.props.children[1].props).toMatchObject({ accessible: false, children: '_' });
+  expect(wordmark.props.children.at(-1).props).toMatchObject({ accessible: false, children: '_' });
 });

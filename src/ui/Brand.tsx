@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, mono, radii, typeSize } from './theme';
+import { colors, radii, typeSize } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 export function Badge({ size = 30 }: { size?: number }) {
@@ -27,15 +27,19 @@ export function Wordmark({ style }: { style?: StyleProp<ViewStyle> }) {
 
   return (
     <View accessible accessibilityLabel="Osdy Code" style={[styles.wordmark, style]}>
-      <Text style={styles.text}>Osdy Code</Text>
+      <Text style={[styles.text, styles.osdy]}>Osdy </Text>
+      <Text style={[styles.text, styles.code]}>Code</Text>
       <Animated.Text accessible={false} style={[styles.text, styles.cursor, { opacity }]}>_</Animated.Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  badge: { borderRadius: radii.well, flexShrink: 0 },
+  badge: { borderRadius: radii.pill, flexShrink: 0 },
   wordmark: { flexDirection: 'row', alignItems: 'baseline' },
-  text: { color: colors.fg, fontFamily: mono, fontWeight: 'bold', fontSize: typeSize.body },
+  text: { fontWeight: '800', fontStyle: 'italic', fontSize: typeSize.title, letterSpacing: -0.3 },
+  // Official wordmark: "Osdy" blue, "Code" lavender, amber cursor (osdy-code-wordmark.svg).
+  osdy: { color: colors.wordmarkOsdy },
+  code: { color: colors.accent },
   cursor: { color: colors.amber },
 });
