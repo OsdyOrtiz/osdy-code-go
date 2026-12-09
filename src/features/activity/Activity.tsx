@@ -150,13 +150,11 @@ export function ActivityPanel({ activity, embedded = false }: { activity: Activi
 
 export function ActivityPill({ activity, onPress }: { activity: ActivitySnapshot; onPress: () => void }) {
   const copy = activityCopy();
-  const jobs = activity.jobs.length;
-
   return (
     <Pressable accessibilityRole="button" onPress={onPress}
       style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
       <Text style={styles.rowTitle}>
-        {`${copy.subagents(activity.subagents.length)} · ${jobs} ${jobs === 1 ? 'job' : 'jobs'}`}
+        {`${copy.subagents(activity.subagents.length)} · ${copy.jobCount(activity.jobs.length)}`}
       </Text>
       <SimulatedChip />
     </Pressable>
@@ -178,7 +176,7 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.hover },
   meta: { color: colors.muted, fontSize: typeSize.caption },
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  statusIcon: { width: 14, fontWeight: '700', textAlign: 'center' },
+  statusIcon: { width: 14, backgroundColor: colors.well, fontWeight: '700', textAlign: 'center' },
   stack: { gap: spacing.lg },
   detailHeader: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,

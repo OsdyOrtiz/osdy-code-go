@@ -75,6 +75,8 @@ export function AgentScreen({
   const generation = connection.generation;
   const wide = useWideLayout();
 
+  if (wide && activityOpen) setActivityOpen(false);
+
   useEffect(() => {
     if (status !== 'connected') return;
     setProblem(undefined);
@@ -343,7 +345,7 @@ export function AgentScreen({
         selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)} />
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
-      <ActivitySheet visible={activityOpen} activity={activity} onClose={() => setActivityOpen(false)} />
+      <ActivitySheet visible={!wide && activityOpen} activity={activity} onClose={() => setActivityOpen(false)} />
     </KeyboardAvoidingView>
   );
 }
@@ -500,6 +502,6 @@ const consoleStyles = StyleSheet.create({
     borderColor: colors.border, padding: spacing.md, gap: spacing.xs,
   },
   meta: { color: colors.muted, fontSize: typeSize.caption, fontVariant: ['tabular-nums'] },
-  notice: { borderLeftWidth: 2, paddingLeft: spacing.md, paddingVertical: spacing.xs },
+  notice: { backgroundColor: colors.well, borderLeftWidth: 2, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
   label: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', textTransform: 'uppercase' },
 });

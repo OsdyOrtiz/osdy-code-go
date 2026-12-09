@@ -3,8 +3,8 @@ import { Animated, Image, StyleSheet, Text, View, type ImageProps, type StylePro
 import { colors, radii, typeSize } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
-export function Badge({ size = 30, onLoadEnd }: { size?: number; onLoadEnd?: ImageProps['onLoadEnd'] }) {
-  return <Image accessible={false} source={require('../../assets/mascot.png')} onLoadEnd={onLoadEnd}
+export function Badge({ size = 30, onLoadEnd, onError }: { size?: number } & Pick<ImageProps, 'onLoadEnd' | 'onError'>) {
+  return <Image accessible={false} source={require('../../assets/mascot.png')} onLoadEnd={onLoadEnd} onError={onError}
     style={[styles.badge, { width: size, height: size }]} resizeMode="contain" />;
 }
 

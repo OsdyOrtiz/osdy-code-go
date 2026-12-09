@@ -1,13 +1,15 @@
 import { StyleSheet } from 'react-native';
 import { colors, mono, radii, spacing, typeSize } from '../ui/theme';
 
+const feedback = { backgroundColor: colors.well, fontSize: typeSize.body };
+
 export const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: 'transparent' },
   content: { backgroundColor: colors.glass, padding: spacing.xxl, paddingBottom: 48, gap: spacing.xl },
   heading: { color: colors.fg, fontSize: typeSize.heading, fontWeight: 'bold' },
   title: { color: colors.fg, fontSize: typeSize.title, fontWeight: '600' },
   text: { color: colors.fg, fontSize: typeSize.body },
-  notice: { color: colors.warn, fontSize: typeSize.body },
+  notice: { ...feedback, color: colors.warn },
   row: { backgroundColor: colors.surface, borderRadius: radii.card, padding: spacing.xl, gap: spacing.md },
   header: { backgroundColor: colors.glass, paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg, gap: spacing.md },
   dialogPanel: { marginHorizontal: spacing.xxl, maxHeight: '45%', flexGrow: 0 },
@@ -21,6 +23,6 @@ export const styles = StyleSheet.create({
   chip: { color: colors.onAccent, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill, overflow: 'hidden' },
   disclosure: { color: colors.accent, fontSize: typeSize.body, minHeight: 44, textAlignVertical: 'center', paddingVertical: spacing.lg },
   code: { color: colors.muted, fontFamily: mono, fontSize: typeSize.label },
-  error: { color: colors.danger, fontSize: typeSize.body },
+  error: { ...feedback, color: colors.danger },
   camera: { aspectRatio: 1, overflow: 'hidden', borderRadius: radii.well, backgroundColor: colors.well },
 });

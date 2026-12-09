@@ -36,7 +36,8 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 | T9 | S12 S5 | worker — `src/preview/**` simulated capability source + `src/features/composer/**` (attach, model/effort, context meter, compact, quota) | committed |
 | T10 | S13 S5 | worker — `src/features/activity/**` jobs + subagents panel/sheet | committed |
 | T11 | S14 S5 | worker — `src/features/account/**` Osdy Gentle account switcher + RDD toggle | committed |
-| T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | committed |
+| T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | ab5fdb7 |
+| T13 | S4 S8 S9 S10 S11 S13 | worker + independent verify — fix five review findings, rebuild ARM64 test APK | pending verification |
 
 ## Log
 
@@ -56,3 +57,5 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 - **L14** (user): "hace falta bastante mejora en la Ui de la aplicacion y el Ux dista bastante del canva que seleccionamos que queriamos trabajar, hace falta informacion clave en el editor por ejemplo la funcionalidad de adjuntar archivos, ver el contexto, pode compactar conversacion, seleccion de modelo y esfuerzo e informacion sobre el uso de la cuota. poder ver los jobs que se estan ejecutando , la integracion Osdy Gentle para cambiar entre cuentas de codex, activacion de RDD y visualizacion de sub agentes."
 - **L15** (fact): remote protocol v1 methods are only pair, hello, list_agents, list_sessions, resume_session, start_tab, subscribe, unsubscribe, prompt, stop, answer, set_permission_mode, register_push. None of L14's features (attachments, context usage, compact, model/effort, quota, jobs, Osdy Gentle accounts, RDD, subagents) exist; each needs a protocol addition in `osdy-code-desktop/docs/remote-protocol.md` and a desktop (Rust) implementation before the phone can show it.
 - **L16** (user decisions): protocol/desktop: "de momento solo Ui mobile con datos simulados, luego lo conectamos con osdy code"; priority order: "Composer completo", "Jobs y subagentes", "Osdy Gentle + RDD", "Pulir UI contra el canvas"; canvas gaps: "Pantalla del agente", "Pantalla abierta (2 paneles)", "Inicio / desktops / workspaces".
+- **L17** (independent review of `f82f983`): fix potential stuck Android splash, adaptive-icon clipping, contrast over bright scene pixels, untranslated activity/camera labels, and an open activity sheet obscuring the unfolded panel.
+- **L18** (T13 correction checks): worker RED on all five findings; parent confirmed typecheck and 169/169 Jest tests. `npx expo-doctor` remains 19/20 (RN 0.88.1 vs. 0.88.2). `npx expo lint` reported 18 errors and one warning; same lint rules, messages and counts on the previous commit. Expo's automatic ESLint setup was not retained in the source change.

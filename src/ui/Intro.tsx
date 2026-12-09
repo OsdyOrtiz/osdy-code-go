@@ -13,6 +13,7 @@ const copy = {
   en: { skip: 'Skip intro', slogan: 'Conocimiento de Senior, Corazón de Junior' },
 };
 const badgeSize = 144;
+const readinessTimeoutMs = 1000;
 const keys = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300];
 const lastKey = keys[keys.length - 1];
 const taglineAt = 1680;
@@ -31,8 +32,10 @@ function timing(value: Animated.Value, toValue: number, duration: number, delay 
 export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDone: () => void }) {
   const reduced = useReducedMotion();
   const [laidOut, setLaidOut] = useState(false);
-  const [badgeLoaded, setBadgeLoaded] = useState(false);
-  const ready = laidOut && badgeLoaded;
+  const [badgeSettled, setBadgeSettled] = useState(false);
+  const [readinessTimedOut, setReadinessTimedOut] = useState(false);
+  const ready = (laidOut && badgeSettled) || readinessTimedOut;
+  const settleBadge = () => setBadgeSettled(true);
   const [done, setDone] = useState(false);
   const [step, setStep] = useState(0);
   const [motion] = useState(() => ({
@@ -40,20 +43,34 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
     lift: new Animated.Value(0),
     particles: particles.map(() => new Animated.Value(0)),
   }));
+  const splashHidden = useRef(false);
   const completed = useRef(false);
   const onDoneRef = useRef(onDone);
   useEffect(() => { onDoneRef.current = onDone; }, [onDone]);
 
+  const hideSplash = useCallback(() => {
+    if (splashHidden.current) return;
+    splashHidden.current = true;
+    void SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
   const finish = useCallback(() => {
     if (completed.current) return;
     completed.current = true;
+    hideSplash();
     setDone(true);
     onDoneRef.current();
-  }, []);
+  }, [hideSplash]);
 
   useEffect(() => {
-    if (ready) void SplashScreen.hideAsync().catch(() => {});
-  }, [ready]);
+    if (done) return;
+    if (ready) {
+      hideSplash();
+      return;
+    }
+    const timeout = setTimeout(() => setReadinessTimedOut(true), readinessTimeoutMs);
+    return () => clearTimeout(timeout);
+  }, [done, hideSplash, ready]);
 
   useEffect(() => {
     if (!ready || done) return;
@@ -94,7 +111,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
         onLayout={() => setLaidOut(true)} style={styles.pressable}>
         <View style={styles.stage} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Animated.View style={reduced ? undefined : { transform: [{ translateY: motion.lift }] }}>
-            <Badge size={badgeSize} onLoadEnd={() => setBadgeLoaded(true)} />
+            <Badge size={badgeSize} onLoadEnd={settleBadge} onError={settleBadge} />
           </Animated.View>
           {!reduced && particles.map(({ glyph, x, y, color }, i) => {
             const progress = motion.particles[i];

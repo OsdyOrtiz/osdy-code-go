@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, Fragment } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import type { Connection } from '../../connection';
 import type { Agent, Workspace } from '../../protocol';
@@ -111,9 +111,9 @@ test('cover preview sheets and attachments stay local; steer and stop still send
   await advance(250);
   expect(texts()).toContain('Compactación simulada. No se modificó el escritorio.');
   closeSheet();
-  press('2 subagentes · 1 job');
+  press('2 subagentes · 1 tarea');
   expect(texts()).toContain('Actividad');
-  press('Jobs');
+  press('Tareas');
   expect(texts()).toContain('npm test');
   closeSheet();
 
@@ -147,14 +147,14 @@ test('cover preview sheets and attachments stay local; steer and stop still send
 
 test('unfolding at 600 dp keeps the same live activity and shows sessions alongside it', async () => {
   renderAgent();
-  press('2 subagentes · 1 job');
+  press('2 subagentes · 1 tarea');
   await advance(1000);
   expect(texts()).toContain('1:03');
   closeSheet();
   mockWidth = 600;
   renderAgent();
   expect(texts()).toEqual(expect.arrayContaining([strings.workspaceSessions, other.title,
-    'Subagentes · 2', 'Jobs · 1', 'npm test', '1:03']));
+    'Subagentes · 2', 'Tareas · 1', 'npm test', '1:03']));
   press('explore · src/screens');
   expect(texts()).toEqual(expect.arrayContaining(['Último paso', other.title]));
   press('Segunda');
@@ -166,6 +166,43 @@ test('unfolding at 600 dp keeps the same live activity and shows sessions alongs
   expect(texts()).toContain('Modo de revisión (RDD)');
   closeSheet();
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('unfolding with the activity sheet open dismisses it and shows the side panel', () => {
+  renderAgent();
+  press('2 subagentes · 1 tarea');
+  expect(nodes('Modal')).toHaveLength(1);
+
+  mockWidth = 600;
+  renderAgent();
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining([strings.workspaceSessions, 'Subagentes · 2', 'npm test']));
+
+  mockWidth = 392;
+  renderAgent();
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(texts()).not.toContain(strings.workspaceSessions);
+});
+
+test('assistant errors and transcript notices have opaque backing on the glass transcript', () => {
+  renderAgent();
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const items = [
+    { kind: 'assistant', blocks: [], streaming: false, error: 'Assistant error' },
+    ...(['error', 'warning', 'info'] as const).map((severity) =>
+      ({ kind: 'notice', severity, text: `Transcript ${severity}` })),
+  ];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
+  const { data, renderItem } = nodes('FlatList')[0].props;
+  expect(data).toEqual(items);
+  act(() => root.render(<>{data.map((item: object, index: number) =>
+    <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
+  const notices = nodes('Text').filter((node) => /Assistant error|Transcript (error|warning|info)/.test(node.children.join('')));
+  expect(notices).toHaveLength(4);
+  for (const node of notices) {
+    const style = Object.assign({}, ...[node.props.style].flat());
+    expect(style.backgroundColor).toMatch(/^#[\da-f]{6}$/i);
+  }
 });
 
 test('an idle agent still sends the prompt and Back uses the existing callback', async () => {

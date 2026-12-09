@@ -33,13 +33,25 @@ beforeEach(() => jest.clearAllMocks());
 
 test('shared screen styles expose the sky and put reading content on a pane', () => {
   expect(styles.app.backgroundColor).toBe('transparent');
-  expect(styles.content.backgroundColor).toBe('rgba(21, 17, 43, 0.84)');
+  expect(styles.content.backgroundColor).toBe('rgba(21, 17, 43, 0.90)');
   expect(styles.row).toMatchObject({ backgroundColor: '#241f3d', borderRadius: 12 });
   expect(styles.input).toMatchObject({ backgroundColor: '#18142f', borderColor: '#373054', borderRadius: 12, minHeight: 44 });
-  expect(styles.notice.color).toBe('#e5c07b');
-  expect(styles.error.color).toBe('#e06c75');
+  expect(styles.notice).toMatchObject({ color: '#e5c07b', backgroundColor: '#18142f' });
+  expect(styles.error).toMatchObject({ color: '#e06c75', backgroundColor: '#18142f' });
   expect(styles.disclosure.color).toBe('#bb9af7');
   expect(styles.code.fontFamily).toBe('monospace');
+});
+
+test('muted text on glass stays AA even over a white scene pixel', () => {
+  const rgba = /^rgba\((\d+), (\d+), (\d+), (0\.\d+)\)$/.exec(Glass({}).props.style[0].backgroundColor);
+  expect(rgba).not.toBeNull();
+  const [r, g, b, opacity] = rgba!.slice(1).map(Number);
+  const backing = [r, g, b].map((channel) => channel * opacity + 255 * (1 - opacity));
+  const ink = styles.code.color.slice(1).match(/../g)!.map((channel) => parseInt(channel, 16));
+  const luminance = (rgb: number[]) => rgb.map((value) => value / 255).reduce((sum, value, index) =>
+    sum + [0.2126, 0.7152, 0.0722][index] * (value <= 0.04045
+      ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4), 0);
+  expect((luminance(ink) + 0.05) / (luminance(backing) + 0.05)).toBeGreaterThanOrEqual(4.5);
 });
 
 test('a window switches to wide layout at exactly 600 dp, irrespective of height', () => {
@@ -109,7 +121,7 @@ test('the decorative backdrop uses the artboard gradient and scales the skyline 
     expect(lastBuilding.props.style[1].left + lastBuilding.props.style[1].width).toBeCloseTo(width);
   }
   expect(Glass({}).props.style[0]).toEqual({
-    backgroundColor: 'rgba(21, 17, 43, 0.84)', borderColor: 'rgba(192, 202, 245, 0.09)', borderRadius: 16, borderWidth: 0.5,
+    backgroundColor: 'rgba(21, 17, 43, 0.90)', borderColor: 'rgba(192, 202, 245, 0.09)', borderRadius: 16, borderWidth: 0.5,
   });
 });
 

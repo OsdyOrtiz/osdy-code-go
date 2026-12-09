@@ -6,7 +6,8 @@ const copy = {
     simulated: 'Simulado',
     close: 'Cerrar',
     emptySubagents: 'No hay subagentes.',
-    emptyJobs: 'No hay jobs.',
+    emptyJobs: 'No hay tareas.',
+    jobCount: (n: number) => `${n} ${n === 1 ? 'tarea' : 'tareas'}`,
     role: 'Rol',
     model: 'Modelo',
     lastStep: 'Último paso',
@@ -21,6 +22,7 @@ const copy = {
     close: 'Close',
     emptySubagents: 'No subagents.',
     emptyJobs: 'No jobs.',
+    jobCount: (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`,
     role: 'Role',
     model: 'Model',
     lastStep: 'Last step',
@@ -34,7 +36,7 @@ const copy = {
 export function activityCopy() {
   return {
     ...copy[language],
-    groups: { subagents: strings.light.subagents, jobs: 'Jobs' },
+    groups: { subagents: strings.light.subagents, jobs: strings.light.jobs },
     status: strings.itemStatus,
     back: strings.back,
     command: strings.command,

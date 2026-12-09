@@ -72,6 +72,30 @@ test('keeps the native splash until the intro has both laid out and loaded the b
   expect(hideAsync).toHaveBeenCalledTimes(1);
 });
 
+test('Android badge failure cannot hold the splash or complete the intro twice', () => {
+  const onDone = openIntro();
+  layout();
+  const image = find('Image')[0];
+  act(() => image.props.onError?.({ nativeEvent: { error: 'Badge failed to load' } }));
+  expect(hideAsync).toHaveBeenCalledTimes(1);
+  advance(10000);
+  expect(hideAsync).toHaveBeenCalledTimes(1);
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(find('Pressable')).toEqual([]);
+});
+
+test('a missing layout or image event cannot hold the native splash indefinitely', () => {
+  const onDone = openIntro();
+  const onLayout = find('Pressable')[0].props.onLayout;
+  const onLoadEnd = find('Image')[0].props.onLoadEnd;
+  advance(1000);
+  expect(hideAsync).toHaveBeenCalledTimes(1);
+  act(() => { onLayout(); onLoadEnd(); });
+  advance(10000);
+  expect(hideAsync).toHaveBeenCalledTimes(1);
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
 test('types the desktop wordmark, shows the Spanish finale by default, and completes the dissolve once', () => {
   const onDone = openIntro();
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Saltar intro' });

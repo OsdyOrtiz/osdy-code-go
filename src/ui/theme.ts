@@ -23,7 +23,7 @@ export const colors = {
   muted: '#9096bc',
   faint: '#6e7194',
   onAccent: '#221c3b',
-  glass: 'rgba(21, 17, 43, 0.84)',
+  glass: 'rgba(21, 17, 43, 0.90)',
   glassBorder: 'rgba(192, 202, 245, 0.09)',
   sky: ['#0c0a22', '#1a1240', '#2a1a52', '#45206a', '#6a2a78'],
 } as const;
