@@ -14,7 +14,8 @@ type Props = {
   connection: Connection;
   listen: Listen;
   dialogs: DialogQueues;
-  onDropDialog: (agentId: string, requestId: string) => void;
+  dialogGeneration?: number;
+  onDropDialog: (agentId: string, requestId: string, generation: number) => void;
   selectedAgent?: Pick<Agent, 'id' | 'title'>;
   onBack: () => void;
   onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
@@ -29,38 +30,40 @@ const lightColor: Record<Agent['light'], string> = {
 };
 
 export function DesktopScreen({
-  name, status, connection, listen, dialogs, onDropDialog, selectedAgent, onBack, onOpen,
+  name, status, connection, listen, dialogs, dialogGeneration, onDropDialog, selectedAgent, onBack, onOpen,
 }: Props) {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>();
+  const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [startErrors, setStartErrors] = useState<Record<string, string | undefined>>({});
+  const generation = connection.generation;
+  const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
 
   useEffect(() => {
-    setWorkspaces(undefined);
+    setInventory(undefined);
     setLoadFailed(false);
     if (status !== 'connected') return;
 
     let active = true;
     let receivedInventory = false;
     const unlisten = listen(connection, ({ event, data }) => {
-      if (event !== 'agents_changed' || !isInventory(data)) return;
+      if (generation !== connection.generation || event !== 'agents_changed' || !isInventory(data)) return;
       receivedInventory = true;
-      setWorkspaces(data.workspaces);
+      setInventory({ generation, workspaces: data.workspaces });
       setLoadFailed(false);
     });
-    void connection.request('list_agents').then((result) => {
-      if (!active || receivedInventory) return;
-      if (isInventory(result)) setWorkspaces(result.workspaces);
+    void connection.request('list_agents', undefined, { generation }).then((result) => {
+      if (!active || generation !== connection.generation || receivedInventory) return;
+      if (isInventory(result)) setInventory({ generation, workspaces: result.workspaces });
       else setLoadFailed(true);
     }, () => {
-      if (active && !receivedInventory) setLoadFailed(true);
+      if (active && generation === connection.generation && !receivedInventory) setLoadFailed(true);
     });
     return () => {
       active = false;
       unlisten();
     };
-  }, [connection, listen, status]);
+  }, [connection, generation, listen, status]);
 
   async function startTab(tabId: string) {
     setStarting((previous) => ({ ...previous, [tabId]: true }));
@@ -84,8 +87,9 @@ export function DesktopScreen({
       <AgentScreen
         key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
         gone={status === 'connected' && workspaces !== undefined && !agent}
-        agent={agent} dialog={dialogs.get(selectedAgent.id)?.[0]}
-        onDropDialog={(requestId) => onDropDialog(selectedAgent.id, requestId)}
+        agent={agent} inventoryGeneration={inventory?.generation}
+        dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
+        onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
         status={status} connection={connection} listen={listen} onBack={onBack}
       />
     );

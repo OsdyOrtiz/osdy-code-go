@@ -1,4 +1,4 @@
-import { CloseCode, PROTOCOL_VERSION, type Method, type Request, type Results } from './protocol';
+import { CloseCode, MAX_FRAME_BYTES, PROTOCOL_VERSION, type Method, type Request, type Results } from './protocol';
 
 type Opening = { token: string } | { pairing: Omit<Extract<Request, { method: 'pair' }>['params'], 'protocol'> };
 type TerminalReason = 'revoked' | 'pairing_failed' | 'unsupported_protocol';
@@ -39,6 +39,17 @@ function isOpened(result: unknown): result is Results['hello'] {
     typeof result.desktop.version === 'string';
 }
 
+// Count UTF-8 without requiring TextEncoder or allocating a byte buffer on native.
+export function fitsUtf8(text: string, limit: number): boolean {
+  let bytes = 0;
+  for (const character of text) {
+    const code = character.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    if (bytes > limit) return false;
+  }
+  return true;
+}
+
 export class Connection {
   private socket?: WebSocket;
   private status: ConnectionStatus = 'closed';
@@ -46,6 +57,7 @@ export class Connection {
   private retryTimer?: ReturnType<typeof setTimeout>;
   private attempt = 0;
   private nextId = 0;
+  private authenticatedGeneration = 0;
   private readonly pending = new Map<string, Pending>();
 
   constructor(
@@ -75,8 +87,15 @@ export class Connection {
     this.setStatus('closed');
   }
 
-  request<M extends Method>(method: M, params?: Extract<Request, { method: M }>['params']): Promise<Results[M]> {
-    if (this.status !== 'connected' || !this.socket) {
+  get generation(): number {
+    return this.authenticatedGeneration;
+  }
+
+  request<M extends Method>(
+    method: M, params?: Extract<Request, { method: M }>['params'], options?: { generation?: number },
+  ): Promise<Results[M]> {
+    if (this.status !== 'connected' || !this.socket ||
+      (options?.generation !== undefined && options.generation !== this.generation)) {
       return Promise.reject(new RemoteError('disconnected', 'Not connected'));
     }
     const socket = this.socket;
@@ -134,6 +153,7 @@ export class Connection {
           this.opening = { token: result.token };
         }
         this.attempt = 0;
+        this.authenticatedGeneration++;
         this.setStatus('connected');
         if (paired) this.callbacks.onPaired?.(paired.token, paired);
         this.callbacks.onOpened?.(result);
@@ -152,14 +172,28 @@ export class Connection {
     socket: WebSocket, method: Method, params: unknown, timeout: number,
     resolve: Pending['resolve'], reject: Pending['reject'],
   ): void {
-    const id = String(++this.nextId);
+    const id = String(this.nextId + 1);
+    let frame: string;
+    try {
+      frame = JSON.stringify({ id, method, params });
+    } catch {
+      this.nextId++;
+      this.failAttempt();
+      reject(new RemoteError('disconnected', 'Connection lost'));
+      return;
+    }
+    if (!fitsUtf8(frame, MAX_FRAME_BYTES)) {
+      reject(new RemoteError('too_large'));
+      return;
+    }
+    this.nextId++;
     const timer = setTimeout(() => {
       this.pending.delete(id);
       reject(new RemoteError('timeout', 'No answer from the desktop'));
     }, timeout);
     this.pending.set(id, { timer, resolve, reject });
     try {
-      socket.send(JSON.stringify({ id, method, params }));
+      socket.send(frame);
     } catch {
       this.failAttempt();
     }

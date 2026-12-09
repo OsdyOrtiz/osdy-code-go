@@ -201,6 +201,73 @@ describe('Connection', () => {
     expect(statuses[statuses.length - 1]).toBe('closed');
   });
 
+  it('binds requests to an authenticated generation and rejects stale generations after reconnect', async () => {
+    const { connection } = setup({ token: 'tok' });
+    connection.start();
+    expect(connection.generation).toBe(0);
+    await authenticate();
+    const generation = connection.generation;
+    expect(generation).toBe(1);
+    latest().drop(1006);
+    connection.retryNow();
+    latest().open();
+    expect(connection.generation).toBe(generation);
+    await expect(connection.request('stop', { agentId: 'a1' }, { generation })).rejects.toMatchObject({
+      code: 'disconnected', message: 'Not connected',
+    });
+    expect(latest().sent.map(({ method }) => method)).toEqual(['hello']);
+
+    latest().receive({ id: latest().last.id, result: { device: { id: 'd-1' }, desktop: desktopInfo } });
+    expect(connection.generation).toBe(generation + 1);
+    const stale = connection.request('stop', { agentId: 'a1' }, { generation });
+    const rejected = expect(stale).rejects.toMatchObject({ code: 'disconnected', message: 'Not connected' });
+    expect(latest().sent.map(({ method }) => method)).toEqual(['hello']);
+    await rejected;
+
+    const current = connection.request('stop', { agentId: 'a1' }, { generation: connection.generation });
+    expect(latest().last).toEqual({ id: '3', method: 'stop', params: { agentId: 'a1' } });
+    latest().receive({ id: '3', result: {} });
+    await expect(current).resolves.toEqual({});
+    connection.close();
+  });
+
+  it.each([0, 1])('measures the serialized UTF-8 frame at 1 MiB plus %i bytes', async (overflow) => {
+    const { connection, statuses } = setup({ token: 'tok' });
+    connection.start();
+    await authenticate();
+    const socket = latest();
+    for (let id = 2; id < 10; id++) {
+      const call = connection.request('list_agents');
+      socket.receive({ id: String(id), result: { workspaces: [] } });
+      await call;
+    }
+
+    const params = { agentId: 'a1', requestId: 'req', value: '\n"\\é' };
+    const encoder = new TextEncoder();
+    const limit = 1_048_576;
+    const frame = { id: '10', method: 'answer', params };
+    const available = limit + overflow - encoder.encode(JSON.stringify(frame)).length;
+    params.value += '😀'.repeat(Math.floor(available / 4)) + 'x'.repeat(available % 4);
+    expect(encoder.encode(JSON.stringify(frame))).toHaveLength(limit + overflow);
+    const call = connection.request('answer', params);
+    if (overflow) {
+      const rejected = expect(call).rejects.toMatchObject({ code: 'too_large' });
+      expect(socket.sent).toHaveLength(9);
+      await rejected;
+      expect(statuses).toEqual(['connecting', 'connected']);
+      const next = connection.request('list_agents');
+      expect(socket.last).toEqual({ id: '10', method: 'list_agents' });
+      socket.receive({ id: '10', result: { workspaces: [] } });
+      await expect(next).resolves.toEqual({ workspaces: [] });
+    } else {
+      expect(socket.sent).toHaveLength(10);
+      expect(socket.last).toEqual(frame);
+      socket.receive({ id: '10', result: {} });
+      await expect(call).resolves.toEqual({});
+    }
+    connection.close();
+  });
+
   describe('pairing', () => {
     const pairing = { code: 'CODE', device: { name: 'Pixel 8', platform: 'android' as const } };
 

@@ -21,13 +21,14 @@ type Screen =
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> };
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
+type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
   const [stack, setStack] = useState<Screen[]>([root]);
   const screen = stack[stack.length - 1];
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
-  const [dialogs, setDialogs] = useState(new Map<Connection, DialogQueues>());
+  const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -44,13 +45,18 @@ export default function App() {
     return () => { listeners.current.delete(relay); };
   }, []);
 
-  const updateDialogs = useCallback((source: Connection, event: DialogEvent | { event: 'reset' }) => {
+  const updateDialogs = useCallback((
+    source: Connection, event: DialogEvent | { event: 'reset' }, generation = source.generation,
+  ) => {
+    if (generation !== source.generation) return;
     setDialogs((current) => {
-      const previous = current.get(source) ?? emptyDialogs;
+      const delivered = current.get(source);
+      const previous = delivered && (event.event === 'reset' || delivered.generation === generation)
+        ? delivered.queue : emptyDialogs;
       const queue = reduceDialogs(previous, event);
       if (queue === previous) return current;
       const next = new Map(current);
-      if (queue.size) next.set(source, queue);
+      if (queue.size) next.set(source, { generation, queue });
       else next.delete(source);
       return next;
     });
@@ -225,6 +231,8 @@ export default function App() {
   const desktop = desktopRoute && desktops.find(({ id }) => id === desktopRoute.id);
   const connection = desktop && connections.current.get(desktop.id);
   const state = desktop && states.get(desktop.id);
+  const delivered = connection && dialogs.get(connection);
+  const currentDialogs = delivered?.generation === connection?.generation ? delivered : undefined;
 
   return (
     <SafeAreaView style={styles.app}>
@@ -237,10 +245,10 @@ export default function App() {
             <DesktopScreen
               key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
               connection={connection} listen={listen} onBack={back}
-              dialogs={dialogs.get(connection) ?? emptyDialogs}
-              onDropDialog={(agentId, requestId) => updateDialogs(connection, {
+              dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
+              onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
                 event: 'dialog_closed', data: { agentId, requestId },
-              })}
+              }, generation)}
               selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
               onOpen={(agent) => setStack((current) => current[current.length - 1].kind === 'desktop'
                 ? [...current, { kind: 'agent', agent }] : current)}

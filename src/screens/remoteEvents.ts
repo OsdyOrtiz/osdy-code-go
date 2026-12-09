@@ -1,6 +1,6 @@
 import type { Connection } from '../connection';
 import type { DialogEvent } from '../dialogs';
-import { MAX_FRAME_BYTES, MAX_REQUEST_ID_BYTES, type Dialog, type Request, type Results } from '../protocol';
+import type { Dialog, Results } from '../protocol';
 import { strings } from '../strings';
 import type { TranscriptEvent } from '../transcript';
 
@@ -46,23 +46,6 @@ export function isDialogEvent(frame: RemoteFrame): frame is DialogEvent {
   return (event === 'dialog_opened' || event === 'dialog_closed') && isRecord(data) &&
     typeof data.agentId === 'string' && (event === 'dialog_opened'
       ? isDialog(data.dialog) : typeof data.requestId === 'string');
-}
-
-// TextEncoder is not required by the native runtime. Count UTF-8 without allocating a byte buffer.
-export function fitsUtf8(text: string, limit: number): boolean {
-  let bytes = 0;
-  for (const character of text) {
-    const code = character.codePointAt(0)!;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-    if (bytes > limit) return false;
-  }
-  return true;
-}
-
-export function fitsRequest(request: Omit<Extract<Request, { method: 'prompt' }>, 'id'> |
-  Omit<Extract<Request, { method: 'answer' }>, 'id'>): boolean {
-  // Reserve room for the request ID; JSON escaping can grow even strings below the text limit.
-  return fitsUtf8(JSON.stringify({ id: '0'.repeat(MAX_REQUEST_ID_BYTES), ...request }), MAX_FRAME_BYTES);
 }
 
 function isRenderableItem(value: unknown): boolean {

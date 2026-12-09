@@ -1,0 +1,317 @@
+import * as auth from 'expo-local-authentication';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import App from '../../App';
+import { Connection, fitsUtf8, RemoteError } from '../connection';
+import type { Agent, Dialog, PermissionMode } from '../protocol';
+import { MAX_FRAME_BYTES } from '../protocol';
+import { listDesktops, readToken } from '../desktops';
+import { DesktopScreen } from '../screens/DesktopScreen';
+import { DesktopsScreen } from '../screens/DesktopsScreen';
+import { AgentScreen } from '../screens/AgentScreen';
+import { DialogCard } from '../screens/DialogCard';
+import { PermissionPicker } from '../screens/PermissionPicker';
+import { strings } from '../strings';
+
+jest.mock('expo-local-authentication', () => ({ hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn() }));
+jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(), useCallback: (cb: unknown) => cb, useLayoutEffect: jest.fn(), useEffect: jest.fn() }));
+jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
+  ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android' }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
+  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) }, StyleSheet: { create: (s: unknown) => s } }));
+
+jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
+jest.mock('../screens/DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
+jest.mock('../screens/PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));
+jest.mock('../screens/ScanScreen', () => ({ ScanScreen: 'ScanScreen' }));
+
+const hardware = jest.mocked(auth.hasHardwareAsync);
+const enrolled = jest.mocked(auth.isEnrolledAsync);
+const authenticate = jest.mocked(auth.authenticateAsync);
+let state: { value: unknown; set: jest.Mock }[];
+let cleanup: () => void;
+const fakeConnection = (request: jest.Mock) => ({
+  generation: 1,
+  request: (method: unknown, params: unknown, options: { generation?: number }) => {
+    if (options?.generation !== 1) return Promise.reject(new RemoteError('disconnected'));
+    return request(method, params);
+  },
+}) as unknown as Connection;
+const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+
+type Node = { type?: unknown; props?: { title?: string; children?: unknown; disabled?: boolean; onPress?: () => void } };
+function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
+  if (Array.isArray(tree)) return tree.map((n) => find(n, match)).find(Boolean);
+  if (!tree || typeof tree !== 'object') return undefined;
+  const node = tree as Node;
+  return match(node) ? node : find(node.props?.children, match);
+}
+const button = (node: unknown, title: string) => find(node, (n) => n.type === 'Button' && n.props?.title === title)?.props;
+const press = (node: unknown, title: string) => button(node, title)!.onPress!();
+function choose(connection: Connection, next: PermissionMode, mode: PermissionMode = 'normal') {
+  state = [{ value: true, set: jest.fn() }];
+  const node = PermissionPicker({ agentId: 'a1', mode, connection, generation: connection.generation });
+  press(node, strings.mode[next]);
+  return node;
+}
+
+class Socket {
+  static last: Socket;
+  static all: Socket[] = [];
+  sent: string[] = [];
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  onclose?: (event: { code: number }) => void;
+  constructor() { Socket.last = this; Socket.all.push(this); }
+  receive(frame: object) { this.onmessage!({ data: JSON.stringify(frame) }); }
+  send(frame: string) { this.sent.push(frame); }
+  close() {}
+  opened() {
+    this.onopen!();
+    const { id } = JSON.parse(this.sent[0]);
+    this.onmessage!({ data: JSON.stringify({ id, result: { device: { id: 'd' }, desktop: { name: 'Mac', version: '1' } } }) });
+  }
+}
+function connected() {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  const connection = new Connection({ host: '100.64.0.1', port: 47615 }, { token: 'fixture' }, {});
+  connection.start();
+  Socket.last.opened();
+  return connection;
+}
+function reconnect(connection: Connection, old = Socket.last) {
+  old.onclose!({ code: 1006 });
+  connection.retryNow();
+  Socket.last.opened();
+}
+
+const originalWebSocket = globalThis.WebSocket;
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.useFakeTimers();
+  state = [];
+  Socket.all = [];
+  cleanup = () => {};
+  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
+    const slot = state.shift();
+    return slot ? [slot.value, slot.set] : [initial, jest.fn()];
+  }) as typeof useState);
+  jest.mocked(useRef).mockImplementation(((current: unknown) => ({ current })) as typeof useRef);
+  jest.mocked(useLayoutEffect).mockImplementation((mount) => { cleanup = mount() || (() => {}); });
+  hardware.mockResolvedValue(true);
+  enrolled.mockResolvedValue(true);
+  authenticate.mockResolvedValue({ success: true });
+});
+afterEach(() => { globalThis.WebSocket = originalWebSocket; jest.useRealTimers(); });
+
+test.each(['normal', 'auto'] as const)('%s changes without calling local auth, even with a stale displayed mode', async (mode) => {
+  const request = jest.fn().mockResolvedValue({ mode, persisted: true });
+  choose(fakeConnection(request), mode, 'super-yolo');
+  await flush();
+  expect(request).toHaveBeenCalledWith('set_permission_mode', { agentId: 'a1', mode });
+  expect(hardware).not.toHaveBeenCalled();
+  expect(enrolled).not.toHaveBeenCalled();
+  expect(authenticate).not.toHaveBeenCalled();
+});
+
+test.each(['yolo', 'super-yolo'] as const)('%s uses the selected mode and waits for one successful auth despite double tap', async (mode) => {
+  let finish!: () => void;
+  authenticate.mockImplementation(() => new Promise((resolve) => { finish = () => resolve({ success: true }); }));
+  const request = jest.fn().mockResolvedValue({ mode, persisted: false });
+  const node = choose(fakeConnection(request), mode, 'auto');
+  press(node, strings.mode[mode]);
+  await flush();
+  expect(hardware).toHaveBeenCalledTimes(1);
+  expect(enrolled).toHaveBeenCalledTimes(1);
+  expect(authenticate).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+  finish();
+  await flush();
+  expect(request.mock.calls).toEqual([['set_permission_mode', { agentId: 'a1', mode }]]);
+});
+
+test.each(['hardware', 'enrollment', 'cancel', 'exception', 'unmount'])('%s: no elevated request', async (condition) => {
+  const request = jest.fn();
+  if (condition === 'hardware') hardware.mockResolvedValue(false);
+  if (condition === 'enrollment') enrolled.mockResolvedValue(false);
+  if (condition === 'cancel') authenticate.mockResolvedValue({ success: false, error: 'user_cancel' });
+  if (condition === 'exception') authenticate.mockRejectedValue(new Error('native failure'));
+  let finish = () => {};
+  if (condition === 'unmount') authenticate.mockImplementation(() => new Promise((resolve) => {
+    finish = () => resolve({ success: true });
+  }));
+  choose(fakeConnection(request), 'super-yolo');
+  await flush();
+  if (condition === 'hardware') expect(enrolled).not.toHaveBeenCalled();
+  if (condition === 'hardware' || condition === 'enrollment') expect(authenticate).not.toHaveBeenCalled();
+  if (condition === 'unmount') { cleanup(); finish(); await flush(); }
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('pending biometric selection cannot follow a replacement socket before UI cleanup', async () => {
+  const connection = connected();
+  let finish!: () => void;
+  authenticate.mockImplementation(() => new Promise((resolve) => { finish = () => resolve({ success: true }); }));
+  choose(connection, 'yolo');
+  await flush();
+  reconnect(connection);
+  finish();
+  await flush();
+  expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
+});
+
+const confirm: Dialog = { id: 'req', kind: 'confirm', title: 'Original', message: 'Continue?' };
+
+test.each(['stale_request', 'not_found', 'not_ready'])('dialog reply after %s', async (code) => {
+  const request = jest.fn().mockRejectedValue(new RemoteError(code));
+  const onStale = jest.fn();
+  const connection = fakeConnection(request);
+  const node = DialogCard({ agentId: 'a1', dialog: confirm, connection, generation: connection.generation, onStale });
+  press(node, strings.no);
+  await flush();
+  expect(request.mock.calls).toEqual([['answer', { agentId: 'a1', requestId: 'req', confirmed: false }]]);
+  expect(onStale.mock.calls).toEqual(code === 'not_ready' ? [] : [['req']]);
+});
+
+test('dialog controls send exact received select strings and offer only cancellation on a truncated editor', async () => {
+  const request = jest.fn().mockResolvedValue({});
+  const connection = fakeConnection(request);
+  const node = DialogCard({ agentId: 'a1', dialog: { id: 'opt', title: '', kind: 'select', options: ['', '  å😀\n'], truncated: true }, connection, generation: connection.generation, onStale: jest.fn() });
+  find(node, (n) => n.type === 'Pressable' && !!find(n.props?.children, (t) => t.type === 'Text' && t.props?.children === '  å😀\n'))!.props!.onPress!();
+  const editor = DialogCard({ agentId: 'a1', dialog: { id: 'cut', title: '', kind: 'editor', prefill: 'partial', truncated: true }, connection, generation: connection.generation, onStale: jest.fn() });
+  expect(find(editor, (n) => n.type === 'TextInput')).toBeUndefined();
+  expect(button(editor, strings.send)).toBeUndefined();
+  press(editor, strings.cancel);
+  await flush();
+  expect(request.mock.calls).toEqual([
+    ['answer', { agentId: 'a1', requestId: 'opt', value: '  å😀\n' }],
+    ['answer', { agentId: 'a1', requestId: 'cut', cancelled: true }],
+  ]);
+});
+
+test('a queued press on the old dialog cannot reply over the replacement socket', () => {
+  const connection = connected();
+  const oldCard = DialogCard({ agentId: 'a1', dialog: confirm, connection, generation: connection.generation, onStale: jest.fn() });
+  reconnect(connection);
+  press(oldCard, strings.yes);
+  expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
+});
+
+const agent: Agent = { id: 'a1', cwd: '/workspace', title: 'Current', state: 'ready', light: 'working', running: true, mode: 'normal', dialogs: [] };
+function screen(connection: Connection, current?: Agent, draft = 'Read the current task') {
+  state = [ { value: { running: true, omitted: 0, epoch: 1, items: [] }, set: jest.fn() },
+    { value: undefined, set: jest.fn() }, { value: draft, set: jest.fn() } ];
+  return AgentScreen({ agentId: 'a1', title: 'Current', gone: false, status: 'connected', agent: current,
+    inventoryGeneration: current && connection.generation,
+    connection, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
+}
+
+test('prompt and stop both use the current selected agent connection', () => {
+  const connection = connected();
+  const current = screen(connection, agent);
+  const other = connected();
+  const otherSocket = Socket.last;
+  const send = connection.request.bind(connection);
+  const request = jest.fn();
+  jest.spyOn(connection, 'request').mockImplementation((method, params, options) => {
+    if (options?.generation === connection.generation) request(method, params);
+    return send(method, params, options);
+  });
+  press(current, strings.steer);
+  press(current, strings.stop);
+  expect(request.mock.calls).toEqual([
+    ['prompt', { agentId: 'a1', text: 'Read the current task' }], ['stop', { agentId: 'a1' }],
+  ]);
+  expect(otherSocket.sent).toHaveLength(1);
+  connection.close();
+  other.close();
+});
+
+test('old running transcript cannot enable Stop before a new connection inventories the selected agent', () => {
+  const connection = connected();
+  reconnect(connection);
+  const current = screen(connection);
+  const stop = button(current, strings.stop);
+  if (stop && !stop.disabled) stop.onPress!();
+  expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
+});
+
+test('UTF-8 cap counts multibyte, astral and escaping-sensitive input', () => {
+  expect(fitsUtf8('é😀界\t', 10)).toBe(true);
+  expect(fitsUtf8('é😀界\t', 9)).toBe(false);
+  expect(fitsUtf8('😀'.repeat(225_000), 900_000)).toBe(true);
+  expect(fitsUtf8('😀'.repeat(225_000) + 'x', 900_000)).toBe(false);
+});
+
+test.each([0, 1])('editor actual serialized UTF-8 frame at 1 MiB plus %i bytes', (overflow) => {
+  const connection = connected();
+  const dialog: Dialog = { id: 'req', kind: 'editor', title: 'Edit' };
+  const params = { agentId: 'a1', requestId: dialog.id, value: '' };
+  const remaining = MAX_FRAME_BYTES + overflow - new TextEncoder().encode(JSON.stringify({ id: '2', method: 'answer', params })).length;
+  const value = '😀'.repeat(Math.floor(remaining / 4)) + 'x'.repeat(remaining % 4);
+  state = [{ value, set: jest.fn() }];
+  const node = DialogCard({ agentId: 'a1', dialog, connection, generation: connection.generation, onStale: jest.fn() });
+  press(node, strings.send);
+  const sizes = Socket.last.sent.slice(1).map((frame) => new TextEncoder().encode(frame).length);
+  expect(sizes).toEqual(overflow ? [] : [MAX_FRAME_BYTES]);
+});
+
+test('App clears only the reconnecting desktop queue and rebuilds it from replay, ignoring old sockets and inventory dialogs', async () => {
+  const saved = [
+    { id: 'A', host: '100.64.0.1', port: 47615, name: 'One' },
+    { id: 'B', host: '100.64.0.2', port: 47615, name: 'Two' },
+  ];
+  jest.mocked(listDesktops).mockResolvedValue(saved);
+  jest.mocked(readToken).mockResolvedValue('fixture');
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  let slot = 0;
+  const hooks: unknown[] = [];
+  type Change = unknown | ((previous: unknown) => unknown);
+  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
+    const i = slot++;
+    if (!(i in hooks)) hooks[i] = initial;
+    return [hooks[i], (update: Change) => { hooks[i] = typeof update === 'function' ? update(hooks[i]) : update; }];
+  }) as typeof useState);
+  jest.mocked(useRef).mockImplementation(((initial: unknown) => {
+    const i = slot++;
+    if (!(i in hooks)) hooks[i] = { current: initial };
+    return hooks[i];
+  }) as typeof useRef);
+  const mounted: ReturnType<Parameters<typeof useEffect>[0]>[] = [];
+  jest.mocked(useEffect).mockImplementation((effect) => { mounted.push(effect()); });
+  const render = () => { slot = 0; return App(); };
+  render();
+  jest.mocked(useEffect).mockImplementation(() => {});
+  await flush();
+  const [a, b] = Socket.all;
+  a.opened();
+  b.opened();
+  const open = (socket: Socket, title: string) => socket.receive({ event: 'dialog_opened', data: { agentId: 'a1', dialog: { ...confirm, title } } });
+  const desktops = () => find(render(), (node) => node.type === DesktopsScreen)!.props as unknown as Parameters<typeof DesktopsScreen>[0];
+  const desktop = () => find(render(), (node) => node.type === DesktopScreen)!.props as unknown as Parameters<typeof DesktopScreen>[0];
+  const title = () => desktop().dialogs.get('a1')?.[0]?.title;
+  open(a, 'Only on One');
+  open(b, 'Only on Two');
+  desktops().onOpen('A');
+  expect(title()).toBe('Only on One');
+  const connection = desktop().connection;
+  reconnect(connection, a);
+  expect(title()).toBeUndefined();
+  a.receive({ event: 'dialog_opened', data: { agentId: 'a1', dialog: { ...confirm, title: 'Wrong socket' } } });
+  Socket.last.receive({ event: 'agents_changed', data: { workspaces: [{ id: 'w', name: 'W', root: '/w', tabs: [{ id: 't', title: 'T', started: true, agents: [{ ...agent, dialogs: [{ ...confirm, title: 'Inventory' }] }] }] }] } });
+  expect(title()).toBeUndefined();
+  open(Socket.last, 'Replayed on One');
+  expect(title()).toBe('Replayed on One');
+  desktop().onBack();
+  desktops().onOpen('B');
+  expect(title()).toBe('Only on Two');
+  for (const cleanup of mounted) cleanup?.();
+});
+
+test('prompt rejects JSON escaping growth despite passing the raw text cap', () => {
+  const connection = connected();
+  const draft = '\n'.repeat(600_000);
+  expect(fitsUtf8(draft, 900_000)).toBe(true);
+  const current = screen(connection, agent, draft);
+  press(current, strings.steer);
+  expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
+});

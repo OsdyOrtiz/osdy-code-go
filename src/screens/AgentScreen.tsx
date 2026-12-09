@@ -3,13 +3,13 @@ import {
   Button, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
-import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { Agent, Dialog, Item } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
-import { fitsRequest, fitsUtf8, isTranscriptEvent, type Listen } from './remoteEvents';
+import { isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
 
 type Props = {
@@ -17,15 +17,19 @@ type Props = {
   title: string;
   gone: boolean;
   agent?: Agent;
+  inventoryGeneration?: number;
   dialog?: Dialog;
-  onDropDialog: (requestId: string) => void;
+  dialogGeneration?: number;
+  onDropDialog: (requestId: string, generation: number) => void;
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
   onBack: () => void;
 };
 
-export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog, status, connection, listen, onBack }: Props) {
+export function AgentScreen({
+  agentId, title, gone, agent, inventoryGeneration, dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack,
+}: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
   const [problem, setProblem] = useState<string>();
   const [draft, setDraft] = useState('');
@@ -36,6 +40,7 @@ export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog,
   const list = useRef<FlatList<Item>>(null);
   const atBottom = useRef(true);
   const userScrolling = useRef(false);
+  const generation = connection.generation;
 
   useEffect(() => {
     if (status !== 'connected') return;
@@ -44,15 +49,15 @@ export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog,
     let active = true;
     let awaitingSnapshot = true;
     const unlisten = listen(connection, (frame) => {
-      if (!isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
+      if (generation !== connection.generation || !isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
       if (frame.event === 'snapshot') {
         awaitingSnapshot = false;
         setProblem(undefined);
       }
       if (!awaitingSnapshot) setTranscript((current) => reduceTranscript(current, frame));
     });
-    void connection.request('subscribe', { agentId }).catch((error: unknown) => {
-      if (!active || !awaitingSnapshot) return;
+    void connection.request('subscribe', { agentId }, { generation }).catch((error: unknown) => {
+      if (!active || !awaitingSnapshot || generation !== connection.generation) return;
       const code = error instanceof RemoteError ? error.code : undefined;
       setProblem(code === 'not_found' ? strings.agentGone : strings.subscribeFailed);
     });
@@ -60,9 +65,9 @@ export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog,
       active = false;
       unlisten();
       // If the socket dropped, its subscription is already gone.
-      void connection.request('unsubscribe', { agentId }).catch(() => {});
+      void connection.request('unsubscribe', { agentId }, { generation }).catch(() => {});
     };
-  }, [agentId, connection, listen, status]);
+  }, [agentId, connection, generation, listen, status]);
 
   function trackBottom({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -71,20 +76,15 @@ export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog,
 
   const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem;
   const available = status === 'connected' && !gone && problem !== strings.agentGone;
-  const ready = available && agent?.state === 'ready';
-  const running = agent?.running ?? transcript?.running ?? false;
+  const currentAgent = inventoryGeneration === generation ? agent : undefined;
+  const ready = available && currentAgent?.state === 'ready';
+  const running = currentAgent?.running ?? false;
 
   async function command(method: 'prompt' | 'stop') {
     if (!available || inFlight.current[method] || (method === 'prompt' ? !ready || !draft : !running)) return;
-    if (method === 'prompt') {
-      if (!fitsUtf8(draft, 900_000)) {
-        setCommandProblem(strings.promptTooLong);
-        return;
-      }
-      if (!fitsRequest({ method, params: { agentId, text: draft } })) {
-        setCommandProblem(strings.frameTooLarge);
-        return;
-      }
+    if (method === 'prompt' && !fitsUtf8(draft, 900_000)) {
+      setCommandProblem(strings.promptTooLong);
+      return;
     }
     const setBusy = method === 'prompt' ? setSending : setStopping;
     inFlight.current[method] = true;
@@ -92,15 +92,15 @@ export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog,
     setCommandProblem(undefined);
     try {
       if (method === 'prompt') {
-        await connection.request('prompt', { agentId, text: draft });
+        await connection.request('prompt', { agentId, text: draft }, { generation });
         setDraft((current) => current === draft ? '' : current);
       } else {
-        await connection.request('stop', { agentId });
+        await connection.request('stop', { agentId }, { generation });
       }
     } catch (error) {
       const code = error instanceof RemoteError ? error.code : undefined;
-      setCommandProblem(code === 'not_found' ? strings.agentGone : code === 'not_ready' ? strings.agentNotReady :
-        method === 'prompt' ? strings.promptFailed : strings.stopFailed);
+      setCommandProblem(code === 'too_large' ? strings.frameTooLarge : code === 'not_found' ? strings.agentGone :
+        code === 'not_ready' ? strings.agentNotReady : method === 'prompt' ? strings.promptFailed : strings.stopFailed);
     } finally {
       inFlight.current[method] = false;
       setBusy(false);
@@ -113,11 +113,13 @@ export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog,
         <Button title={strings.back} onPress={onBack} />
         <Text style={styles.heading}>{title}</Text>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-        {ready && <PermissionPicker agentId={agentId} mode={agent.mode} connection={connection} />}
+        {ready && <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
+          connection={connection} generation={generation} />}
       </View>
-      {available && dialog && <DialogCard
-        key={JSON.stringify([dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
-        agentId={agentId} dialog={dialog} connection={connection} onStale={onDropDialog}
+      {available && dialog && dialogGeneration === generation && <DialogCard
+        key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
+        agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration}
+        onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
       />}
       {!gone && problem !== strings.agentGone && (
         <FlatList

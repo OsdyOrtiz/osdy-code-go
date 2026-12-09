@@ -4,12 +4,12 @@ import { RemoteError, type Connection } from '../connection';
 import { answerParams, type DialogReply } from '../dialogs';
 import type { Dialog } from '../protocol';
 import { strings } from '../strings';
-import { fitsRequest } from './remoteEvents';
 import { styles } from './styles';
 
-export function DialogCard({ agentId, dialog, connection, onStale }: {
+export function DialogCard({ agentId, dialog, generation, connection, onStale }: {
   agentId: string;
   dialog: Dialog;
+  generation: number;
   connection: Connection;
   onStale: (requestId: string) => void;
 }) {
@@ -23,22 +23,19 @@ export function DialogCard({ agentId, dialog, connection, onStale }: {
     if (answering.current) return;
     const params = answerParams(agentId, dialog, reply);
     if (!params) return;
-    if (!fitsRequest({ method: 'answer', params })) {
-      setProblem(strings.frameTooLarge);
-      return;
-    }
     answering.current = true;
     setBusy(true);
     setProblem(undefined);
     try {
-      await connection.request('answer', params);
+      await connection.request('answer', params, { generation });
       // dialog_closed advances the queue, including answers sent from another device.
     } catch (error) {
       const code = error instanceof RemoteError ? error.code : undefined;
       if (code === 'stale_request' || code === 'not_found') {
         onStale(dialog.id);
       } else {
-        setProblem(code === 'not_ready' ? strings.agentNotReady : strings.answerFailed);
+        setProblem(code === 'too_large' ? strings.frameTooLarge :
+          code === 'not_ready' ? strings.agentNotReady : strings.answerFailed);
         answering.current = false;
         setBusy(false);
       }

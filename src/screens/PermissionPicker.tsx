@@ -8,9 +8,10 @@ import { styles } from './styles';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
 
-export function PermissionPicker({ agentId, mode, connection }: {
+export function PermissionPicker({ agentId, mode, generation, connection }: {
   agentId: string;
   mode: PermissionMode | null;
+  generation: number;
   connection: Connection;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -26,7 +27,7 @@ export function PermissionPicker({ agentId, mode, connection }: {
   }, []);
 
   async function choose(next: PermissionMode) {
-    if (changing.current) return;
+    if (changing.current || generation !== connection.generation) return;
     changing.current = true;
     setBusy(true);
     setResult(undefined);
@@ -55,7 +56,7 @@ export function PermissionPicker({ agentId, mode, connection }: {
           return;
         }
       }
-      const changed = await connection.request('set_permission_mode', { agentId, mode: next });
+      const changed = await connection.request('set_permission_mode', { agentId, mode: next }, { generation });
       if (!active.current) return;
       if (!changed || !modes.includes(changed.mode) || typeof changed.persisted !== 'boolean') {
         setProblem(strings.modeFailed);
