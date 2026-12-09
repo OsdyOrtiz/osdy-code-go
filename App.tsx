@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, SafeAreaView, StatusBar as NativeStatusBar, View } from 'react-native';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
+import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import type { Agent } from './src/protocol';
 import type { PairingQr } from './src/qr';
 import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
 import { PairingScreen } from './src/screens/PairingScreen';
-import type { Listen, RemoteFrame } from './src/screens/remoteEvents';
+import { isDialogEvent, type Listen, type RemoteFrame } from './src/screens/remoteEvents';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
 import { strings } from './src/strings';
@@ -19,12 +20,14 @@ type Screen =
   | { kind: 'desktop'; id: string }
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> };
 const root: Screen = { kind: 'desktops' };
+const emptyDialogs: DialogQueues = new Map();
 
 export default function App() {
   const [stack, setStack] = useState<Screen[]>([root]);
   const screen = stack[stack.length - 1];
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
+  const [dialogs, setDialogs] = useState(new Map<Connection, DialogQueues>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -41,9 +44,22 @@ export default function App() {
     return () => { listeners.current.delete(relay); };
   }, []);
 
-  const dispatch = useCallback((source: Connection, frame: RemoteFrame) => {
-    for (const listener of listeners.current) listener(source, frame);
+  const updateDialogs = useCallback((source: Connection, event: DialogEvent | { event: 'reset' }) => {
+    setDialogs((current) => {
+      const previous = current.get(source) ?? emptyDialogs;
+      const queue = reduceDialogs(previous, event);
+      if (queue === previous) return current;
+      const next = new Map(current);
+      if (queue.size) next.set(source, queue);
+      else next.delete(source);
+      return next;
+    });
   }, []);
+
+  const dispatch = useCallback((source: Connection, frame: RemoteFrame) => {
+    if (isDialogEvent(frame)) updateDialogs(source, frame);
+    for (const listener of listeners.current) listener(source, frame);
+  }, [updateDialogs]);
 
   function showState(id: string, state: DesktopState) {
     setStates((current) => new Map(current).set(id, state));
@@ -64,6 +80,9 @@ export default function App() {
             let state: DesktopState = { status: 'connecting' };
             const connection = new Connection(desktop, { token }, {
               onStatus: (status) => {
+                if (active && (status === 'connected' || status.startsWith('closed'))) {
+                  updateDialogs(connection, { event: 'reset' });
+                }
                 state = { ...state, status };
                 if (open.get(desktop.id) === connection) showState(desktop.id, state);
               },
@@ -101,7 +120,7 @@ export default function App() {
       pending?.close();
       for (const connection of all) connection.close();
     };
-  }, [dispatch]);
+  }, [dispatch, updateDialogs]);
 
   function closeSaved(id: string) {
     const connection = connections.current.get(id);
@@ -140,6 +159,7 @@ export default function App() {
     let savedId: string | undefined;
     const connection = new Connection({ host, port }, { pairing: { code, device } }, {
       onStatus: (status) => {
+        if (status === 'connected' || status.startsWith('closed')) updateDialogs(connection, { event: 'reset' });
         state = { ...state, status };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
         else if (pairing.current === connection) setStack([root, { kind: 'pairing', name, status }]);
@@ -217,6 +237,10 @@ export default function App() {
             <DesktopScreen
               key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
               connection={connection} listen={listen} onBack={back}
+              dialogs={dialogs.get(connection) ?? emptyDialogs}
+              onDropDialog={(agentId, requestId) => updateDialogs(connection, {
+                event: 'dialog_closed', data: { agentId, requestId },
+              })}
               selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
               onOpen={(agent) => setStack((current) => current[current.length - 1].kind === 'desktop'
                 ? [...current, { kind: 'agent', agent }] : current)}

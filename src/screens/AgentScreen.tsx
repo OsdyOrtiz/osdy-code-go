@@ -1,25 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, FlatList, Pressable, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import {
+  Button, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View,
+  type NativeScrollEvent, type NativeSyntheticEvent,
+} from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
-import type { Item } from '../protocol';
+import type { Agent, Dialog, Item } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
-import { isTranscriptEvent, type Listen } from './remoteEvents';
+import { DialogCard } from './DialogCard';
+import { PermissionPicker } from './PermissionPicker';
+import { fitsRequest, fitsUtf8, isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
 
 type Props = {
   agentId: string;
   title: string;
   gone: boolean;
+  agent?: Agent;
+  dialog?: Dialog;
+  onDropDialog: (requestId: string) => void;
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
   onBack: () => void;
 };
 
-export function AgentScreen({ agentId, title, gone, status, connection, listen, onBack }: Props) {
+export function AgentScreen({ agentId, title, gone, agent, dialog, onDropDialog, status, connection, listen, onBack }: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
   const [problem, setProblem] = useState<string>();
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [commandProblem, setCommandProblem] = useState<string>();
+  const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
   const atBottom = useRef(true);
   const userScrolling = useRef(false);
@@ -57,14 +70,55 @@ export function AgentScreen({ agentId, title, gone, status, connection, listen, 
   }
 
   const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem;
+  const available = status === 'connected' && !gone && problem !== strings.agentGone;
+  const ready = available && agent?.state === 'ready';
+  const running = agent?.running ?? transcript?.running ?? false;
+
+  async function command(method: 'prompt' | 'stop') {
+    if (!available || inFlight.current[method] || (method === 'prompt' ? !ready || !draft : !running)) return;
+    if (method === 'prompt') {
+      if (!fitsUtf8(draft, 900_000)) {
+        setCommandProblem(strings.promptTooLong);
+        return;
+      }
+      if (!fitsRequest({ method, params: { agentId, text: draft } })) {
+        setCommandProblem(strings.frameTooLarge);
+        return;
+      }
+    }
+    const setBusy = method === 'prompt' ? setSending : setStopping;
+    inFlight.current[method] = true;
+    setBusy(true);
+    setCommandProblem(undefined);
+    try {
+      if (method === 'prompt') {
+        await connection.request('prompt', { agentId, text: draft });
+        setDraft((current) => current === draft ? '' : current);
+      } else {
+        await connection.request('stop', { agentId });
+      }
+    } catch (error) {
+      const code = error instanceof RemoteError ? error.code : undefined;
+      setCommandProblem(code === 'not_found' ? strings.agentGone : code === 'not_ready' ? strings.agentNotReady :
+        method === 'prompt' ? strings.promptFailed : strings.stopFailed);
+    } finally {
+      inFlight.current[method] = false;
+      setBusy(false);
+    }
+  }
 
   return (
-    <View style={styles.app}>
+    <KeyboardAvoidingView style={styles.app} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
         <Button title={strings.back} onPress={onBack} />
         <Text style={styles.heading}>{title}</Text>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
+        {ready && <PermissionPicker agentId={agentId} mode={agent.mode} connection={connection} />}
       </View>
+      {available && dialog && <DialogCard
+        key={JSON.stringify([dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
+        agentId={agentId} dialog={dialog} connection={connection} onStale={onDropDialog}
+      />}
       {!gone && problem !== strings.agentGone && (
         <FlatList
           ref={list}
@@ -86,7 +140,23 @@ export function AgentScreen({ agentId, title, gone, status, connection, listen, 
           }}
         />
       )}
-    </View>
+      {!gone && problem !== strings.agentGone && (
+        <View style={styles.header}>
+          <TextInput
+            accessibilityLabel={strings.promptPlaceholder} placeholder={strings.promptPlaceholder}
+            style={styles.input} placeholderTextColor="#aab4c1" multiline
+            value={draft} editable={ready && !sending} onChangeText={setDraft}
+          />
+          <View style={styles.badges}>
+            <Button title={running ? strings.steer : strings.send} disabled={!ready || sending || !draft}
+              onPress={() => void command('prompt')} />
+            {running && <Button title={strings.stop} disabled={!available || stopping}
+              onPress={() => void command('stop')} />}
+          </View>
+          {commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{commandProblem}</Text>}
+        </View>
+      )}
+    </KeyboardAvoidingView>
   );
 }
 

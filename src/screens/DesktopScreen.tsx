@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Pressable, ScrollView, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import type { DialogQueues } from '../dialogs';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { AgentScreen } from './AgentScreen';
@@ -12,6 +13,8 @@ type Props = {
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
+  dialogs: DialogQueues;
+  onDropDialog: (agentId: string, requestId: string) => void;
   selectedAgent?: Pick<Agent, 'id' | 'title'>;
   onBack: () => void;
   onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
@@ -25,7 +28,9 @@ const lightColor: Record<Agent['light'], string> = {
   idle: '#c5ccd7',
 };
 
-export function DesktopScreen({ name, status, connection, listen, selectedAgent, onBack, onOpen }: Props) {
+export function DesktopScreen({
+  name, status, connection, listen, dialogs, onDropDialog, selectedAgent, onBack, onOpen,
+}: Props) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
@@ -79,6 +84,8 @@ export function DesktopScreen({ name, status, connection, listen, selectedAgent,
       <AgentScreen
         key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
         gone={status === 'connected' && workspaces !== undefined && !agent}
+        agent={agent} dialog={dialogs.get(selectedAgent.id)?.[0]}
+        onDropDialog={(requestId) => onDropDialog(selectedAgent.id, requestId)}
         status={status} connection={connection} listen={listen} onBack={onBack}
       />
     );
@@ -120,6 +127,7 @@ export function DesktopScreen({ name, status, connection, listen, selectedAgent,
                       </Text>
                       {agent.running && <Text style={styles.text}>{strings.running}</Text>}
                       {agent.mode && <Text style={styles.text}>{strings.mode[agent.mode]}</Text>}
+                      <Text style={styles.text}>{strings.pendingDialogs(dialogs.get(agent.id)?.length ?? 0)}</Text>
                     </View>
                   </Pressable>
                 ))}

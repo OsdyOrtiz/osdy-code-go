@@ -9,6 +9,12 @@ export const styles = StyleSheet.create({
   notice: { color: '#ffcd9e', fontSize: 16 },
   row: { backgroundColor: '#222730', borderRadius: 8, padding: 16, gap: 8 },
   header: { paddingHorizontal: 20, paddingVertical: 12, gap: 8 },
+  dialogPanel: { marginHorizontal: 20, maxHeight: '45%', flexGrow: 0 },
+  input: {
+    backgroundColor: '#222730', color: '#f5f7fa', borderRadius: 8, padding: 10,
+    minHeight: 44, maxHeight: 112, fontSize: 16, textAlignVertical: 'top',
+  },
+  option: { backgroundColor: '#333e52', borderRadius: 8, padding: 12 },
   stack: { gap: 8 },
   badges: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   chip: { color: '#121418', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },
