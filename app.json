@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.osdy.codego"
+      "package": "com.osdy.codego",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -34,6 +35,7 @@
       ],
       "expo-secure-store",
       "expo-local-authentication",
+      ["expo-notifications", { "defaultChannel": "default" }],
       [
         "expo-camera",
         {

@@ -1,3 +1,4 @@
+import type { DevicePushToken } from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, SafeAreaView, StatusBar as NativeStatusBar, View } from 'react-native';
@@ -5,6 +6,7 @@ import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import type { Agent, Workspace } from './src/protocol';
+import { forgetWithPush, pushRegistrations } from './src/push';
 import type { PairingQr } from './src/qr';
 import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
@@ -33,7 +35,11 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
+  const [notificationsOff, setNotificationsOff] = useState(false);
   const connections = useRef(new Map<string, Connection>());
+  const connected = useRef(new Map<Connection, number>());
+  const onPushConnected = useRef<(connection: Connection, generation: number) => void>(undefined);
+  const forgetting = useRef<Connection>(undefined);
   const pairing = useRef<Connection | null>(null);
   const writing = useRef(false);
   const listeners = useRef(new Set<(source: Connection, frame: RemoteFrame) => void>());
@@ -68,6 +74,23 @@ export default function App() {
     for (const listener of listeners.current) listener(source, frame);
   }, [updateDialogs]);
 
+  const updateConnection = useCallback((connection: Connection, status: ConnectionStatus) => {
+    if (status === 'connected' || status.startsWith('closed')) updateDialogs(connection, { event: 'reset' });
+    if (status === 'connected') {
+      const generation = connection.generation;
+      connected.current.set(connection, generation);
+      onPushConnected.current?.(connection, generation);
+    } else {
+      connected.current.delete(connection);
+    }
+  }, [updateDialogs]);
+
+  const closePairing = useCallback(() => {
+    const pending = pairing.current;
+    pairing.current = null;
+    pending?.close();
+  }, []);
+
   function showState(id: string, state: DesktopState) {
     setStates((current) => new Map(current).set(id, state));
   }
@@ -87,11 +110,9 @@ export default function App() {
             let state: DesktopState = { status: 'connecting' };
             const connection = new Connection(desktop, { token }, {
               onStatus: (status) => {
-                if (active && (status === 'connected' || status.startsWith('closed'))) {
-                  updateDialogs(connection, { event: 'reset' });
-                }
                 state = { ...state, status };
                 if (open.get(desktop.id) === connection) showState(desktop.id, state);
+                if (active) updateConnection(connection, status);
               },
               onEvent: (frame) => dispatch(connection, frame),
               onOpened: ({ desktop: info }) => {
@@ -122,12 +143,106 @@ export default function App() {
       subscription.remove();
       const all = [...open.values()];
       open.clear();
-      const pending = pairing.current;
-      pairing.current = null;
-      pending?.close();
+      connected.current.clear();
+      closePairing();
       for (const connection of all) connection.close();
     };
-  }, [dispatch, updateDialogs]);
+  }, [closePairing, dispatch, updateConnection]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
+    const authenticated = connected.current;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    // Notifications are optional: loading native push support must not block desktop access.
+    void Promise.all([import('expo-constants'), import('expo-notifications')]).then(([{ default: Constants }, Notifications]) => {
+      if (!active) return;
+      let started = false;
+      let expoToken: string | undefined;
+      let fetching: Promise<string | undefined> | undefined;
+      let tokenListener: ReturnType<typeof Notifications.addPushTokenListener> | undefined;
+
+      Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false,
+        }),
+      });
+      // Cold launches already open Desktops. Return there on warm notification taps too.
+      const responseListener = Notifications.addNotificationResponseReceivedListener(({ actionIdentifier, notification }) => {
+        const kind = notification.request.content.data?.kind;
+        if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || (kind !== 'needs_you' && kind !== 'finished')) return;
+        if (pairing.current && writing.current) return; // Completing the save already returns to Desktops.
+        closePairing();
+        setStack([root]);
+      });
+      unsubscribe = () => {
+        tokenListener?.remove();
+        responseListener.remove();
+        Notifications.setNotificationHandler(null);
+      };
+
+      function register(targets: Iterable<readonly [Connection, number]>) {
+        for (const { desktop, generation, params } of pushRegistrations(targets, expoToken)) {
+          if (desktop === forgetting.current) continue;
+          void desktop.request('register_push', params, { generation }).catch(() => {});
+        }
+      }
+
+      function fetchToken(projectId: string, devicePushToken?: DevicePushToken) {
+        // A rollover supersedes an older lookup. Pass the native token to Expo so the listener cannot retrigger itself.
+        expoToken = undefined;
+        const request = (async () => {
+          if (devicePushToken && !(await Notifications.getPermissionsAsync()).granted) return;
+          return (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
+        })().catch(() => undefined);
+        fetching = request;
+        void request.then((token) => {
+          if (!active || fetching !== request) return;
+          expoToken = token;
+          setNotificationsOff(!token);
+          register(authenticated);
+        });
+      }
+
+      function onConnected(connection: Connection, generation: number) {
+        register([[connection, generation]]);
+        if (started) return;
+        started = true;
+        void (async () => {
+          if (Platform.OS === 'android') {
+            await Notifications.setNotificationChannelAsync('default', {
+              name: strings.notificationsChannel, importance: Notifications.AndroidImportance.HIGH,
+            });
+          }
+          if (!active) return;
+          let permission = await Notifications.getPermissionsAsync();
+          if (active && !permission.granted && permission.canAskAgain) {
+            permission = await Notifications.requestPermissionsAsync();
+          }
+          if (!active) return;
+          const projectId: unknown = Constants.expoConfig?.extra?.eas?.projectId;
+          if (!permission.granted || typeof projectId !== 'string' || !projectId) {
+            setNotificationsOff(true);
+            return;
+          }
+          tokenListener = Notifications.addPushTokenListener((token) => fetchToken(projectId, token));
+          fetchToken(projectId);
+        })().catch(() => { if (active) setNotificationsOff(true); });
+      }
+
+      onPushConnected.current = onConnected;
+      for (const [connection, generation] of authenticated) onConnected(connection, generation);
+    }).catch(() => {
+      if (!active) return;
+      onPushConnected.current = () => setNotificationsOff(true);
+      if (authenticated.size) setNotificationsOff(true);
+    });
+    return () => {
+      active = false;
+      onPushConnected.current = undefined;
+      unsubscribe?.();
+    };
+  }, [closePairing]);
 
   function closeSaved(id: string) {
     const connection = connections.current.get(id);
@@ -143,12 +258,10 @@ export default function App() {
   const back = useCallback(() => {
     if (screen.kind === 'desktops') return false;
     if (writing.current) return true;
-    const connection = pairing.current;
-    pairing.current = null;
-    connection?.close();
+    closePairing();
     setStack((current) => current.length > 1 ? current.slice(0, -1) : current);
     return true;
-  }, [screen.kind]);
+  }, [closePairing, screen.kind]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
@@ -166,10 +279,10 @@ export default function App() {
     let savedId: string | undefined;
     const connection = new Connection({ host, port }, { pairing: { code, device } }, {
       onStatus: (status) => {
-        if (status === 'connected' || status.startsWith('closed')) updateDialogs(connection, { event: 'reset' });
         state = { ...state, status };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
         else if (pairing.current === connection) setStack([root, { kind: 'pairing', name, status }]);
+        updateConnection(connection, status);
       },
       onEvent: (frame) => dispatch(connection, frame),
       onOpened: ({ desktop: info }) => {
@@ -216,13 +329,20 @@ export default function App() {
     writing.current = true;
     setBusy(true);
     setMessage(undefined);
+    const connection = connections.current.get(id);
+    forgetting.current = connection;
     try {
-      await forgetDesktop(id);
-      closeSaved(id);
-      setDesktops((saved) => saved.filter((desktop) => desktop.id !== id));
+      await forgetWithPush(connection && connected.current.get(connection),
+        async (params, generation) => connection?.request('register_push', params, { generation }),
+        async () => {
+          await forgetDesktop(id);
+          closeSaved(id);
+          setDesktops((saved) => saved.filter((desktop) => desktop.id !== id));
+        });
     } catch {
       setMessage(strings.forgetFailed);
     } finally {
+      forgetting.current = undefined;
       writing.current = false;
       setBusy(false);
     }
@@ -279,6 +399,7 @@ export default function App() {
           ) : (
             <DesktopsScreen
               desktops={desktops} states={states} loading={loading} busy={busy} message={message}
+              notificationsOff={notificationsOff}
               onForget={(id) => void forget(id)}
               onOpen={(id) => {
                 if (writing.current || states.get(id)?.status !== 'connected') return;

@@ -7,6 +7,8 @@ export const strings = {
   title: 'Osdy Code Go',
   desktops: 'Desktops',
   loading: 'Loading saved desktops…',
+  notificationsOff: 'Notifications off',
+  notificationsChannel: 'Osdy Code updates',
   empty: 'No desktops paired yet.',
   pair: 'Pair a desktop',
   forget: 'Forget',
