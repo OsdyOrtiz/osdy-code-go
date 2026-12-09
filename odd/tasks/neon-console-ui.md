@@ -17,6 +17,10 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 - **S9** (user, L9): "quiero una animacion en la pantalla al abrir la aplicacion" — an opening animation when the app starts (native splash hands off to an in-app animated intro); respects reduced motion.
 - **S10** (user, L9): "no me gusta la imagen de fondo, podriamos hacer algo similar como lo que hace el theme de Mapache Neon.. que tenemos en Osdy Code podes inspirarte en la animacion de fondo que tenemos cuando se instala la app den el osdy code. con sus mensajes" — replace the static sky+skyline backdrop with an animated scene inspired by the desktop's Mapache Neon Tokyo theme and its install/first-run background animation, including its messages; respects reduced motion and keeps text contrast (S4).
 - **S11** (user, L10–L11): "quiero que el lenguaje por defecto sea en español tambien" + choice "Español por defecto + selector en la app" — all UI copy in Spanish by default, English available through an in-app language selector; the choice persists across launches.
+- **S12** (user, L14/L16): "hace falta informacion clave en el editor por ejemplo la funcionalidad de adjuntar archivos, ver el contexto, pode compactar conversacion, seleccion de modelo y esfuerzo e informacion sobre el uso de la cuota" — composer gets: attach files, context usage, compact conversation, model + effort selection, quota usage. "de momento solo Ui mobile con datos simulados, luego lo conectamos con osdy code": data comes from a simulated source shaped like a future protocol addition, visibly marked as simulated; actions never pretend to reach the desktop.
+- **S13** (user, L14): "poder ver los jobs que se estan ejecutando" and "visualizacion de sub agentes" — running jobs and subagents with status and detail (side panel when unfolded, sheet on the cover screen); simulated data as S12.
+- **S14** (user, L14): "la integracion Osdy Gentle para cambiar entre cuentas de codex, activacion de RDD" — switch Codex accounts (Osdy Gentle) and toggle RDD; simulated as S12.
+- **S15** (user, L14/L16): "el Ux dista bastante del canva que seleccionamos" — close the gap with artboard 03 on "Pantalla del agente", "Pantalla abierta (2 paneles)", "Inicio / desktops / workspaces". Order of work: S12, S13, S14, then S15.
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -26,9 +30,13 @@ Branch: `feat/ux-ui-osdy-identity`. Visual spec: the artboard (open it in a brow
 | T3 | S1 S2 S5 | worker — other screens: `DesktopsScreen.tsx`, `SessionsScreen.tsx`, `ScanScreen.tsx`, `PairingScreen.tsx` | b85e52b |
 | T4 | S1–S6 | verify — risk item 5 (new native dependency, app.json native config) | verdict L7, fixes fccb8f8 |
 | T5 | S7 S8 | inline — app icon + adaptive icon from the official logo, display name "Osdy Code", wordmark colors | bd53d94 |
-| T6 | S7 S9 | worker — native splash + in-app animated intro | pending |
+| T6 | S7 S9 | worker — native splash + in-app animated intro | fa5546e |
 | T7 | S10 S4 S5 | worker — animated Mapache Neon backdrop with messages, replaces static skyline | pending |
-| T8 | S11 S5 | worker — i18n: `strings.ts` es (default) + en, persisted selector, App re-render on change | pending |
+| T8 | S11 S5 | worker — i18n: `strings.ts` es (default) + en, persisted selector, App re-render on change | 29e689b |
+| T9 | S12 S5 | worker — `src/preview/**` simulated capability source + `src/features/composer/**` (attach, model/effort, context meter, compact, quota) | pending |
+| T10 | S13 S5 | worker — `src/features/activity/**` jobs + subagents panel/sheet | pending |
+| T11 | S14 S5 | worker — `src/features/account/**` Osdy Gentle account switcher + RDD toggle | pending |
+| T12 | S12–S15 | worker — integrate T9–T11 into AgentScreen/DesktopScreen and polish agent, wide and home screens against artboard 03 | pending |
 
 ## Log
 
