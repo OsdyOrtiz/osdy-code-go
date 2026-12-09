@@ -28,6 +28,20 @@ export function isInventory(value: unknown): value is Results['list_agents'] {
         (agent.mode === null || hasKey(strings.mode, agent.mode)) && Array.isArray(agent.dialogs))));
 }
 
+export function isSessionPage(value: unknown): value is Results['list_sessions'] {
+  return isRecord(value) && (value.nextCursor === undefined || typeof value.nextCursor === 'string') &&
+    Array.isArray(value.sessions) && value.sessions.every((session: unknown) =>
+      isRecord(session) && typeof session.id === 'string' && typeof session.title === 'string' &&
+      typeof session.modified === 'string' && Number.isFinite(Date.parse(session.modified)) &&
+      (session.messageCount === undefined || isIndex(session.messageCount)) &&
+      (session.tabId === undefined || typeof session.tabId === 'string'));
+}
+
+export function isSessionResumed(value: unknown): value is Results['resume_session'] {
+  return isRecord(value) && typeof value.tabId === 'string' && Array.isArray(value.agentIds) &&
+    value.agentIds.every((id: unknown) => typeof id === 'string');
+}
+
 function isDialog(value: unknown): value is Dialog {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.title !== 'string' ||
     (value.truncated !== undefined && value.truncated !== true) ||

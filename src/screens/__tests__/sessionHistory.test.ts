@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import App from '../../../App';
+import { Connection, RemoteError } from '../../connection';
+import { listDesktops } from '../../desktops';
+import type { Session, Workspace } from '../../protocol';
+import { strings } from '../../strings';
+import { DesktopScreen } from '../DesktopScreen';
+import { DesktopsScreen } from '../DesktopsScreen';
+import { SessionsScreen } from '../SessionsScreen';
+
+jest.mock('react', () => ({ ...jest.requireActual('react'), useCallback: jest.fn(), useEffect: jest.fn(),
+  useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn() }));
+jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Pressable: 'Pressable', ScrollView: 'ScrollView',
+  Text: 'Text', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
+  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
+  StyleSheet: { create: (styles: unknown) => styles } }));
+jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+jest.mock('../../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
+jest.mock('../AgentScreen', () => ({ AgentScreen: 'AgentScreen' }));
+jest.mock('../DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
+jest.mock('../PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));
+jest.mock('../ScanScreen', () => ({ ScanScreen: 'ScanScreen' }));
+
+const session: Session = { id: 'saved', title: 'Saved', modified: '2026-12-09T12:00:00Z', messageCount: 0, tabId: 't' };
+const workspace: Workspace = { id: 'w', name: 'Workspace', root: '/workspace', tabs: [{ id: 't', title: 'Tab', started: false, agents: [] }] };
+const inventory = { generation: 1, workspaces: [workspace] };
+const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+
+type Node = { type?: unknown; props?: { children?: unknown; title?: string; onPress?: () => void;
+  ListFooterComponent?: unknown; renderItem?: (props: { item: Session }) => unknown; data?: Session[] } };
+function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
+  if (Array.isArray(tree)) return tree.map((child) => find(child, match)).find(Boolean);
+  if (!tree || typeof tree !== 'object') return;
+  const node = tree as Node;
+  return match(node) ? node : find(node.props?.children, match) ?? find(node.props?.ListFooterComponent, match);
+}
+const press = (tree: unknown, title: string) => find(tree, (node) => node.props?.title === title)!.props!.onPress!();
+const flatList = (tree: unknown) => find(tree, (node) => node.type === 'FlatList')!.props!;
+
+class Socket {
+  static last: Socket;
+  sent: string[] = [];
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  onclose?: (event: { code: number }) => void;
+  constructor() { Socket.last = this; }
+  send(frame: string) { this.sent.push(frame); }
+  close() {}
+  open() {
+    this.onopen!();
+    const { id } = JSON.parse(this.sent[0]);
+    this.onmessage!({ data: JSON.stringify({ id, result: { device: { id: 'd' }, desktop: { name: 'Mac', version: '1' } } }) });
+  }
+}
+
+const originalSocket = globalThis.WebSocket;
+afterEach(() => { globalThis.WebSocket = originalSocket; });
+
+let hooks: unknown[];
+let slot: number;
+let mount: (() => void)[];
+let effect: (() => void)[];
+beforeEach(() => {
+  hooks = [];
+  slot = 0;
+  mount = [];
+  effect = [];
+  jest.mocked(useCallback).mockImplementation((callback) => callback);
+  jest.mocked(useLayoutEffect).mockImplementation((callback) => { mount.push(callback); });
+  jest.mocked(useEffect).mockImplementation((callback) => { effect.push(callback); });
+  jest.mocked(useRef).mockImplementation(((initial: unknown) => {
+    const index = slot++;
+    return hooks[index] ??= { current: initial };
+  }) as typeof useRef);
+  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
+    const index = slot++;
+    if (!(index in hooks)) hooks[index] = initial;
+    return [hooks[index], (update: unknown) => {
+      hooks[index] = typeof update === 'function' ? update(hooks[index]) : update;
+    }];
+  }) as typeof useState);
+});
+
+function history(request: jest.Mock) {
+  const connection = { generation: 1, request };
+  const onResume = jest.fn();
+  const render = () => {
+    slot = 0;
+    return SessionsScreen({ workspace, generation: 1, connection: connection as unknown as Connection,
+      onBack: jest.fn(), onResume });
+  };
+  render();
+  mount[0]!();
+  effect[0]!();
+  return { render, onResume, connection };
+}
+
+test('loads more with the opaque cursor and replaces the list when the cursor expires', async () => {
+  const replacement = { ...session, id: 'new' };
+  const request = jest.fn().mockResolvedValueOnce({ sessions: [session], nextCursor: 'opaque' })
+    .mockRejectedValueOnce(new RemoteError('bad_request')).mockResolvedValueOnce({ sessions: [replacement] });
+  const { render } = history(request);
+  await flush();
+  press(render(), strings.loadMore);
+  await flush();
+  expect(request.mock.calls).toEqual([
+    ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
+    ['list_sessions', { workspaceId: 'w', cursor: 'opaque' }, { generation: 1 }],
+    ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
+  ]);
+  expect(flatList(render()).data).toEqual([replacement]);
+  expect(find(render(), (node) => node.props?.title === strings.loadMore)).toBeUndefined();
+});
+
+test('not_ready offers Retry and not_found reports that the workspace is gone', async () => {
+  const request = jest.fn().mockRejectedValueOnce(new RemoteError('not_ready'))
+    .mockRejectedValueOnce(new RemoteError('not_found'));
+  const { render } = history(request);
+  await flush();
+  press(render(), strings.retry);
+  await flush();
+  expect(request.mock.calls).toEqual([
+    ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
+    ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
+  ]);
+  expect(find(render(), (node) => node.props?.children === strings.workspaceGone)).toBeDefined();
+  expect(find(render(), (node) => node.props?.title === strings.retry)).toBeUndefined();
+});
+
+test.each([{ agentIds: ['a1', 'a2'] }, { agentIds: [] }])('resumes a saved session returning $agentIds', async ({ agentIds }) => {
+  const request = jest.fn().mockResolvedValueOnce({ sessions: [session] }).mockResolvedValueOnce({ tabId: 't', agentIds });
+  const { render, onResume } = history(request);
+  await flush();
+  const row = flatList(render()).renderItem!({ item: session });
+  expect(find(row, (node) => node.props?.children === strings.sessionOpen)).toBeDefined();
+  expect(find(row, (node) => node.props?.children === strings.sessionMessages(0))).toBeDefined();
+  find(row, (node) => node.type === 'Pressable')!.props!.onPress!();
+  await flush();
+  expect(request.mock.calls).toEqual([
+    ['list_sessions', { workspaceId: 'w' }, { generation: 1 }],
+    ['resume_session', { workspaceId: 'w', sessionId: 'saved' }, { generation: 1 }],
+  ]);
+  expect(onResume.mock.calls).toEqual(agentIds.length ? [[{ id: agentIds[0], title: session.title }]] : [[undefined]]);
+});
+
+test('Start still sends on the current socket but a queued Start cannot use a replacement', async () => {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  const connection = new Connection({ host: '100.64.0.1', port: 47615 }, { token: 'fixture' }, {});
+  connection.start();
+  const first = Socket.last;
+  first.open();
+  hooks = [inventory];
+  const onHistory = jest.fn();
+  const tree = DesktopScreen({ name: 'Desktop', connection, status: 'connected', dialogs: new Map(),
+    listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn(), onOpen: jest.fn(), onHistory });
+  press(tree, strings.history);
+  expect(onHistory.mock.calls).toEqual([[{ id: 'w', name: 'Workspace' }, 1]]);
+  press(tree, strings.startTab);
+  expect(JSON.parse(first.sent[1])).toEqual({ id: '2', method: 'start_tab', params: { tabId: 't' } });
+  first.onclose!({ code: 1006 });
+  connection.retryNow();
+  Socket.last.open();
+  press(tree, strings.startTab);
+  await flush();
+  expect(Socket.last.sent.map((frame) => JSON.parse(frame).method)).toEqual(['hello']);
+  connection.close();
+});
+
+test('resume opens the Agent route or returns to Desktop with a notice when no agent is ready', async () => {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  jest.mocked(listDesktops).mockResolvedValue([{ id: 'd', name: 'Desktop', host: '100.64.0.1', port: 47615 }]);
+  const render = () => { slot = 0; return App(); };
+  render();
+  const disconnect = effect[0]!();
+  await flush();
+  Socket.last.open();
+  const desktops = find(render(), (node) => node.type === DesktopsScreen)!.props as Parameters<typeof DesktopsScreen>[0];
+  const desktop = () => find(render(), (node) => node.type === DesktopScreen)!.props as Parameters<typeof DesktopScreen>[0];
+  desktops.onOpen('d');
+  desktop().onHistory!(workspace, 1);
+  desktop().selectedHistory!.onResume({ id: 'a1', title: session.title });
+  expect(desktop().selectedAgent).toEqual({ id: 'a1', title: session.title, resumedGeneration: 1 });
+  desktop().onBack();
+  desktop().selectedHistory!.onResume();
+  expect(desktop().selectedHistory).toBeUndefined();
+  expect(desktop().selectedAgent).toBeUndefined();
+  expect(desktop().notice).toBe(strings.openingOnDesktop);
+  if (typeof disconnect === 'function') (disconnect as () => void)();
+});

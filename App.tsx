@@ -4,7 +4,7 @@ import { AppState, BackHandler, Platform, SafeAreaView, StatusBar as NativeStatu
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
-import type { Agent } from './src/protocol';
+import type { Agent, Workspace } from './src/protocol';
 import type { PairingQr } from './src/qr';
 import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
@@ -17,8 +17,9 @@ import { strings } from './src/strings';
 type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
-  | { kind: 'desktop'; id: string }
-  | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> };
+  | { kind: 'desktop'; id: string; notice?: string }
+  | { kind: 'sessions'; workspace: Pick<Workspace, 'id' | 'name'>; generation: number }
+  | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } };
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
 type DeliveredDialogs = { generation: number; queue: DialogQueues };
@@ -249,9 +250,31 @@ export default function App() {
               onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
                 event: 'dialog_closed', data: { agentId, requestId },
               }, generation)}
+              notice={screen.kind === 'desktop' ? screen.notice : undefined}
               selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
-              onOpen={(agent) => setStack((current) => current[current.length - 1].kind === 'desktop'
-                ? [...current, { kind: 'agent', agent }] : current)}
+              selectedHistory={screen.kind === 'sessions' ? {
+                workspace: screen.workspace, generation: screen.generation,
+                onResume: (agent) => setStack((current) => {
+                  if (current[current.length - 1] !== screen || connection.generation !== screen.generation) return current;
+                  const previous = current[current.length - 2];
+                  if (previous.kind !== 'desktop') return current;
+                  return agent
+                    ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
+                    : [...current.slice(0, -2), { ...previous, notice: strings.openingOnDesktop }];
+                }),
+              } : undefined}
+              onHistory={(workspace, generation) => setStack((current) => {
+                const last = current[current.length - 1];
+                return last.kind === 'desktop' && last.id === desktop.id && generation === connection.generation
+                  ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'sessions', workspace, generation }]
+                  : current;
+              })}
+              onOpen={(agent) => setStack((current) => {
+                const last = current[current.length - 1];
+                return last.kind === 'desktop'
+                  ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
+                  : current;
+              })}
             />
           ) : (
             <DesktopsScreen
