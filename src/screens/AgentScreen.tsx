@@ -108,7 +108,7 @@ export function AgentScreen({
   }
 
   return (
-    <KeyboardAvoidingView style={styles.app} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.app} behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
       <View style={styles.header}>
         <Button title={strings.back} onPress={onBack} />
         <Text style={styles.heading}>{title}</Text>

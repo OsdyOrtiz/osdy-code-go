@@ -14,6 +14,7 @@ jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Press
   Text: 'Text', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
   AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: (styles: unknown) => styles } }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('../../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
 jest.mock('../AgentScreen', () => ({ AgentScreen: 'AgentScreen' }));

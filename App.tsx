@@ -1,7 +1,8 @@
 import type { DevicePushToken } from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, SafeAreaView, StatusBar as NativeStatusBar, View } from 'react-native';
+import { AppState, BackHandler, Platform } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
@@ -15,6 +16,7 @@ import { isDialogEvent, type Listen, type RemoteFrame } from './src/screens/remo
 import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
 import { strings } from './src/strings';
+import { Backdrop } from './src/ui/Backdrop';
 
 type Screen =
   | { kind: 'desktops' | 'scan' }
@@ -356,9 +358,10 @@ export default function App() {
   const currentDialogs = delivered?.generation === connection?.generation ? delivered : undefined;
 
   return (
-    <SafeAreaView style={styles.app}>
+    <SafeAreaProvider>
+      <Backdrop />
       <StatusBar style="light" />
-      <View style={{ flex: 1, paddingTop: Platform.OS === 'android' ? NativeStatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={styles.app} edges={['top', 'bottom', 'left', 'right']}>
         {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
           screen.kind === 'pairing' ? (
             <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
@@ -412,7 +415,7 @@ export default function App() {
               }}
             />
           )}
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
