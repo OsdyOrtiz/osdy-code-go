@@ -81,15 +81,16 @@ The source defines no shadow tokens; depth comes from layered surface colors and
 | Token | Value | Source |
 | --- | --- | --- |
 | `intro.keys` | `260, 355, 420, 490, 580, 1030, 1135, 1215, 1300 ms` (wordmark keystrokes) | `src/ui/Intro.tsx` |
-| `intro.taglineAt` | `1680 ms` | `src/ui/Intro.tsx` |
-| `intro.heartAt` | `2200 ms` | `src/ui/Intro.tsx` |
-| `intro.dissolveAt` | `2660 ms`, fade `420 ms` | `src/ui/Intro.tsx` |
+| `intro.writeAt` | `150 ms` (keys are offsets from here) | `src/ui/Intro.tsx` |
+| `intro.titleAt` / `intro.taglineAt` | `2100 ms` / `2350 ms`, `25 ms` per character | `src/ui/Intro.tsx` |
+| `intro.heartAt` | `3200 ms`, drop `450 ms` | `src/ui/Intro.tsx` |
+| `intro.exit` | waits for a tap; fade `600 ms` | `src/ui/Intro.tsx` |
 | `intro.hop` | up `180 ms` ease-out cubic, down `270 ms` ease-in cubic | `src/ui/Intro.tsx` |
 | `intro.particles` | `850 ms` ease-out cubic, `80 ms` stagger | `src/ui/Intro.tsx` |
 
 Desktop reference (`banner.rs`, `finale.rs`): eye period 10 s (blink 4.85–5 s, wink 9.3–10 s), cursor holds 1.5 s then breathes over 1.4 s (opacity 0.15–1), tagline types at 25 ms per character.
 
-Reduced motion: the intro shows the composed final frame and holds 600 ms (`src/ui/useReducedMotion.ts`, `src/ui/Intro.tsx`).
+Reduced motion: the intro shows the composed final frame with the "Tocá para empezar" hint; a tap enters the app (`src/ui/useReducedMotion.ts`, `src/ui/Intro.tsx`).
 
 ## Components
 

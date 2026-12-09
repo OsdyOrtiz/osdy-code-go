@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Image, StyleSheet, Text, View, type ImageProps, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, radii, typeSize } from './theme';
+import { Animated, StyleSheet, Text, View, type ImageProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Badge as AnimatedBadge } from './brand/Badge';
+import { colors, typeSize } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
-export function Badge({ size = 30, onLoadEnd, onError }: { size?: number } & Pick<ImageProps, 'onLoadEnd' | 'onError'>) {
-  return <Image accessible={false} source={require('../../assets/mascot.png')} onLoadEnd={onLoadEnd} onError={onError}
-    style={[styles.badge, { width: size, height: size }]} resizeMode="contain" />;
+// Keep the image callback props for existing callers; bundled SVG has no image error event.
+export function Badge({ size, onLoadEnd }: { size?: number } & Pick<ImageProps, 'onLoadEnd' | 'onError'>) {
+  return <AnimatedBadge size={size} onLoadEnd={onLoadEnd} />;
 }
 
 const osdy = 'Osdy ';
@@ -42,7 +43,6 @@ export function Wordmark({ style, visibleCharacters = Infinity, blinkCursor = tr
 }
 
 const styles = StyleSheet.create({
-  badge: { borderRadius: radii.pill, flexShrink: 0 },
   wordmark: { flexDirection: 'row', alignItems: 'baseline' },
   text: { fontWeight: '800', fontStyle: 'italic', fontSize: typeSize.title, letterSpacing: -0.3 },
   // Official wordmark: "Osdy" blue, "Code" lavender, amber cursor (osdy-code-wordmark.svg).

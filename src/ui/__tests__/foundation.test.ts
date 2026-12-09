@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, useWindowDimensions } from 'react-native';
 import { styles } from '../../screens/styles';
 import { Backdrop } from '../Backdrop';
-import { Badge, Wordmark } from '../Brand';
+import { Wordmark } from '../Brand';
 import { Button, IconButton } from '../Button';
 import { Chip } from '../Chip';
 import { Glass } from '../Glass';
@@ -211,11 +211,8 @@ test.each([Wordmark, Spinner])('%p only starts its animation when reduced motion
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
-test('the mascot and wordmark expose the brand without reading the cursor aloud', () => {
+test('the wordmark exposes the brand without reading the cursor aloud', () => {
   jest.mocked(useState).mockReturnValue([true, jest.fn()]);
-  expect(Badge({ size: 24 }).props).toMatchObject({ accessible: false, source: expect.anything(),
-    style: expect.arrayContaining([expect.objectContaining({ width: 24, height: 24 })]),
-  });
   const wordmark = Wordmark({});
   expect(wordmark.props.accessibilityLabel).toBe('Osdy Code');
   expect(wordmark.props.children.at(-1).props).toMatchObject({ accessible: false, children: '_' });
