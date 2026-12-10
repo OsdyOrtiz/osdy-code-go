@@ -1,0 +1,305 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'test-renderer';
+import { Connection } from '../../connection';
+import { setLanguage } from '../../strings';
+import { useReducedMotion } from '../../ui/useReducedMotion';
+import { AgentScreen } from '../AgentScreen';
+import type { RemoteFrame } from '../remoteEvents';
+
+jest.mock('react-native', () => {
+  class Value {
+    value: number;
+    constructor(value: number) { this.value = value; }
+    setValue(value: number) { this.value = value; }
+    interpolate(config: object) { return { animated: this, config }; }
+  }
+  const animation = () => ({ start: jest.fn(), stop: jest.fn() });
+  return {
+    BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
+    FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+    Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
+    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+    PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+    Animated: { View: 'AnimatedView', Value, timing: jest.fn(animation), spring: jest.fn(animation), loop: jest.fn(animation) },
+    Easing: { linear: (n: number) => n },
+    StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
+  };
+});
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }),
+}));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Circle: 'Circle',
+  Ellipse: 'Ellipse', Rect: 'Rect', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient',
+  RadialGradient: 'RadialGradient', Stop: 'Stop' }));
+jest.mock('../../ui/Icon', () => ({ Icon: 'Icon' }));
+jest.mock('../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
+jest.mock('../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
+jest.mock('../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseRing: 'PulseRing' }));
+jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn(() => true) }));
+jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+
+class Socket {
+  static current: Socket;
+  onopen?: () => void;
+  onmessage?: (message: { data: string }) => void;
+  sent: { id: string; method: string; params?: Record<string, unknown> }[] = [];
+  constructor() { Socket.current = this; }
+  send(frame: string) { this.sent.push(JSON.parse(frame)); }
+  receive(frame: object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+  close() {}
+}
+
+const agentId = 'a3';
+const NOW = Date.UTC(2026, 6, 15, 12, 0);
+const sonnet = { id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5', provider: 'anthropic' };
+const gpt = { id: 'gpt-5', name: 'GPT-5', provider: 'openai-codex' };
+const local = { id: 'local', name: 'Local' };
+const realComposer = {
+  models: [sonnet, gpt, local],
+  model: sonnet,
+  thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high'],
+  thinkingLevel: 'medium',
+  context: { tokens: 51234, window: 200000, percent: 26 },
+  compacting: false,
+  plan: { name: 'plus', windows: [
+    { label: '5-hour limit', percent: 42, resetsAt: NOW + (2 * 60 + 5) * 60_000 },
+    { label: 'Weekly · all models', percent: 9 },
+  ] },
+  futureField: 'ignore me',
+};
+
+let root: Root;
+let connection: Connection;
+let socket: Socket;
+const originalSocket = globalThis.WebSocket;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, WebSocket: Socket });
+  jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  setLanguage('es');
+  root = createRoot({ textComponentTypes: ['Text'] });
+  const listeners = new Set<(frame: RemoteFrame) => void>();
+  connection = new Connection({ host: 'desktop.test', port: 1234 }, { token: 'test-token' }, {
+    onEvent: (frame) => { for (const listener of listeners) listener(frame); },
+  });
+  connection.start();
+  socket = Socket.current;
+  socket.onopen?.();
+  socket.receive({ id: '1', result: { device: { id: 'phone' }, desktop: { name: 'Test', version: '1' } } });
+  act(() => root.render(<AgentScreen agentId={agentId} gone={false} status="connected"
+    connection={connection} onDropDialog={jest.fn()} listen={(_, listener) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    }} />));
+  expect(socket.sent[1]).toEqual({ id: '2', method: 'subscribe', params: { agentId } });
+  socket.receive({ id: '2', result: {} });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  connection.close();
+  globalThis.WebSocket = originalSocket;
+  jest.restoreAllMocks();
+  setLanguage('es');
+});
+
+const all = (match: (node: Root['container']) => boolean) => root.container.queryAll(match);
+const texts = () => all((node) => node.type === 'Text').map((node) => node.children.join(''));
+const bar = () => all((node) => node.props.testID === 'composer-bar')[0];
+const barButtons = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
+const sheetTexts = () => all((node) => node.type === 'Modal')
+  .flatMap((modal) => modal.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')));
+const radios = () => all((node) => node.props.accessibilityRole === 'radio')
+  .map(({ props }) => [props.accessibilityLabel, props.accessibilityState.checked]);
+const sliders = () => all((node) => node.props.accessibilityRole === 'adjustable');
+const press = (label: string) => {
+  const targets = all((node) => node.type === 'Pressable' && (node.props.accessibilityLabel === label ||
+    (!node.props.accessibilityLabel && node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0)));
+  expect(targets).toHaveLength(1);
+  expect(targets[0].props.disabled).not.toBe(true);
+  act(() => targets[0].props.onPress());
+};
+const closeSheet = () => {
+  const [modal] = all((node) => node.type === 'Modal');
+  act(() => modal.props.onRequestClose());
+};
+const snapshot = (fields: object, epoch = 2) => act(() => socket.receive({
+  event: 'snapshot', data: { agentId, epoch, omitted: 0, items: [{ kind: 'user', text: 'Hola' }], ...fields },
+}));
+const patch = (fields: object) => act(() => socket.receive({
+  event: 'patch', data: { agentId, epoch: 2, from: 1, items: [], running: false, ...fields },
+}));
+const reply = (id: string, body: object) => act(async () => socket.receive({ id, ...body }));
+const sentAfterSubscribe = () => socket.sent.slice(2);
+const beats = () => ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch']
+  .filter((id) => all((node) => node.props.testID === id).length > 0);
+const openSlider = () => {
+  press('Modelo: Claude Sonnet 4.5 · Medio');
+  act(() => sliders()[0].props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
+};
+
+test('a snapshot composer shows the real model, level, context ring and plan windows', () => {
+  snapshot({ composer: realComposer });
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
+    .toEqual(['Claude Sonnet 4.5', '·', 'Medio', '26%']);
+
+  press('Modelo: Claude Sonnet 4.5 · Medio');
+  expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', true], ['GPT-5 · openai-codex', false], ['Local', false]]);
+  expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Esfuerzo', 'no', 'mín', 'bajo', 'med', 'alto']));
+  expect(sheetTexts()).not.toContain('m.alto');
+  // Model, effort and RDD are real: no simulated marks; without the desktop's review state there is no RDD row.
+  expect(sheetTexts()).not.toContain('Simulado');
+  expect(sheetTexts()).not.toContain('Modo de revisión (RDD)');
+  expect(sheetTexts()).not.toContain('ignore me');
+  closeSheet();
+
+  press('Contexto: 26%');
+  const number = new Intl.NumberFormat('es-ES');
+  expect(sheetTexts()).toEqual(expect.arrayContaining([
+    'Uso del contexto', '26%', number.format(51234), number.format(200000 - 51234), number.format(200000),
+    'Compactar conversación', 'Límites del plan', 'plus', '5-hour limit', '42%', 'Se restablece en 2 h 5 min',
+    'Weekly · all models', '9%',
+  ]));
+  // The weekly window has no reset time.
+  expect(sheetTexts().filter((text) => text.startsWith('Se restablece'))).toEqual(['Se restablece en 2 h 5 min']);
+  expect(sheetTexts()).not.toContain('Simulado');
+});
+
+test('the English plan shows the relative reset; an estimated context gets a ~', () => {
+  setLanguage('en');
+  snapshot({ composer: { ...realComposer, context: { tokens: 1200, window: 200000, percent: 1, estimated: true },
+    plan: { windows: [{ label: '5-hour limit', percent: 100, resetsAt: NOW + 3 * 86_400_000 + 3_600_000 },
+      { label: 'Due', percent: 5, resetsAt: NOW - 1 }] } } });
+  expect(barButtons()).toContain('Context: ~1%');
+  press('Context: ~1%');
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['~1%', `~${(1200).toLocaleString('en-US')}`,
+    'Resets in 3 d 1 h', 'Resets shortly']));
+});
+
+test('a patch with composer replaces it whole; a patch without it keeps it', () => {
+  snapshot({ composer: realComposer });
+  patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
+  patch({ from: 2, agentId: 'other', composer: realComposer });
+  patch({ from: 2, epoch: 3, composer: realComposer });
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
+  // A malformed composer drops the whole frame.
+  patch({ from: 2, items: [{ kind: 'message', text: 'Roto' }], composer: { ...realComposer, compacting: 'no' } });
+  expect(texts()).not.toContain('Roto');
+});
+
+test('choosing a model sends its id and provider; the button follows the next patch', async () => {
+  snapshot({ composer: realComposer });
+  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('GPT-5 · openai-codex');
+  expect(sentAfterSubscribe()).toEqual([
+    { id: '3', method: 'set_model', params: { agentId, model: 'gpt-5', provider: 'openai-codex' } },
+  ]);
+  await reply('3', { result: { model: gpt } });
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Medio');
+  patch({ composer: { ...realComposer, model: gpt, thinkingLevels: ['low', 'medium', 'high'], thinkingLevel: 'low' } });
+  expect(barButtons()).toContain('Modelo: GPT-5 · Bajo');
+  expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', false], ['GPT-5 · openai-codex', true], ['Local', false]]);
+
+  press('Local');
+  expect(sentAfterSubscribe()[1]).toEqual({ id: '4', method: 'set_model', params: { agentId, model: 'local' } });
+  await reply('4', { error: { code: 'not_ready', message: 'refused' } });
+  expect(sheetTexts()).toContain('El escritorio no cambió el modelo.');
+  expect(barButtons()).toContain('Modelo: GPT-5 · Bajo');
+});
+
+test('a level moves at once, is sent, and its surge plays only after the desktop accepts it', async () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  snapshot({ composer: realComposer });
+  openSlider();
+  press('alto');
+  expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'set_thinking_level', params: { agentId, level: 'high' } }]);
+  expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Alto' });
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(beats()).toEqual([]);
+  await reply('3', { result: { level: 'high' } });
+  expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch']);
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  patch({ composer: { ...realComposer, thinkingLevel: 'high' } });
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+});
+
+test('a rejected level reverts the slider and the button with a short error and no surge', async () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  snapshot({ composer: realComposer });
+  openSlider();
+  press('alto');
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  await reply('3', { error: { code: 'not_ready', message: 'refused' } });
+  expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Medio');
+  expect(sheetTexts()).toContain('El escritorio no aceptó el esfuerzo.');
+  expect(beats()).toEqual([]);
+});
+
+test('the levels follow the model, and a model that does not think has no effort section', () => {
+  snapshot({ composer: realComposer });
+  patch({ composer: { ...realComposer, thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'], thinkingLevel: 'max' } });
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Máximo');
+  press('Modelo: Claude Sonnet 4.5 · Máximo');
+  expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Máximo' });
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['bajo', 'med', 'alto', 'm.alto', 'máx', 'A fondo']));
+  expect(sheetTexts()).not.toContain('no');
+  patch({ composer: { ...realComposer, model: local, thinkingLevels: undefined, thinkingLevel: undefined } });
+  expect(sliders()).toHaveLength(0);
+  expect(sheetTexts()).not.toContain('Esfuerzo');
+  expect(barButtons()).toContain('Modelo: Local');
+});
+
+test('compact asks first, sends the request and shows compacting while the desktop runs it', async () => {
+  snapshot({ composer: realComposer });
+  press('Contexto: 26%');
+  press('Compactar conversación');
+  expect(sheetTexts()).toContain('¿Compactar la conversación? El agente resumirá el historial en el escritorio.');
+  press('Cancelar');
+  expect(sentAfterSubscribe()).toEqual([]);
+  press('Compactar conversación');
+  press('Confirmar compactación');
+  expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'compact', params: { agentId } }]);
+  const compacting = () => all((node) => node.type === 'Pressable' &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === 'Compactando…').length > 0);
+  expect(compacting()).toHaveLength(1);
+  expect(compacting()[0].props.disabled).toBe(true);
+  await reply('3', { result: {} });
+  expect(compacting()).toHaveLength(0);
+  patch({ composer: { ...realComposer, compacting: true } });
+  expect(compacting()[0].props.disabled).toBe(true);
+  patch({ composer: { ...realComposer, context: { tokens: 9000, window: 200000, percent: 5 } } });
+  expect(compacting()).toHaveLength(0);
+  expect(barButtons()).toContain('Contexto: 5%');
+
+  press('Compactar conversación');
+  press('Confirmar compactación');
+  await reply('4', { error: { code: 'not_ready', message: 'running' } });
+  expect(sheetTexts()).toContain('Ya hay una compactación en curso.');
+});
+
+test.each([
+  ['es', 'Modelo', 'Modelos y esfuerzo no disponibles en este escritorio.'],
+  ['en', 'Model', 'Models and effort are not available on this desktop.'],
+] as const)('a desktop without composer state shows a neutral %s button and no fake models', (lang, model, unavailable) => {
+  setLanguage(lang);
+  snapshot({});
+  expect(barButtons()?.slice(1, 2)).toEqual([model]);
+  expect(barButtons()?.some((label) => label.startsWith('Contexto') || label.startsWith('Context'))).toBe(false);
+  press(model);
+  expect(sheetTexts()).toContain(unavailable);
+  expect(radios()).toEqual([]);
+  expect(sliders()).toHaveLength(0);
+  expect(texts().some((text) => /gpt|claude/i.test(text))).toBe(false);
+  // A later snapshot without composer drops what an earlier one had.
+  closeSheet();
+  snapshot({ composer: realComposer }, 3);
+  snapshot({}, 4);
+  expect(barButtons()?.slice(1, 2)).toEqual([model]);
+});

@@ -1,15 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
+import { AccountScreen } from '../features/account';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
+import { Glass } from '../ui/Glass';
+import { PairingSky } from '../ui/brand/PairingArt';
+import { TabBar, type ShellTab } from '../ui/TabBar';
+import { spacing } from '../ui/theme';
+import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentScreen } from './AgentScreen';
+import { DialogCard } from './DialogCard';
+import { HomeScreen } from './HomeScreen';
 import { isInventory, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
+import { WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
 
-type Props = {
+type Props = DrawerOpener & {
   name: string;
   status: ConnectionStatus;
   connection: Connection;
@@ -20,35 +30,42 @@ type Props = {
   notice?: string;
   selectedAgent?: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number };
   selectedHistory?: {
-    workspace: Pick<Workspace, 'id' | 'name'>;
+    workspace?: Pick<Workspace, 'id' | 'name'>;
     generation: number;
     onResume: (agent?: Pick<Agent, 'id' | 'title'>) => void;
   };
+  drawerOpen?: boolean;
+  showDesktops?: boolean;
+  desktopsContent?: (tabCount?: number) => ReactNode;
+  showAccount?: boolean;
+  onAccount?: () => void;
+  onCloseDrawer?: () => void;
   onBack: () => void;
+  onDesktops?: () => void;
   onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
-  onHistory?: (workspace: Pick<Workspace, 'id' | 'name'>, generation: number) => void;
-};
-
-const lightColor: Record<Agent['light'], string> = {
-  needs_you: '#ffc278',
-  working: '#85c9ff',
-  subagents: '#d8b8ff',
-  jobs: '#9cdec4',
-  idle: '#c5ccd7',
+  onHistory?: (workspace: Pick<Workspace, 'id' | 'name'> | undefined, generation: number) => void;
 };
 
 export function DesktopScreen({
   name, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
-  selectedHistory, onBack, onOpen, onHistory,
+  selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
+  onBack, onOpen, onHistory, onDesktops,
 }: Props) {
   const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
+  // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
+  const reducedMotion = useReducedMotion();
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
-  const [startErrors, setStartErrors] = useState<Record<string, string | undefined>>({});
+  const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
   const generation = connection.generation;
   const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
-  const agent = selectedAgent && workspaces?.flatMap(({ tabs }) => tabs).flatMap(({ agents }) => agents)
+  const agentWorkspace = selectedAgent && workspaces?.find(({ tabs }) =>
+    tabs.some(({ agents }) => agents.some(({ id }) => id === selectedAgent.id)));
+  const agent = selectedAgent && agentWorkspace?.tabs.flatMap(({ agents }) => agents)
     .find(({ id }) => id === selectedAgent.id);
+  // Cuenta reads the accounts of the open chat, else of the last one opened while it is still open.
+  const [lastAgentId, setLastAgentId] = useState<string>();
+  if (selectedAgent && selectedAgent.id !== lastAgentId) setLastAgentId(selectedAgent.id);
   const seenAgent = useRef<Props['selectedAgent']>(undefined);
   useLayoutEffect(() => {
     if (agent) seenAgent.current = selectedAgent;
@@ -81,6 +98,7 @@ export function DesktopScreen({
   }, [connection, generation, listen, status]);
 
   async function startTab(tabId: string) {
+    if (starting[tabId]) return;
     setStarting((previous) => ({ ...previous, [tabId]: true }));
     setStartErrors((previous) => ({ ...previous, [tabId]: undefined }));
     try {
@@ -88,93 +106,156 @@ export function DesktopScreen({
       // The inventory event supplies the newly started agents.
     } catch (error) {
       const code = error instanceof RemoteError ? error.code : undefined;
-      const message = code === 'not_found' ? strings.tabGone : code === 'not_ready' ? strings.tabNotReady : strings.startFailed;
+      const message = code === 'not_found' ? 'tabGone' : code === 'not_ready' ? 'tabNotReady' : 'startFailed';
       if (code !== 'disconnected') setStartErrors((previous) => ({ ...previous, [tabId]: message }));
     } finally {
       setStarting((previous) => ({ ...previous, [tabId]: false }));
     }
   }
 
+  const [workspaceId, setWorkspaceId] = useState<string>();
+  const [activeTabId, setActiveTabId] = useState<string>();
+  const currentWorkspace = agentWorkspace ?? workspaces?.find(({ id }) => id === workspaceId) ?? workspaces?.[0];
+  const activeTab = currentWorkspace?.id === workspaceId ? activeTabId : undefined;
+  const shellTab = showAccount ? 'account' : showDesktops ? 'desktops' : selectedHistory ? 'history' : 'home';
+  const page = selectedAgent ? `agent:${selectedAgent.id}` : shellTab;
+  const [shown, setShown] = useState({ page, from: 1 as -1 | 1 });
+  if (shown.page !== page) {
+    const previous = tabOrder.indexOf(shown.page as ShellTab);
+    const next = tabOrder.indexOf(page as ShellTab);
+    // An agent opens from the right and uses Inicio's position when choosing a menu tab.
+    setShown({ page, from: next === -1 || next > Math.max(0, previous) ? 1 : -1 });
+  }
+
+  function selectWorkspace(id: string) {
+    if (id !== workspaceId) {
+      setWorkspaceId(id);
+      setActiveTabId(undefined);
+    }
+  }
+
+  function openAgent(next: Pick<Agent, 'id' | 'title'>) {
+    for (const group of workspaces ?? []) {
+      const tab = group.tabs.find(({ agents }) => agents.some(({ id }) => id === next.id));
+      if (tab) {
+        setWorkspaceId(group.id);
+        setActiveTabId(tab.id);
+        break;
+      }
+    }
+    onOpen(next);
+  }
+
+  function selectTab(tab: ShellTab) {
+    if (tab === shellTab) return;
+    if (tab === 'account') onAccount?.();
+    else if (tab === 'desktops') onDesktops?.();
+    else if (tab === 'history') {
+      onHistory?.(currentWorkspace && { id: currentWorkspace.id, name: currentWorkspace.name }, generation);
+    } else onBack();
+  }
+
+  let content: ReactNode;
   if (selectedAgent) {
     // The resume reply can precede agents_changed; subscribe can already resolve the new agent.
     const awaitingInventory = selectedAgent.resumedGeneration === generation && seenAgent.current !== selectedAgent;
-    return (
+    content = (
       <AgentScreen
-        key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
+        onOpenDrawer={onOpenDrawer}
+        key={selectedAgent.id} agentId={selectedAgent.id}
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
-        status={status} connection={connection} listen={listen} onBack={onBack}
+        status={status} connection={connection} listen={listen}
       />
     );
-  }
-
-  if (selectedHistory) {
-    const { workspace, generation: historyGeneration, onResume } = selectedHistory;
-    const unavailable = status !== 'connected' ? strings.status[status] :
+  } else if (showAccount) {
+    const stillOpen = workspaces?.some(({ tabs }) => tabs.some(({ agents }) => agents.some(({ id }) => id === lastAgentId)));
+    const accountAgentId = workspaces && !stillOpen ? undefined : lastAgentId;
+    const dialog = accountAgentId !== undefined && dialogGeneration === generation
+      ? dialogs.get(accountAgentId)?.[0] : undefined;
+    content = <AccountScreen agentId={accountAgentId} status={status} connection={connection} listen={listen}
+      dialog={dialog && accountAgentId !== undefined && dialogGeneration !== undefined && <DialogCard
+        key={`${dialogGeneration}:${accountAgentId}:${dialog.id}`} agentId={accountAgentId} dialog={dialog}
+        connection={connection} generation={dialogGeneration}
+        onStale={(requestId) => onDropDialog(accountAgentId, requestId, dialogGeneration)} />} />;
+  } else if (showDesktops) {
+    const tabCount = status === 'connected'
+      ? workspaces?.reduce((total, group) => total + group.tabs.length, 0) : undefined;
+    content = desktopsContent?.(tabCount);
+  } else if (selectedHistory) {
+    const { workspace: selected = currentWorkspace, generation: historyGeneration, onResume } = selectedHistory;
+    const workspace = workspaces?.find(({ id }) => id === selected?.id);
+    const reason = status !== 'connected' ? strings.status[status] :
       historyGeneration !== generation ? strings.historyExpired :
-      !workspaces ? strings.workspacesLoading :
-      !workspaces.some(({ id }) => id === workspace.id) ? strings.workspaceGone : undefined;
-    return unavailable ? (
-      <ScrollView contentContainerStyle={styles.content}>
-        <Button title={strings.back} onPress={onBack} />
-        <Text style={styles.heading}>{strings.history}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.notice}>{unavailable}</Text>
+      loadFailed ? strings.workspacesFailed : !workspaces ? strings.workspacesLoading :
+      !selected ? strings.workspacesEmpty :
+      !workspace ? strings.workspaceGone : undefined;
+    content = reason || !workspace || !workspaces ? (
+      <ScrollView contentContainerStyle={desktopStyles.content}>
+        <Glass style={desktopStyles.card}>
+          <Button variant="ghost" title={strings.back} onPress={() => onBack()} />
+          <Text accessibilityRole="header" style={styles.heading}>{strings.history}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.notice}>{reason}</Text>
+        </Glass>
       </ScrollView>
     ) : (
-      <SessionsScreen key={workspace.id} workspace={workspace} connection={connection}
-        generation={historyGeneration} onBack={onBack} onResume={onResume} />
+      <SessionsScreen key={workspace.id} workspace={workspace} workspaces={workspaces} connection={connection}
+        generation={historyGeneration} onResume={onResume} />
     );
+  } else {
+    content = <HomeScreen name={name} status={status} workspaces={workspaces} workspace={currentWorkspace}
+      loadFailed={loadFailed} notice={notice} connection={connection} dialogs={dialogs} dialogGeneration={dialogGeneration}
+      onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={openAgent} />;
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Button title={strings.back} onPress={onBack} />
-      <Text style={styles.heading}>{name}</Text>
-      {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-      {status !== 'connected' ? <Text style={styles.text}>{strings.status[status]}</Text> :
-        loadFailed ? <Text style={styles.notice}>{strings.workspacesFailed}</Text> :
-        !workspaces ? <Text style={styles.text}>{strings.workspacesLoading}</Text> :
-        workspaces.length === 0 ? <Text style={styles.text}>{strings.workspacesEmpty}</Text> :
-        workspaces.map((workspace) => (
-          <View key={workspace.id} style={styles.stack}>
-            <Text accessibilityRole="header" style={styles.title}>{workspace.name}</Text>
-            {onHistory && <Button title={strings.history}
-              onPress={() => onHistory({ id: workspace.id, name: workspace.name }, generation)} />}
-            {workspace.tabs.map((tab) => (
-              <View key={tab.id} style={styles.row}>
-                <Text style={styles.title}>{tab.title}</Text>
-                {!tab.started && (
-                  <>
-                    <Button
-                      title={starting[tab.id] === true ? strings.startingTab : strings.startTab}
-                      disabled={starting[tab.id] === true}
-                      onPress={() => void startTab(tab.id)}
-                    />
-                    {typeof startErrors[tab.id] === 'string' && (
-                      <Text accessibilityLiveRegion="polite" style={styles.notice}>{startErrors[tab.id]}</Text>
-                    )}
-                  </>
-                )}
-                {tab.agents.map((agent) => (
-                  <Pressable key={agent.id} accessibilityRole="button" style={styles.stack}
-                    onPress={() => onOpen({ id: agent.id, title: agent.title })}>
-                    <Text style={styles.text}>{agent.title}</Text>
-                    <View style={styles.badges}>
-                      <Text style={[styles.chip, { backgroundColor: lightColor[agent.light] }]}>
-                        {strings.light[agent.light]}
-                      </Text>
-                      {agent.running && <Text style={styles.text}>{strings.running}</Text>}
-                      {agent.mode && <Text style={styles.text}>{strings.mode[agent.mode]}</Text>}
-                      <Text style={styles.text}>{strings.pendingDialogs(dialogs.get(agent.id)?.length ?? 0)}</Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            ))}
-          </View>
-        ))}
-    </ScrollView>
+    <View style={desktopStyles.frame}>
+      {page === 'home' && <PairingSky />}
+      <View collapsable={false} style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}
+        importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
+        <View style={[desktopStyles.frame, desktopStyles.clip]}>
+          <SlideIn key={page} from={shown.page === page ? shown.from : 1}>{content}</SlideIn>
+        </View>
+        {/* The chat uses the whole height; the bottom menu belongs to the shell tabs. */}
+        {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
+      </View>
+      {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
+        reducedMotion={reducedMotion}
+        currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}
+        starting={starting} startErrors={startErrors} onSelectWorkspace={selectWorkspace} onOpen={openAgent}
+        onStartTab={(id) => void startTab(id)} onClose={() => onCloseDrawer?.()}
+        onDesktops={() => onDesktops?.()} />}
+    </View>
   );
 }
+
+const tabOrder: ShellTab[] = ['home', 'history', 'desktops', 'account'];
+
+/** Slides a newly shown page in from the side it was picked on: menu tabs to the right enter from the right. */
+function SlideIn({ from, children }: { from: -1 | 1; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const { width } = useWindowDimensions();
+  const [progress] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  useEffect(() => {
+    if (reduced) return;
+    const animation = Animated.timing(progress, {
+      toValue: 1, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, reduced]);
+  const style = reduced ? undefined : {
+    opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
+    transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [from * width, 0] }) }],
+  };
+  return <Animated.View style={[desktopStyles.frame, style]}>{children}</Animated.View>;
+}
+
+const desktopStyles = StyleSheet.create({
+  frame: { flex: 1 },
+  clip: { overflow: 'hidden' },
+  content: { alignSelf: 'center', width: '100%', maxWidth: 520, padding: spacing.md },
+  card: { padding: spacing.lg, gap: spacing.md },
+});

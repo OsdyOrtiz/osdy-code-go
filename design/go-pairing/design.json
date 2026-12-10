@@ -1,0 +1,10 @@
+{
+  "title": "Osdy Code Go — Emparejamiento",
+  "brief": "me gusta, le pondria un poco mas de lucs de fondo o petalos cayendo del cielo, petalos neones, y quiero diseños para la pantalla de emparejamiento que vaya con la linea de diseños que ya definimos",
+  "feature": "odd/tasks/desktop-parity-ui.md",
+  "artboards": [
+    { "file": "01-guiado-por-pasos.html", "title": "Guiado por pasos", "tradeoff": "Deja claro dónde encontrar el QR y qué falta hacer; el paso a paso le resta espacio a la cámara.", "width": 1760, "height": 980 },
+    { "file": "02-escaner-protagonista.html", "title": "Escáner protagonista", "tradeoff": "Le da la mayor superficie al visor para quienes ya tienen el QR a mano; la guía tiene menos protagonismo.", "width": 1760, "height": 980 },
+    { "file": "03-tarjeta-de-bienvenida.html", "title": "Tarjeta de bienvenida", "tradeoff": "El mapache explica qué hacer en cada momento; gana calidez a cambio de más lectura y un visor más chico.", "width": 1760, "height": 980 }
+  ]
+}

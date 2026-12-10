@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Combinado — inicio cálido + workspaces del desktop</title>
+<style>
+%%BASECSS%%
+/* title bar: workspace chip + tab strip, like the desktop */
+.tbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; position: relative; z-index: 2; }
+.ws-chip { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px 0 6px; border-radius: 12px; background: var(--raised); border: 1px solid var(--glass-border); font-size: 13px; font-weight: 600; flex: none; }
+.ws-chip .mini-badge { width: 26px; height: 26px; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; padding: 2px; scrollbar-width: thin; }
+.tab { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; color: var(--muted); white-space: nowrap; flex: none; border: 1px solid transparent; background: none; }
+.tab.on { background: var(--popover); border-color: var(--glass-border); color: var(--fg); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.tab .icon { width: 14px; height: 14px; }
+.subbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; font-size: 12px; color: var(--faint); position: relative; z-index: 2; border-bottom: 1px solid var(--glass-border); }
+.subbar > span { white-space: nowrap; } .subbar > span:nth-child(3) { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.subbar .chip { height: 24px; font-size: 11.5px; }
+.rail { position: absolute; right: 4px; top: 130px; bottom: 190px; width: 10px; z-index: 4; display: flex; flex-direction: column; justify-content: space-between; align-items: center; }
+.rail i { display: block; width: 6px; height: 2px; border-radius: 2px; background: var(--border); }
+.rail i.cur { width: 10px; height: 3px; background: var(--accent); }
+/* drawer */
+.dim { position: absolute; inset: 0; background: rgba(8,6,20,.62); z-index: 5; }
+.drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 318px; background: var(--panel); border-right: 1px solid var(--glass-border); z-index: 6; display: flex; flex-direction: column; box-shadow: 18px 0 40px rgba(0,0,0,.45); }
+.dr-head { padding: 52px 16px 14px; display: flex; align-items: center; gap: 10px; }
+.dr-head .mini-badge { width: 44px; height: 44px; }
+.dr-head .wordmark-text { font-size: 22px; }
+.dr-desk { margin: 0 12px 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.dr-desk small { display: block; color: var(--muted); font-size: 11.5px; }
+.search { margin: 0 12px 12px; height: 40px; border-radius: 10px; background: var(--well); border: 1px solid var(--border); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--faint); font-size: 13px; }
+.acc { flex: 1; overflow: auto; padding: 0 8px; }
+.wsr { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; border-radius: 10px; font-size: 13.5px; font-weight: 600; }
+.av { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--on-accent); flex: none; }
+.wsr .count { font-size: 11px; color: var(--faint); font-weight: 500; }
+.tabr { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 10px 0 22px; margin-left: 12px; border-radius: 10px; font-size: 12.5px; color: var(--muted); position: relative; }
+.tabr .icon { width: 15px; height: 15px; }
+.tabr small { margin-left: auto; font-size: 10.5px; color: var(--faint); }
+.tabr.on { background: var(--raised); color: var(--fg); }
+.tabr:focus-visible { outline-offset: -2px; }
+.tabr.on::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: var(--accent); }
+.hero { padding: 8px 20px 6px; display: flex; align-items: center; gap: 14px; position: relative; z-index: 1; }
+.hero .big-badge { width: 76px; height: 76px; flex: none; animation: bob 5s ease-in-out infinite; }
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.hero h2 { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.15; }
+.hero h2 span { color: var(--accent); }
+.hero p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); font-style: italic; }
+.summary { display: flex; gap: 8px; padding: 14px 20px 6px; position: relative; z-index: 1; }
+.summary .s { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; }
+.summary b { display: block; font-size: 22px; font-weight: 800; }
+.summary small { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+.sec { padding: 16px 20px 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+.sec a { margin-left: auto; text-transform: none; letter-spacing: 0; color: var(--accent); font-weight: 600; text-decoration: none; font-size: 13px; }
+.attn { margin: 0 16px; border-radius: 16px; padding: 14px; background: linear-gradient(135deg, rgba(229,192,123,.16), rgba(187,154,247,.10)); border: 1px solid rgba(229,192,123,.35); }
+.attn .top { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--warn); font-weight: 700; }
+.attn h3 { margin: 6px 0 4px; font-size: 16px; }
+.attn .cmd { font-family: var(--mono); font-size: 12px; background: var(--well); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; }
+.attn .acts { display: flex; gap: 8px; }
+.btn { min-height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); font-size: 14px; font-weight: 700; padding: 0 16px; }
+.btn.primary { background: var(--osdy); color: var(--bg); border-color: transparent; flex: 1; }
+.agent { margin: 0 16px 8px; padding: 9px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; }
+.agent .ti { width: 34px; height: 34px; border-radius: 10px; }
+.agent .ti .icon { width: 17px; height: 17px; }
+.agent .body { flex: 1; min-width: 0; }
+.agent .l1 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; }
+.agent .l1 small { margin-left: auto; font-size: 11.5px; color: var(--faint); font-weight: 500; }
+.agent .l2 { font-size: 12.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent .l3 { display: flex; gap: 6px; margin-top: 8px; }
+.agent .l3 .chip { height: 24px; font-size: 11px; background: var(--well); }
+.progress { height: 3px; border-radius: 2px; background: var(--border); margin-top: 10px; overflow: hidden; }
+.progress i { display: block; height: 100%; width: 40%; background: linear-gradient(90deg, var(--osdy), var(--accent)); border-radius: 2px; animation: slide 1.8s ease-in-out infinite; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+.tabbar { flex: none; display: flex; padding: 8px 8px 28px; background: var(--glass); border-top: 1px solid var(--glass-border); position: relative; z-index: 4; }
+:is(.tabbar button, .tabbar a) { flex: 1; background: none; border: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--faint); min-height: 50px; justify-content: center; }
+:is(.tabbar button, .tabbar a)[aria-current="page"] { color: var(--accent); }
+.tabbar .new { flex: none; width: 56px; height: 56px; margin-top: -26px; border-radius: 18px; background: linear-gradient(135deg, var(--osdy), var(--accent)); color: var(--bg); box-shadow: 0 10px 24px rgba(122,162,247,.35); }
+.tabbar .new .icon { width: 24px; height: 24px; stroke-width: 2.4; }
+/* history — desktop sessions screen */
+.seg { display: flex; margin: 4px 16px 12px; background: var(--well); border: 1px solid var(--border); border-radius: 12px; padding: 3px; position: relative; z-index: 1; }
+.seg button { flex: 1; min-height: 38px; border: 0; background: transparent; border-radius: 9px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); }
+.hrow { position: relative; display: flex; gap: 12px; padding: 10px 12px; margin: 0 8px 2px; border-radius: 12px; align-items: flex-start; }
+.hrow .tile { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border); display: grid; place-items: center; color: var(--muted); flex: none; background: var(--surface); }
+.hrow .tile .icon { width: 15px; height: 15px; }
+.hrow .b { flex: 1; min-width: 0; }
+.hrow .b b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hrow .b small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.hrow .b em { font-style: normal; font-size: 11px; color: var(--faint); display: block; margin-top: 4px; }
+.hrow.cur { background: var(--raised); }
+.hrow.cur::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--accent); }
+.hrow .cur-chip { font-size: 10.5px; color: var(--accent); border: 1px solid rgba(187,154,247,.4); border-radius: 999px; padding: 2px 8px; flex: none; }
+.day { padding: 14px 20px 6px; font-size: 12px; color: var(--faint); font-weight: 600; }
+.ptitle { padding: 6px 20px 10px; font-size: 26px; font-weight: 800; position: relative; z-index: 1; }
+
+body { min-width: 1760px; min-height: 960px; padding-bottom: 24px; --faint: var(--muted); }
+.board-head h1 { flex: none; }
+a { color: inherit; text-decoration: none; }
+.phone-col:focus-visible { outline-offset: 14px; }
+.workspace-access { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 6px; position: relative; z-index: 2; }
+.ws-chip .icon { width: 14px; height: 14px; color: var(--muted); }
+.home-state { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.hero { padding-top: 4px; padding-bottom: 2px; }
+.summary { padding-top: 8px; }
+.sec { padding-top: 12px; }
+.agent:focus-visible { outline-offset: -3px; }
+.deny { color: #f0a6ad; }
+.tabbar :is(a, button):focus-visible { outline-offset: -2px; }
+.dr-head .icon-btn { margin-left: auto; }
+.search input { min-width: 0; flex: 1; border: 0; padding: 4px; color: var(--fg); background: transparent; font: inherit; }
+.search input::placeholder { color: var(--muted); opacity: 1; }
+.workspace { position: relative; margin-bottom: 6px; }
+.wsr { cursor: pointer; list-style: none; padding-right: 48px; }
+.wsr::-webkit-details-marker { display: none; }
+.wsr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wsr .count { margin-left: auto; }
+.wsr .twist { width: 14px; height: 14px; transform: rotate(-90deg); }
+details[open] .twist { transform: none; }
+.workspace > .icon-btn { position: absolute; top: 0; right: 0; }
+.state-check { color: var(--ok); }
+.empty { padding-left: 16px; font-size: 12.5px; color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tbar { gap: 4px; }
+.tbar .icon-btn { width: 36px; }
+.session-ws { padding-right: 6px; gap: 4px; }
+.tab:focus-visible { outline-offset: -2px; }
+.ptitle, .day { margin: 0; }
+</style>
+</head>
+<body>
+%%ICONS%%
+%%BADGESYM%%
+<header class="board-head">
+  <h1>05 · Combinado <b>— inicio cálido + workspaces del desktop</b></h1>
+  <p>El inicio y el menú inferior vienen de «Inicio cálido». El acceso a workspaces —chip, cajón y pestañas— viene de «Gemelo del desktop».</p>
+</header>
+<main class="phones">
+  <section class="phone-col" id="inicio" tabindex="-1" aria-labelledby="inicio-t">
+    <h2 id="inicio-t">Inicio</h2>
+    <div class="phone">
+      <div class="sb" aria-hidden="true"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <div class="workspace-access">
+        <a class="ws-chip" href="#cajon" aria-label="Abrí el cajón de OsdyCodeGo"><svg class="mini-badge" aria-hidden="true"><use href="#osdy-badge"/></svg>OsdyCodeGo<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></a>
+        <span class="chip" aria-label="MacBook de Osdy, conectado"><span class="dot ok"></span>MacBook de Osdy</span>
+      </div>
+      <div class="scroll">
+        <div class="hero"><svg class="big-badge" aria-hidden="true"><use href="#osdy-badge"/></svg><div><h2>Buenas, <span>Osdy</span></h2><p>Dale, poné manos a la obra.</p></div></div>
+        <div class="summary">
+          <div class="s"><b>2</b><small><span class="dot live"></span>Trabajando</small></div>
+          <div class="s"><b>1</b><small><span class="dot wait"></span>Te esperan</small></div>
+          <div class="s"><b>4</b><small><span class="dot ok"></span>Listas hoy</small></div>
+        </div>
+        <div class="sec">Necesita tu atención</div>
+        <article class="attn">
+          <div class="top"><svg class="icon" style="width:15px;height:15px"><use href="#i-shield"/></svg>Permiso · Push notifications</div>
+          <h3>Quiere ejecutar un comando</h3>
+          <div class="cmd">$ npm run android</div>
+          <div class="acts"><button class="btn primary">Permitir</button><button class="btn">Ver</button><button class="btn deny">Denegar</button></div>
+        </article>
+        <div class="sec">En curso <a href="#cajon">Ver todo</a></div>
+        <a class="agent" href="#sesion"><span class="ti edit"><svg class="icon"><use href="#i-paw"/></svg></span><div class="body"><div class="l1">Intro con guiño<small>ahora</small></div><div class="l2">Editó src/ui/Brand.tsx · +42 −18</div><div class="l3"><span class="chip">OsdyCodeGo</span><span class="chip">opus-4 · Alto</span></div><div class="progress"><i></i></div></div></a>
+        <article class="agent"><span class="ti"><svg class="icon"><use href="#i-paw"/></svg></span><div class="body"><div class="l1">Protocolo remoto v1<small>3 min</small></div><div class="l2">Corriendo cargo test -p core…</div><div class="l3"><span class="chip">osdy-code-desktop</span></div><div class="progress"><i style="animation-delay:.6s"></i></div></div></article>
+        <div class="sec">Terminadas</div>
+        <article class="agent"><span class="ti" style="background:rgba(140,207,126,.14);color:var(--ok)"><svg class="icon"><use href="#i-check"/></svg></span><div class="body"><div class="l1">Fix QR pairing<small>12 min</small></div><div class="l2">Listo: el escáner reintenta al perder el foco.</div></div></article>
+      </div>
+      <nav class="tabbar" aria-label="Principal">
+        <a href="#inicio" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg>Inicio</a>
+        <a href="#historial"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Historial</a>
+        <button type="button" class="new" aria-label="Nueva sesión"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button type="button"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg>Escritorios</button>
+        <button type="button"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>Cuenta</button>
+      </nav>
+      <div class="home-ind" aria-hidden="true"></div>
+    </div>
+  </section>
+  <section class="phone-col" id="cajon" tabindex="-1" aria-labelledby="cajon-t">
+    <h2 id="cajon-t">Workspaces (cajón)</h2>
+    <div class="phone">
+      <div class="home-state" inert>
+      <div class="sb" aria-hidden="true"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <div class="workspace-access">
+        <a class="ws-chip" href="#cajon" aria-label="Abrí el cajón de OsdyCodeGo"><svg class="mini-badge" aria-hidden="true"><use href="#osdy-badge"/></svg>OsdyCodeGo<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></a>
+        <span class="chip" aria-label="MacBook de Osdy, conectado"><span class="dot ok"></span>MacBook de Osdy</span>
+      </div>
+      <div class="scroll">
+        <div class="hero"><svg class="big-badge" aria-hidden="true"><use href="#osdy-badge"/></svg><div><h2>Buenas, <span>Osdy</span></h2><p>Dale, poné manos a la obra.</p></div></div>
+        <div class="summary">
+          <div class="s"><b>2</b><small><span class="dot live"></span>Trabajando</small></div>
+          <div class="s"><b>1</b><small><span class="dot wait"></span>Te esperan</small></div>
+          <div class="s"><b>4</b><small><span class="dot ok"></span>Listas hoy</small></div>
+        </div>
+        <div class="sec">Necesita tu atención</div>
+        <article class="attn">
+          <div class="top"><svg class="icon" style="width:15px;height:15px"><use href="#i-shield"/></svg>Permiso · Push notifications</div>
+          <h3>Quiere ejecutar un comando</h3>
+          <div class="cmd">$ npm run android</div>
+          <div class="acts"><button class="btn primary">Permitir</button><button class="btn">Ver</button><button class="btn deny">Denegar</button></div>
+        </article>
+        <div class="sec">En curso <a href="#cajon">Ver todo</a></div>
+        <a class="agent" href="#sesion"><span class="ti edit"><svg class="icon"><use href="#i-paw"/></svg></span><div class="body"><div class="l1">Intro con guiño<small>ahora</small></div><div class="l2">Editó src/ui/Brand.tsx · +42 −18</div><div class="l3"><span class="chip">OsdyCodeGo</span><span class="chip">opus-4 · Alto</span></div><div class="progress"><i></i></div></div></a>
+        <article class="agent"><span class="ti"><svg class="icon"><use href="#i-paw"/></svg></span><div class="body"><div class="l1">Protocolo remoto v1<small>3 min</small></div><div class="l2">Corriendo cargo test -p core…</div><div class="l3"><span class="chip">osdy-code-desktop</span></div><div class="progress"><i style="animation-delay:.6s"></i></div></div></article>
+        <div class="sec">Terminadas</div>
+        <article class="agent"><span class="ti" style="background:rgba(140,207,126,.14);color:var(--ok)"><svg class="icon"><use href="#i-check"/></svg></span><div class="body"><div class="l1">Fix QR pairing<small>12 min</small></div><div class="l2">Listo: el escáner reintenta al perder el foco.</div></div></article>
+      </div>
+      <nav class="tabbar" aria-label="Principal">
+        <a href="#inicio" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg>Inicio</a>
+        <a href="#historial"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Historial</a>
+        <button type="button" class="new" aria-label="Nueva sesión"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button type="button"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg>Escritorios</button>
+        <button type="button"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>Cuenta</button>
+      </nav>
+      </div>
+      <div class="dim" aria-hidden="true"></div>
+      <aside class="drawer" aria-label="Cajón de workspaces">
+        <div class="dr-head"><svg class="mini-badge"><use href="#osdy-badge"/></svg><span class="wordmark-text"><span class="o">Osdy</span> <span class="c">Code</span><span class="u">_</span></span><a class="icon-btn" href="#inicio" aria-label="Cerrá el cajón"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></a></div>
+        <div class="dr-desk"><svg class="icon" style="color:var(--osdy)"><use href="#i-monitor"/></svg><div>MacBook de Osdy<small><span class="dot ok" style="display:inline-block;width:6px;height:6px;margin-right:4px"></span>Conectado por Tailscale</small></div><svg class="icon" style="margin-left:auto;color:var(--faint)"><use href="#i-down"/></svg></div>
+        <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Buscar pestañas y sesiones" placeholder="Buscar pestañas y sesiones"></label>
+        <div class="acc">
+          <div class="workspace">
+            <details open>
+              <summary class="wsr"><span class="av" style="background:var(--accent)">G</span>OsdyCodeGo<span class="count">3</span><svg class="icon twist" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <a href="#sesion" aria-current="true" class="tabr on"><span class="dot live"></span><span class="sr-only">Trabajando: </span>Intro con guiño<small>ahora</small></a>
+              <div class="tabr"><svg class="icon state-check" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Lista: </span>Fix QR pairing<small>12 min</small></div>
+              <div class="tabr"><span class="dot wait"></span><span class="sr-only">Necesita tu atención: </span>Push notifications<small>espera</small></div>
+            </details>
+            <button class="icon-btn" type="button" aria-label="Nueva pestaña en OsdyCodeGo"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          </div>
+          <div class="workspace">
+            <details open>
+              <summary class="wsr"><span class="av" style="background:var(--osdy)">D</span>osdy-code-desktop<span class="count">2</span><svg class="icon twist" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <div class="tabr"><svg class="icon state-paw" aria-hidden="true"><use href="#i-paw"/></svg><span class="sr-only">Sesión: </span>Protocolo remoto v1<small>1 h</small></div>
+              <div class="tabr"><svg class="icon state-paw" aria-hidden="true"><use href="#i-paw"/></svg><span class="sr-only">Sesión: </span>Temas animados<small>ayer</small></div>
+            </details>
+            <button class="icon-btn" type="button" aria-label="Nueva pestaña en osdy-code-desktop"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          </div>
+          <div class="workspace">
+            <details>
+              <summary class="wsr"><span class="av" style="background:var(--amber)">L</span>leasing-api<span class="count">0</span><svg class="icon twist" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <p class="empty">No hay pestañas abiertas.</p>
+            </details>
+            <button class="icon-btn" type="button" aria-label="Nueva pestaña en leasing-api"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          </div>
+        </div>
+      </aside>
+      <div class="home-ind" aria-hidden="true"></div>
+    </div>
+  </section>
+  <section class="phone-col" id="sesion" tabindex="-1" aria-labelledby="sesion-t">
+    <h2 id="sesion-t">Sesión</h2>
+    <div class="phone">
+      <div class="sb" aria-hidden="true"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <nav class="tbar" aria-label="Workspace y pestañas">
+        <a class="icon-btn" href="#inicio" aria-label="Volvé a Inicio"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></a>
+        <a class="ws-chip session-ws" href="#cajon" aria-label="Abrí el cajón de OsdyCodeGo"><svg class="mini-badge" aria-hidden="true"><use href="#osdy-badge"/></svg><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></a>
+        <div class="tabs" aria-label="Pestañas de OsdyCodeGo">
+          <button class="tab on" aria-current="true" aria-label="Intro con guiño, trabajando"><span class="dot live"></span>Intro con guiño</button>
+          <button class="tab" aria-label="Fix QR, lista"><svg class="icon" style="color:var(--ok)"><use href="#i-check"/></svg>Fix QR</button>
+          <button class="tab" aria-label="Push"><svg class="icon"><use href="#i-paw"/></svg>Push</button>
+        </div>
+        <button class="icon-btn" aria-label="Nueva pestaña"><svg class="icon"><use href="#i-plus"/></svg></button>
+      </nav>
+      <div class="subbar"><span class="dot live"></span><span style="color:var(--accent)">Trabajando…</span><span>· OsdyCodeGo · MacBook</span><span class="chip" style="margin-left:auto"><svg class="icon" style="width:12px;height:12px"><use href="#i-shield"/></svg>Pedir permiso</span></div>
+      <div class="scroll">%%TRANSCRIPT%%</div>
+      <div class="rail" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="cur"></i></div>
+      <div class="composer">
+        <div class="ph">Negociando con el compilador…</div>
+        <div class="row">
+          <button class="icon-btn" style="width:36px;height:36px" aria-label="Adjuntar"><svg class="icon"><use href="#i-clip"/></svg></button>
+          <span class="chip">claude-opus-4 <svg class="icon" style="width:12px;height:12px"><use href="#i-down"/></svg></span>
+          <span class="chip"><svg class="icon" style="width:12px;height:12px"><use href="#i-bolt"/></svg>Alto</span>
+          <svg class="ctx" viewBox="0 0 28 28" aria-label="Contexto 38 % usado" role="img"><circle cx="14" cy="14" r="10" fill="none" stroke="#373054" stroke-width="3"/><circle cx="14" cy="14" r="10" fill="none" stroke="#bb9af7" stroke-width="3" stroke-dasharray="23.9 62.8" transform="rotate(-90 14 14)" stroke-linecap="round"/></svg>
+          <button class="send stop" aria-label="Detener"><svg class="icon"><use href="#i-stop"/></svg></button>
+        </div>
+      </div>
+      <div class="home-ind" aria-hidden="true"></div>
+    </div>
+  </section>
+  <section class="phone-col" id="historial" tabindex="-1" aria-labelledby="historial-t">
+    <h2 id="historial-t">Historial</h2>
+    <div class="phone">
+      <div class="sb" aria-hidden="true"><span>9:41</span><span>▂▄▆ ◔</span></div>
+      <h3 class="ptitle">Historial</h3>
+      <div class="seg" role="group" aria-label="Alcance"><button aria-pressed="true">Este proyecto</button><button aria-pressed="false">Todos los proyectos</button></div>
+      <div class="scroll">
+        <h4 class="day">Hoy</h4>
+        <div class="hrow cur"><span class="tile" style="color:var(--accent)"><svg class="icon"><use href="#i-check"/></svg></span><div class="b"><b>Intro con guiño</b><small>“La animación del inicio se ve fea…”</small><em>opus-4 · 14 mensajes · ahora</em></div><span class="cur-chip">actual</span></div>
+        <div class="hrow"><span class="tile"><svg class="icon"><use href="#i-paw"/></svg></span><div class="b"><b>Fix QR pairing</b><small>“El escáner se queda negro al volver…”</small><em>sonnet-4 · 9 mensajes · 12 min</em></div></div>
+        <div class="hrow"><span class="tile"><svg class="icon"><use href="#i-paw"/></svg></span><div class="b"><b>Push notifications</b><small>“Avisame cuando un agente termine”</small><em>opus-4 · 22 mensajes · 1 h</em></div></div>
+        <h4 class="day">Ayer</h4>
+        <div class="hrow"><span class="tile"><svg class="icon"><use href="#i-paw"/></svg></span><div class="b"><b>Neon console UI</b><small>“Integrá el composer en la consola”</small><em>opus-4 · 31 mensajes · ayer 19:20</em></div></div>
+        <div class="hrow"><span class="tile"><svg class="icon"><use href="#i-paw"/></svg></span><div class="b"><b>Fold layouts</b><small>“En el Fold abierto se corta el composer”</small><em>sonnet-4 · 7 mensajes · ayer 16:02</em></div></div>
+        <div class="hrow"><span class="tile"><svg class="icon"><use href="#i-paw"/></svg></span><div class="b"><b>Contraste de chips</b><small>“Los chips no pasan AA”</small><em>haiku-4 · 4 mensajes · ayer 11:48</em></div></div>
+      </div>
+      <nav class="tabbar" aria-label="Principal">
+        <a href="#inicio"><svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg>Inicio</a>
+        <a href="#historial" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Historial</a>
+        <button type="button" class="new" aria-label="Nueva sesión"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button type="button"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg>Escritorios</button>
+        <button type="button"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>Cuenta</button>
+      </nav>
+      <div class="home-ind" aria-hidden="true"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

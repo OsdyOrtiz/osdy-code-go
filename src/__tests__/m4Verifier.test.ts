@@ -1,25 +1,42 @@
 import * as auth from 'expo-local-authentication';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 import App from '../../App';
 import { Connection, fitsUtf8, RemoteError } from '../connection';
 import type { Agent, Dialog, PermissionMode } from '../protocol';
 import { MAX_FRAME_BYTES } from '../protocol';
-import { listDesktops, readToken } from '../desktops';
+import { listDesktops, readToken, saveDesktop } from '../desktops';
+import { PairedScreen } from '../screens/PairedScreen';
+import { ScanScreen } from '../screens/ScanScreen';
 import { DesktopScreen } from '../screens/DesktopScreen';
 import { DesktopsScreen } from '../screens/DesktopsScreen';
 import { AgentScreen } from '../screens/AgentScreen';
 import { DialogCard } from '../screens/DialogCard';
 import { PermissionPicker } from '../screens/PermissionPicker';
+import { WorkspaceDrawer } from '../screens/WorkspaceDrawer';
 import { strings } from '../strings';
 
 jest.mock('expo-local-authentication', () => ({ hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn() }));
-jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(), useCallback: (cb: unknown) => cb, useLayoutEffect: jest.fn(), useEffect: jest.fn() }));
+jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(),
+  useCallback: (cb: unknown) => cb, useMemo: (compute: () => unknown) => compute(),
+  useLayoutEffect: jest.fn(), useEffect: jest.fn(),
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+}));
 jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
-  ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android' }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
-  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) }, StyleSheet: { create: (s: unknown) => s } }));
+  ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android', constants: {} }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
+  Animated: { View: 'AnimatedView', Value: class {} }, Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
+  AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
+  StyleSheet: { create: (s: unknown) => s, hairlineWidth: 0.5 }, useWindowDimensions: jest.fn() }));
+jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));
 
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
+  useSafeAreaInsets: () => ({ bottom: 0 }) }));
+jest.mock('../ui/Intro', () => ({ Intro: 'Intro' }));
+jest.mock('../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+jest.mock('../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
-jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));
+jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture'), saveDesktop: jest.fn() }));
 jest.mock('../screens/DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
 jest.mock('../screens/PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));
 jest.mock('../screens/ScanScreen', () => ({ ScanScreen: 'ScanScreen' }));
@@ -38,18 +55,19 @@ const fakeConnection = (request: jest.Mock) => ({
 }) as unknown as Connection;
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-type Node = { type?: unknown; props?: { title?: string; children?: unknown; disabled?: boolean; onPress?: () => void } };
+type Node = { type?: unknown; props?: { title?: string; children?: unknown; send?: unknown; disabled?: boolean; accessibilityRole?: string; accessibilityLabel?: string; onPress?: () => void } };
 function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
   if (Array.isArray(tree)) return tree.map((n) => find(n, match)).find(Boolean);
   if (!tree || typeof tree !== 'object') return undefined;
   const node = tree as Node;
-  return match(node) ? node : find(node.props?.children, match);
+  // The shallow harness does not render ComposerBar, so visit its caller-owned action slot.
+  return match(node) ? node : find(node.props?.children, match) ?? find(node.props?.send, match);
 }
 const button = (node: unknown, title: string) => find(node, (n) => n.type === 'Button' && n.props?.title === title)?.props;
 const press = (node: unknown, title: string) => button(node, title)!.onPress!();
 function choose(connection: Connection, next: PermissionMode, mode: PermissionMode = 'normal') {
   state = [{ value: true, set: jest.fn() }];
-  const node = PermissionPicker({ agentId: 'a1', mode, connection, generation: connection.generation });
+  const node = PermissionPicker({ agentId: 'a1', mode, connection, generation: connection.generation, summary: null });
   press(node, strings.mode[next]);
   return node;
 }
@@ -87,13 +105,14 @@ function reconnect(connection: Connection, old = Socket.last) {
 const originalWebSocket = globalThis.WebSocket;
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(useWindowDimensions).mockReturnValue({ width: 599, height: 800, scale: 1, fontScale: 1 });
   jest.useFakeTimers();
   state = [];
   Socket.all = [];
   cleanup = () => {};
   jest.mocked(useState).mockImplementation(((initial?: unknown) => {
     const slot = state.shift();
-    return slot ? [slot.value, slot.set] : [initial, jest.fn()];
+    return slot ? [slot.value, slot.set] : [typeof initial === 'function' ? initial() : initial, jest.fn()];
   }) as typeof useState);
   jest.mocked(useRef).mockImplementation(((current: unknown) => ({ current })) as typeof useRef);
   jest.mocked(useLayoutEffect).mockImplementation((mount) => { cleanup = mount() || (() => {}); });
@@ -200,9 +219,9 @@ const agent: Agent = { id: 'a1', cwd: '/workspace', title: 'Current', state: 're
 function screen(connection: Connection, current?: Agent, draft = 'Read the current task') {
   state = [ { value: { running: true, omitted: 0, epoch: 1, items: [] }, set: jest.fn() },
     { value: undefined, set: jest.fn() }, { value: draft, set: jest.fn() } ];
-  return AgentScreen({ agentId: 'a1', title: 'Current', gone: false, status: 'connected', agent: current,
+  return AgentScreen({ agentId: 'a1', gone: false, status: 'connected', agent: current,
     inventoryGeneration: current && connection.generation,
-    connection, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
+    connection, listen: () => () => {}, onDropDialog: jest.fn() });
 }
 
 test('prompt and stop both use the current selected agent connection', () => {
@@ -262,25 +281,7 @@ test('App clears only the reconnecting desktop queue and rebuilds it from replay
   ];
   jest.mocked(listDesktops).mockResolvedValue(saved);
   jest.mocked(readToken).mockResolvedValue('fixture');
-  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
-  let slot = 0;
-  const hooks: unknown[] = [];
-  type Change = unknown | ((previous: unknown) => unknown);
-  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
-    const i = slot++;
-    if (!(i in hooks)) hooks[i] = initial;
-    return [hooks[i], (update: Change) => { hooks[i] = typeof update === 'function' ? update(hooks[i]) : update; }];
-  }) as typeof useState);
-  jest.mocked(useRef).mockImplementation(((initial: unknown) => {
-    const i = slot++;
-    if (!(i in hooks)) hooks[i] = { current: initial };
-    return hooks[i];
-  }) as typeof useRef);
-  const mounted: ReturnType<Parameters<typeof useEffect>[0]>[] = [];
-  jest.mocked(useEffect).mockImplementation((effect) => { mounted.push(effect()); });
-  const render = () => { slot = 0; return App(); };
-  render();
-  jest.mocked(useEffect).mockImplementation(() => {});
+  const { render, mounted } = mountApp();
   await flush();
   const [a, b] = Socket.all;
   a.opened();
@@ -307,6 +308,73 @@ test('App clears only the reconnecting desktop queue and rebuilds it from replay
   for (const cleanup of mounted) cleanup?.();
 });
 
+function mountApp() {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  let slot = 0;
+  const hooks: unknown[] = [];
+  type Change = unknown | ((previous: unknown) => unknown);
+  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
+    const i = slot++;
+    if (!(i in hooks)) hooks[i] = initial;
+    return [hooks[i], (update: Change) => { hooks[i] = typeof update === 'function' ? update(hooks[i]) : update; }];
+  }) as typeof useState);
+  jest.mocked(useRef).mockImplementation(((initial: unknown) => {
+    const i = slot++;
+    if (!(i in hooks)) hooks[i] = { current: initial };
+    return hooks[i];
+  }) as typeof useRef);
+  const mounted: ReturnType<Parameters<typeof useEffect>[0]>[] = [];
+  jest.mocked(useEffect).mockImplementation((effect) => { mounted.push(effect()); });
+  const render = () => { slot = 0; return App(); };
+  render();
+  jest.mocked(useEffect).mockImplementation(() => {});
+  return { render, mounted };
+}
+
+test.each(['linked', 'rejected', 'save failed'] as const)('App pairing outcome: %s', async (result) => {
+  jest.mocked(listDesktops).mockResolvedValue([]);
+  const desktop = { id: 'd', name: 'Mac', host: '100.64.0.1', port: 47615 };
+  const { render, mounted } = mountApp();
+  const screen = (type: unknown) => find(render(), (node) => node.type === type);
+  const scan = () => screen(ScanScreen)?.props as unknown as Parameters<typeof ScanScreen>[0];
+  try {
+    await flush();
+    const select = screen(DesktopsScreen)?.props as unknown as Parameters<typeof DesktopsScreen>[0];
+    select.onPair();
+    scan().onPair({ name: desktop.name, host: desktop.host, port: desktop.port, code: 'fixture' });
+    const socket = Socket.last;
+    socket.onopen!();
+    if (result === 'rejected') socket.onclose!({ code: 1006 });
+    else {
+      if (result === 'save failed') jest.mocked(saveDesktop).mockRejectedValueOnce(new Error('storage unavailable'));
+      else jest.mocked(listDesktops).mockResolvedValue([desktop]);
+      socket.receive({ id: '1', result: { token: 'token', device: { id: 'd' }, desktop: { name: 'Mac', version: '1' } } });
+    }
+    await flush();
+    expect(screen(DesktopScreen)).toBeUndefined();
+    expect(jest.mocked(saveDesktop).mock.calls).toEqual(result === 'rejected' ? [] : [[desktop, 'token']]);
+    const welcome = screen(PairedScreen);
+    expect(welcome).toBeDefined();
+    const content = PairedScreen(welcome!.props as unknown as Parameters<typeof PairedScreen>[0]);
+    const pressOutcome = (label: string) => find(content, (node) => node.props?.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === label)!.props!.onPress!();
+    if (result === 'linked') {
+      pressOutcome('Abrir escritorio');
+      expect(screen(DesktopScreen)?.props).toMatchObject({ name: 'Mac', status: 'connected', selectedAgent: undefined, showDesktops: false });
+    } else {
+      const error = result === 'rejected' ? strings.status['closed:pairing_failed'] : strings.saveFailed;
+      expect(find(content, (node) => node.type === 'Text' && node.props?.children === error)).toBeDefined();
+      pressOutcome('Volver a escanear');
+      expect(screen(ScanScreen)).toBeDefined();
+      expect(Socket.all).toHaveLength(1);
+      scan().onPair({ name: desktop.name, host: desktop.host, port: desktop.port, code: 'new-fixture' });
+      expect(Socket.all).toHaveLength(2);
+    }
+  } finally {
+    for (const cleanup of mounted) cleanup?.();
+  }
+});
+
 test('prompt rejects JSON escaping growth despite passing the raw text cap', () => {
   const connection = connected();
   const draft = '\n'.repeat(600_000);
@@ -324,15 +392,18 @@ test('new socket subscribes anew and only its own cleanup can unsubscribe', () =
     const { method, params } = JSON.parse(frame);
     return [method, params];
   });
-  screen(connection, agent);
-  const leaveOld = effects.shift()!();
+  const mount = () => {
+    screen(connection, agent);
+    const cleanups = effects.splice(0).map((effect) => effect());
+    return () => cleanups.forEach((leave) => leave?.());
+  };
+  const leaveOld = mount();
   expect(methods()).toEqual([['subscribe', { agentId: 'a1' }]]);
   reconnect(connection);
-  leaveOld?.();
-  screen(connection, agent);
-  const leaveNew = effects.shift()!();
+  leaveOld();
+  const leaveNew = mount();
   expect(methods()).toEqual([['subscribe', { agentId: 'a1' }]]);
-  leaveNew?.();
+  leaveNew();
   expect(methods()).toEqual([['subscribe', { agentId: 'a1' }], ['unsubscribe', { agentId: 'a1' }]]);
   connection.close();
 });
@@ -408,16 +479,80 @@ test('pair increments generation before the connected callback can request inven
 test.each([0, 1])('prompt UI enforces 900,000 raw UTF-8 bytes plus %i', (overflow) => {
   const connection = connected();
   const text = '😀'.repeat(225_000) + 'x'.repeat(overflow);
-  const problem = jest.fn();
-  state = [undefined, undefined, text, false, false, undefined]
-    .map((value, index) => ({ value, set: index === 5 ? problem : jest.fn() }));
-  const tree = AgentScreen({ agentId: 'a1', title: agent.title, agent, gone: false, status: 'connected', connection,
-    inventoryGeneration: connection.generation, listen: () => () => {}, onBack: jest.fn(), onDropDialog: jest.fn() });
-  press(tree, strings.steer);
-  expect(problem.mock.calls).toEqual([[overflow ? strings.promptTooLong : undefined]]);
+  let problem: unknown;
+  const setProblem = jest.fn((next: unknown) => { problem = next; });
+  const render = () => {
+    state = [undefined, undefined, text, false, false, problem]
+      .map((value, index) => ({ value, set: index === 5 ? setProblem : jest.fn() }));
+    return AgentScreen({ agentId: 'a1', agent, gone: false, status: 'connected', connection,
+      inventoryGeneration: connection.generation, listen: () => () => {}, onDropDialog: jest.fn() });
+  };
+  press(render(), strings.steer);
+  expect(setProblem).toHaveBeenCalledTimes(1);
+  expect(Boolean(find(render(), (node) => node.props?.children === strings.promptTooLong))).toBe(Boolean(overflow));
   expect(Socket.last.sent.slice(1).map((frame) => {
     const { id, method, params } = JSON.parse(frame);
     return [id, method, params.agentId, new TextEncoder().encode(params.text).length];
   })).toEqual(overflow ? [] : [['2', 'prompt', 'a1', 900_000]]);
   connection.close();
+});
+
+const switcherWorkspaces = () => {
+  const second = { ...agent, id: 'a2', title: 'Second agent', light: 'needs_you' as const };
+  const other = { ...agent, id: 'a3', title: 'Other agent', light: 'idle' as const };
+  return [
+    { id: 'w', name: 'Workspace', root: '/workspace', tabs: [
+      { id: 't1', title: 'Current tab', started: true, agents: [agent] },
+      { id: 't2', title: 'Second tab', started: true, agents: [second] },
+      { id: 't3', title: 'Empty started tab', started: true, agents: [] },
+    ] },
+    { id: 'o', name: 'Other workspace', root: '/other', tabs: [{ id: 't4', title: 'Other tab', started: true, agents: [other] }] },
+  ];
+};
+function sessionWithDrawer(connection: Connection, onOpenDrawer = jest.fn(), onOpen = jest.fn(), drawerOpen = false) {
+  state = [{ value: { generation: connection.generation, workspaces: switcherWorkspaces() }, set: jest.fn() }];
+  const desktop = DesktopScreen({ name: 'Mac', status: 'connected', connection, listen: () => () => {},
+    dialogs: new Map(), selectedAgent: agent, onBack: jest.fn(), onOpen, onOpenDrawer, onDropDialog: jest.fn(), drawerOpen });
+  return {
+    agentScreen: () => AgentScreen(find(desktop, (node) => node.type === AgentScreen)!.props as unknown as Parameters<typeof AgentScreen>[0]),
+    drawer: () => WorkspaceDrawer(find(desktop, (node) => node.type === WorkspaceDrawer)!.props as unknown as Parameters<typeof WorkspaceDrawer>[0]),
+  };
+}
+
+test('the header workspace chip opens the desktop drawer without switching the agent', () => {
+  const request = jest.fn();
+  const onOpenDrawer = jest.fn();
+  const onOpen = jest.fn();
+  const tree = sessionWithDrawer(fakeConnection(request), onOpenDrawer, onOpen).agentScreen();
+  const labelled = (label: string) => find(tree, (node) =>
+    (node.props as { accessibilityLabel?: string } | undefined)?.accessibilityLabel === label);
+  expect(labelled('Other tab')).toBeUndefined();
+  labelled(strings.switchWorkspace)!.props!.onPress!();
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
+test.each([599, 600])('at %i dp started sessions are available in the drawer, not in the agent header', (width) => {
+  jest.mocked(useWindowDimensions).mockReturnValue({ width, height: 800, scale: 1, fontScale: 1 });
+  const onOpen = jest.fn();
+  const { agentScreen, drawer } = sessionWithDrawer(fakeConnection(jest.fn()), jest.fn(), onOpen, true);
+  const labelled = (tree: unknown, label: string) => find(tree, (node) => node.props?.accessibilityLabel === label);
+  expect(labelled(agentScreen(), 'Second tab')).toBeUndefined();
+  const menu = drawer();
+  expect(labelled(menu, 'Current tab')?.props).toMatchObject({ accessibilityState: { selected: true } });
+  expect(labelled(menu, 'Empty started tab')?.props).toMatchObject({ disabled: true });
+  expect(labelled(menu, 'Other tab')).toBeUndefined();
+  expect(labelled(menu, 'Empty started tab · Sin iniciar')).toBeUndefined();
+  labelled(menu, 'Second tab')!.props!.onPress!();
+  expect(onOpen.mock.calls).toEqual([[{ id: 'a2', title: 'Second agent' }]]);
+});
+
+test('the composer does not claim Idle or Working before the inventory arrives', () => {
+  const connection = fakeConnection(jest.fn());
+  const tree = AgentScreen({ agentId: agent.id, gone: false, status: 'connected',
+    connection, listen: () => () => {}, onDropDialog: jest.fn() });
+  const said = JSON.stringify(tree);
+  expect(said).not.toContain(`"${strings.light.idle}"`);
+  expect(said).not.toContain(`"${strings.light.working}"`);
 });

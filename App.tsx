@@ -1,41 +1,81 @@
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_400Regular_Italic } from '@expo-google-fonts/inter/400Regular_Italic';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
+import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
+import { Inter_800ExtraBold_Italic } from '@expo-google-fonts/inter/800ExtraBold_Italic';
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular';
+import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold';
+import { useFonts } from 'expo-font';
 import type { DevicePushToken } from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, SafeAreaView, StatusBar as NativeStatusBar, View } from 'react-native';
+import { AppState, BackHandler, Platform } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
+import { AppSettingsProvider } from './src/features/account';
+import { loadLanguage, saveLanguage } from './src/language';
 import type { Agent, Workspace } from './src/protocol';
 import { forgetWithPush, pushRegistrations } from './src/push';
 import type { PairingQr } from './src/qr';
 import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
+import { PairedScreen } from './src/screens/PairedScreen';
 import { PairingScreen } from './src/screens/PairingScreen';
 import { isDialogEvent, type Listen, type RemoteFrame } from './src/screens/remoteEvents';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
-import { strings } from './src/strings';
+import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
+import { Backdrop } from './src/ui/Backdrop';
+import { Intro } from './src/ui/Intro';
+import { font } from './src/ui/theme';
+import { checkForUpdate, type Update } from './src/update';
+
+const fonts = {
+  [font.regular.fontFamily]: Inter_400Regular,
+  [font.medium.fontFamily]: Inter_500Medium,
+  [font.semibold.fontFamily]: Inter_600SemiBold,
+  [font.bold.fontFamily]: Inter_700Bold,
+  [font.extrabold.fontFamily]: Inter_800ExtraBold,
+  [font.italic.fontFamily]: Inter_400Regular_Italic,
+  [font.extraboldItalic.fontFamily]: Inter_800ExtraBold_Italic,
+  [font.mono.fontFamily]: JetBrainsMono_400Regular,
+  [font.monoBold.fontFamily]: JetBrainsMono_700Bold,
+};
 
 type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
-  | { kind: 'desktop'; id: string; notice?: string }
-  | { kind: 'sessions'; workspace: Pick<Workspace, 'id' | 'name'>; generation: number }
+  | { kind: 'paired'; name: string; id: string }
+  | { kind: 'pairingError'; name: string; error: 'saveFailed' | Extract<ConnectionStatus, `closed:${string}`> }
+  | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
+  | { kind: 'desktopPicker' | 'account' }
+  | { kind: 'sessions'; workspace?: Pick<Workspace, 'id' | 'name'>; generation: number }
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } };
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
 type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
+  const [fontsLoaded] = useFonts(fonts);
   const [stack, setStack] = useState<Screen[]>([root]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const screen = stack[stack.length - 1];
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
   const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
+  const [message, setMessage] = useState<'loadFailed' | 'forgetFailed'>();
   const [notificationsOff, setNotificationsOff] = useState(false);
+  const [update, setUpdate] = useState<Update>();
+  const [language, setAppLanguage] = useState<Language>(currentLanguage);
+  const languageChosen = useRef(false);
+  const updateNotificationChannel = useRef<() => Promise<unknown>>(undefined);
+  const refreshPushRegistrations = useRef<() => void>(undefined);
   const connections = useRef(new Map<string, Connection>());
   const connected = useRef(new Map<Connection, number>());
   const onPushConnected = useRef<(connection: Connection, generation: number) => void>(undefined);
@@ -123,11 +163,11 @@ export default function App() {
             open.set(desktop.id, connection);
             connection.start();
           } catch {
-            if (active) setMessage(strings.loadFailed);
+            if (active) setMessage('loadFailed');
           }
         }));
       } catch {
-        if (active) setMessage(strings.loadFailed);
+        if (active) setMessage('loadFailed');
       } finally {
         if (active) setLoading(false);
       }
@@ -154,8 +194,11 @@ export default function App() {
     const authenticated = connected.current;
     let active = true;
     let unsubscribe: (() => void) | undefined;
-    // Notifications are optional: loading native push support must not block desktop access.
-    void Promise.all([import('expo-constants'), import('expo-notifications')]).then(([{ default: Constants }, Notifications]) => {
+    // Load native modules lazily; Jest's VM cannot run dynamic import. The promise catches load errors.
+    void Promise.resolve().then(() => [
+      require('expo-constants') as typeof import('expo-constants'),
+      require('expo-notifications') as typeof import('expo-notifications'),
+    ] as const).then(([{ default: Constants }, Notifications]) => {
       if (!active) return;
       let started = false;
       let expoToken: string | undefined;
@@ -171,8 +214,9 @@ export default function App() {
       const responseListener = Notifications.addNotificationResponseReceivedListener(({ actionIdentifier, notification }) => {
         const kind = notification.request.content.data?.kind;
         if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || (kind !== 'needs_you' && kind !== 'finished')) return;
-        if (pairing.current && writing.current) return; // Completing the save already returns to Desktops.
+        if (pairing.current && writing.current) return; // Let the save reach its outcome screen.
         closePairing();
+        setDrawerOpen(false);
         setStack([root]);
       });
       unsubscribe = () => {
@@ -182,7 +226,7 @@ export default function App() {
       };
 
       function register(targets: Iterable<readonly [Connection, number]>) {
-        for (const { desktop, generation, params } of pushRegistrations(targets, expoToken)) {
+        for (const { desktop, generation, params } of pushRegistrations(targets, expoToken, currentLanguage)) {
           if (desktop === forgetting.current) continue;
           void desktop.request('register_push', params, { generation }).catch(() => {});
         }
@@ -210,9 +254,10 @@ export default function App() {
         started = true;
         void (async () => {
           if (Platform.OS === 'android') {
-            await Notifications.setNotificationChannelAsync('default', {
+            updateNotificationChannel.current = () => Notifications.setNotificationChannelAsync('default', {
               name: strings.notificationsChannel, importance: Notifications.AndroidImportance.HIGH,
             });
+            await updateNotificationChannel.current();
           }
           if (!active) return;
           let permission = await Notifications.getPermissionsAsync();
@@ -230,6 +275,7 @@ export default function App() {
         })().catch(() => { if (active) setNotificationsOff(true); });
       }
 
+      refreshPushRegistrations.current = () => register(authenticated);
       onPushConnected.current = onConnected;
       for (const [connection, generation] of authenticated) onConnected(connection, generation);
     }).catch(() => {
@@ -240,6 +286,8 @@ export default function App() {
     return () => {
       active = false;
       onPushConnected.current = undefined;
+      updateNotificationChannel.current = undefined;
+      refreshPushRegistrations.current = undefined;
       unsubscribe?.();
     };
   }, [closePairing]);
@@ -256,12 +304,16 @@ export default function App() {
   }
 
   const back = useCallback(() => {
+    if (drawerOpen) {
+      setDrawerOpen(false);
+      return true;
+    }
     if (screen.kind === 'desktops') return false;
     if (writing.current) return true;
     closePairing();
     setStack((current) => current.length > 1 ? current.slice(0, -1) : current);
     return true;
-  }, [closePairing, screen.kind]);
+  }, [closePairing, drawerOpen, screen.kind]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
@@ -281,7 +333,14 @@ export default function App() {
       onStatus: (status) => {
         state = { ...state, status };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
-        else if (pairing.current === connection) setStack([root, { kind: 'pairing', name, status }]);
+        else if (pairing.current === connection && !writing.current) {
+          if (status === 'closed:pairing_failed' || status === 'closed:revoked' || status === 'closed:unsupported_protocol') {
+            pairing.current = null;
+            setStack([root, { kind: 'pairingError', name, error: status }]);
+          } else {
+            setStack([root, { kind: 'pairing', name, status }]);
+          }
+        }
         updateConnection(connection, status);
       },
       onEvent: (frame) => dispatch(connection, frame),
@@ -304,14 +363,14 @@ export default function App() {
             savedId = id;
             showState(id, state);
             setDesktops(saved);
+            setStack([root, { kind: 'paired', name, id }]);
           } catch {
             if (pairing.current !== connection) return;
             connection.close();
-            setMessage(strings.saveFailed);
+            setStack([root, { kind: 'pairingError', name, error: 'saveFailed' }]);
           } finally {
             if (pairing.current === connection) {
               pairing.current = null;
-              setStack([root]);
               setBusy(false);
             }
             writing.current = false;
@@ -338,9 +397,10 @@ export default function App() {
           await forgetDesktop(id);
           closeSaved(id);
           setDesktops((saved) => saved.filter((desktop) => desktop.id !== id));
+          setStack((current) => current.some((route) => route.kind === 'desktop' && route.id === id) ? [root] : current);
         });
     } catch {
-      setMessage(strings.forgetFailed);
+      setMessage('forgetFailed');
     } finally {
       forgetting.current = undefined;
       writing.current = false;
@@ -355,64 +415,130 @@ export default function App() {
   const delivered = connection && dialogs.get(connection);
   const currentDialogs = delivered?.generation === connection?.generation ? delivered : undefined;
 
+  function changeLanguage(next: Language) {
+    languageChosen.current = true;
+    setLanguage(next);
+    setAppLanguage(next);
+    void saveLanguage(next);
+  }
+
+  useEffect(() => {
+    void updateNotificationChannel.current?.().catch(() => {});
+    refreshPushRegistrations.current?.();
+  }, [language]);
+
+  useEffect(() => {
+    let active = true;
+    void loadLanguage().then((saved) => {
+      if (!active || languageChosen.current) return;
+      setLanguage(saved);
+      setAppLanguage(saved);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return; // Releases ship Android APKs only.
+    let active = true;
+    // Lazy require, as for push: Jest's VM cannot run dynamic import.
+    void Promise.resolve().then(() => {
+      const { default: Constants } = require('expo-constants') as typeof import('expo-constants');
+      // The release workflow sets android.versionCode to the build number in the release tag.
+      return checkForUpdate(Constants.expoConfig?.android?.versionCode);
+    }).then((found) => { if (active) setUpdate(found); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const [showIntro, setShowIntro] = useState(true);
+  const hasShell = !!(desktop && connection && state && screen.kind !== 'scan' && screen.kind !== 'pairing');
+  function showShellTab(kind: 'account' | 'desktopPicker') {
+    setStack((current) => {
+      const index = current.findIndex((route) => route.kind === 'desktop');
+      return index === -1 ? current : [...current.slice(0, index + 1), { kind }];
+    });
+  }
+
+  const desktopsContent = (currentDesktop?: { id: string; tabCount?: number }) => (
+    <DesktopsScreen
+      desktops={desktops} states={states} loading={loading} busy={busy} currentDesktop={currentDesktop}
+      message={message && strings[message]} notificationsOff={notificationsOff} update={update}
+      onForget={(id) => void forget(id)}
+      onOpen={(id) => {
+        if (writing.current || states.get(id)?.status !== 'connected') return;
+        setDrawerOpen(false);
+        setStack([root, { kind: 'desktop', id }]);
+      }}
+      onPair={() => {
+        if (writing.current) return;
+        setMessage(undefined);
+        setStack((current) => [...current, { kind: 'scan' }]);
+      }}
+    />
+  );
+
   return (
-    <SafeAreaView style={styles.app}>
+    <SafeAreaProvider>
+      <Backdrop />
       <StatusBar style="light" />
-      <View style={{ flex: 1, paddingTop: Platform.OS === 'android' ? NativeStatusBar.currentHeight : 0 }}>
-        {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
-          screen.kind === 'pairing' ? (
-            <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
-          ) : desktop && connection && state ? (
-            <DesktopScreen
-              key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
-              connection={connection} listen={listen} onBack={back}
-              dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
-              onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
-                event: 'dialog_closed', data: { agentId, requestId },
-              }, generation)}
-              notice={screen.kind === 'desktop' ? screen.notice : undefined}
-              selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
-              selectedHistory={screen.kind === 'sessions' ? {
-                workspace: screen.workspace, generation: screen.generation,
-                onResume: (agent) => setStack((current) => {
-                  if (current[current.length - 1] !== screen || connection.generation !== screen.generation) return current;
-                  const previous = current[current.length - 2];
-                  if (previous.kind !== 'desktop') return current;
-                  return agent
-                    ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
-                    : [...current.slice(0, -2), { ...previous, notice: strings.openingOnDesktop }];
-                }),
-              } : undefined}
-              onHistory={(workspace, generation) => setStack((current) => {
-                const last = current[current.length - 1];
-                return last.kind === 'desktop' && last.id === desktop.id && generation === connection.generation
-                  ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'sessions', workspace, generation }]
-                  : current;
-              })}
-              onOpen={(agent) => setStack((current) => {
-                const last = current[current.length - 1];
-                return last.kind === 'desktop'
-                  ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
-                  : current;
-              })}
-            />
-          ) : (
-            <DesktopsScreen
-              desktops={desktops} states={states} loading={loading} busy={busy} message={message}
-              notificationsOff={notificationsOff}
-              onForget={(id) => void forget(id)}
-              onOpen={(id) => {
-                if (writing.current || states.get(id)?.status !== 'connected') return;
-                setStack((current) => current.length === 1 ? [...current, { kind: 'desktop', id }] : current);
-              }}
-              onPair={() => {
-                if (writing.current) return;
-                setMessage(undefined);
-                setStack((current) => current.length === 1 ? [...current, { kind: 'scan' }] : current);
-              }}
-            />
-          )}
-      </View>
-    </SafeAreaView>
+      {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
+        <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
+          accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
+          {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
+            screen.kind === 'pairing' ? (
+              <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
+            ) : screen.kind === 'paired' ? (
+              <PairedScreen name={screen.name} status={states.get(screen.id)?.status ?? 'closed'}
+                onOpen={() => setStack([root, { kind: 'desktop', id: screen.id }])} />
+            ) : screen.kind === 'pairingError' ? (
+              <PairedScreen name={screen.name} error={screen.error === 'saveFailed' ? strings.saveFailed : strings.status[screen.error]}
+                onRetry={() => setStack([root, { kind: 'scan' }])} onCancel={back} />
+            ) : desktop && connection && state ? (
+              <DesktopScreen
+                key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
+                connection={connection} listen={listen} onBack={back}
+                drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
+                showDesktops={screen.kind === 'desktopPicker'}
+                desktopsContent={(tabCount) => desktopsContent({ id: desktop.id, tabCount })}
+                onDesktops={() => showShellTab('desktopPicker')}
+                showAccount={screen.kind === 'account'} onAccount={() => showShellTab('account')}
+                dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
+                onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
+                  event: 'dialog_closed', data: { agentId, requestId },
+                }, generation)}
+                notice={screen.kind === 'desktop' && screen.notice ? strings[screen.notice] : undefined}
+                selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
+                selectedHistory={screen.kind === 'sessions' ? {
+                  workspace: screen.workspace, generation: screen.generation,
+                  onResume: (agent) => setStack((current) => {
+                    if (current[current.length - 1] !== screen || connection.generation !== screen.generation) return current;
+                    const previous = current[current.length - 2];
+                    // History opens from the bottom menu in the shell or in an agent.
+                    const home = current.findIndex((route) => route.kind === 'desktop');
+                    if ((previous.kind !== 'desktop' && previous.kind !== 'agent') || home === -1) return current;
+                    return agent
+                      ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
+                      : [...current.slice(0, home), { kind: 'desktop', id: desktop.id, notice: 'openingOnDesktop' }];
+                  }),
+                } : undefined}
+                onHistory={(workspace, generation) => setStack((current) => {
+                  const last = current[current.length - 1];
+                  if (generation !== connection.generation) return current;
+                  if (last.kind === 'agent') return [...current, { kind: 'sessions', workspace, generation }];
+                  if (last.kind !== 'desktop' && last.kind !== 'desktopPicker' && last.kind !== 'account') return current;
+                  return [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }];
+                })}
+                onOpen={(agent) => setStack((current) => {
+                  const last = current[current.length - 1];
+                  if (last.kind === 'agent') return [...current.slice(0, -1), { kind: 'agent', agent }];
+                  return last.kind === 'desktop'
+                    ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
+                    : current;
+                })}
+              />
+            ) : desktopsContent()}
+        </SafeAreaView>
+      </AppSettingsProvider>}
+      {showIntro && <Intro fontsLoaded={fontsLoaded} language={language} onDone={() => setShowIntro(false)} />}
+    </SafeAreaProvider>
   );
 }

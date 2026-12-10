@@ -1,0 +1,540 @@
+import { act } from 'react';
+import { Animated, Text } from 'react-native';
+import { createRoot, type Root } from 'test-renderer';
+import { RemoteError, type Connection } from '../../../connection';
+import type { Composer as ComposerState } from '../../../protocol';
+import { language, setLanguage } from '../../../strings';
+import { useReducedMotion } from '../../../ui/useReducedMotion';
+import { useState } from 'react';
+import {
+  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+} from '..';
+import { EffortSurge, surgeLevel } from '../EffortSurge';
+import { openFile, pickFiles } from '../pickers';
+
+jest.mock('react-native', () => {
+  // A stand-in Animated value: setValue is observable and interpolations keep their config.
+  class Value {
+    value: number;
+    constructor(value: number) { this.value = value; }
+    setValue(value: number) { this.value = value; }
+    interpolate(config: object) { return { animated: this, config }; }
+  }
+  const animation = () => ({ start: jest.fn(), stop: jest.fn() });
+  return {
+    Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
+    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+    PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+    Animated: {
+      View: 'AnimatedView', Value,
+      timing: jest.fn(animation), spring: jest.fn(animation), loop: jest.fn(animation),
+    },
+    Easing: { linear: (n: number) => n },
+  };
+});
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg',
+  Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop' }));
+jest.mock('../../../ui/Icon', () => ({ Icon: 'Icon' }));
+jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn() }));
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
+}));
+// The native pickers and file reads are replaced; the upload protocol runs for real against `request`.
+jest.mock('../pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+
+const NOW = Date.UTC(2026, 6, 15, 12, 0);
+const gpt = { id: 'gpt-5.5', name: 'gpt-5.5', provider: 'openai-codex' };
+const mini = { id: 'gpt-5.4-mini', name: 'gpt-5.4-mini', provider: 'openai-codex' };
+const opus = { id: 'claude-opus-4.7', name: 'claude-opus-4.7', provider: 'anthropic' };
+// The desktop's composer state as a snapshot sends it; tests re-render with the next patch's state.
+const desktop: ComposerState = {
+  models: [gpt, mini, opus], model: gpt,
+  thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'], thinkingLevel: 'medium',
+  context: { tokens: 54_400, window: 128_000, percent: 43 }, compacting: false,
+  plan: { name: 'plus', windows: [
+    { label: '5-hour limit', percent: 64, resetsAt: NOW + (2 * 60 + 5) * 60_000 },
+    { label: 'Weekly limit', percent: 27, resetsAt: NOW + (4 * 24 + 3) * 3_600_000 },
+  ] },
+};
+const request = jest.fn();
+const connection = { generation: 1, request } as unknown as Connection;
+
+function Harness({ composer, generation = 1 }: { composer: ComposerState; generation?: number }) {
+  const attachments = useAttachments({ agentId: 'a1', connection, generation });
+  const [menu, setMenu] = useState(false);
+  const live = useLiveComposer({ composer, agentId: 'a1', connection, generation: 1 });
+  return <>
+    <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
+    <AttachSheet visible={menu} onClose={() => setMenu(false)}
+      onPick={(source) => { setMenu(false); void attachments.attach(source); }} />
+    <ComposerBar model={composer.model?.name} effort={composer.thinkingLevels ? live.level : undefined}
+      context={composer.context} onAttach={() => setMenu(true)} attaching={attachments.picking}
+      attachDisabled={attachments.unsupported}
+      onModelPress={() => live.setSheet('model')}
+      onContextPress={() => live.setSheet('context')}
+      permission={<Text>Caller permission slot</Text>} send={<Text>Caller send slot</Text>} />
+    <ModelEffortSheet visible={live.sheet === 'model'} composer={composer} level={live.level}
+      modelPending={live.modelPending} error={live.errorFor('model')}
+      onSelectModel={live.selectModel} onSelectLevel={live.selectLevel} onClose={() => live.setSheet(null)} />
+    <ContextSheet visible={live.sheet === 'context'} composer={composer} compacting={live.compacting}
+      error={live.errorFor('context')} onCompact={() => void live.compact()} onClose={() => live.setSheet(null)} />
+  </>;
+}
+
+let root: Root;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  root = createRoot({ textComponentTypes: ['Text'] });
+  jest.useFakeTimers({ now: NOW });
+  jest.clearAllMocks();
+  // The desktop accepts every request.
+  request.mockReset().mockResolvedValue({});
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  jest.useRealTimers();
+  setLanguage('es');
+});
+
+const render = (composer = desktop, generation = 1) =>
+  act(() => root.render(<Harness composer={composer} generation={generation} />));
+const settle = () => act(async () => {});
+const labels = () => root.container.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+const press = (label: string) => {
+  const target = root.container.queryAll((node) => node.type === 'Pressable' &&
+    (node.props.accessibilityLabel === label || node.props.accessibilityLabel == null &&
+      node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0));
+  expect(target).toHaveLength(1);
+  act(() => { target[0].props.onPress(); });
+};
+const finishPreviewAction = () => act(async () => { await jest.runAllTimersAsync(); });
+
+test('one merged button opens the model and effort sheet and reflects both selections', async () => {
+  expect(language).toBe('es');
+  render();
+  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
+  expect(labels()).not.toContain('Simulado');
+  expect(buttonLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%']);
+  press('Modelo: gpt-5.5 · Medio');
+  expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini', 'claude-opus-4.7']));
+  expect(labels()).not.toContain('Simulado');
+  press('gpt-5.4-mini · openai-codex');
+  expect(request).toHaveBeenLastCalledWith('set_model',
+    { agentId: 'a1', model: 'gpt-5.4-mini', provider: 'openai-codex' }, { generation: 1 });
+  await settle();
+  // The model changes with the desktop's next state.
+  render({ ...desktop, model: mini });
+  press('alto');
+  expect(request).toHaveBeenLastCalledWith('set_thinking_level', { agentId: 'a1', level: 'high' }, { generation: 1 });
+  await settle();
+  press('Cerrar');
+  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
+  expect(labels()).not.toContain('gpt-5.5');
+  press('Modelo: gpt-5.4-mini · Alto');
+  expect(labels()).toContain('Modelo y esfuerzo');
+});
+
+const slider = () => {
+  const matches = root.container.queryAll((node) => node.props.accessibilityRole === 'adjustable');
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const openSlider = () => {
+  render();
+  press('Modelo: gpt-5.5 · Medio');
+};
+const layoutTrack = (width: number) => act(() => slider().props.onLayout({ nativeEvent: { layout: { width } } }));
+const expectEffort = (label: string) => {
+  expect(slider().props.accessibilityValue).toEqual({ text: label });
+  expect(buttonLabels()).toContain(`Modelo: gpt-5.5 · ${label}`);
+};
+
+test('the sheet has six ordered slider stops and only models remain radio chips', () => {
+  setLanguage('en');
+  render();
+  press('Model: gpt-5.5 · Medium');
+  expect(slider().props).toMatchObject({ accessibilityLabel: 'Effort', accessibilityValue: { text: 'Medium' } });
+  const stops = ['off', 'min', 'low', 'med', 'high', 'xhigh'];
+  expect(labels().filter((label) => stops.includes(label))).toEqual(stops);
+  expect(root.container.queryAll((node) => node.props.accessibilityRole === 'radio')
+    .map(({ props }) => props.accessibilityLabel)).toEqual([
+    'gpt-5.5 · openai-codex', 'gpt-5.4-mini · openai-codex', 'claude-opus-4.7 · anthropic',
+  ]);
+});
+
+test('a label and adjustable actions update the selected effort and the composer button', () => {
+  openSlider();
+  press('mín');
+  expectEffort('Mínimo');
+  const adjust = (actionName: string) => act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName } }));
+  expect(slider().props.accessibilityActions).toEqual([{ name: 'increment' }, { name: 'decrement' }]);
+  adjust('increment');
+  expectEffort('Bajo');
+  adjust('decrement');
+  expectEffort('Mínimo');
+  adjust('decrement');
+  expectEffort('Desactivado');
+  adjust('decrement');
+  expectEffort('Desactivado');
+  press('m.alto');
+  adjust('increment');
+  expectEffort('Muy alto');
+});
+
+test('the headline, detail and header icon follow the selected effort', () => {
+  openSlider();
+  const header = () => root.container.queryAll((node) => node.props.testID === 'effort-header')[0];
+  const icon = () => header()?.queryAll((node) => node.type === 'Icon').map(({ props }) => props.name);
+  expect(labels()).toEqual(expect.arrayContaining(['Equilibrado', 'Razona sin demorarse']));
+  expect(icon()).toEqual(['brain']);
+  press('no');
+  expect(labels()).toEqual(expect.arrayContaining(['Sin razonamiento', 'Responde al instante: la opción más rápida y la que menos consume']));
+  expect(labels()).not.toContain('Equilibrado');
+  expect(icon()).toEqual(['moon']);
+});
+
+type Interpolation = { animated: { value: number }; config: { inputRange: number[]; outputRange: number[] } };
+// Evaluates a mocked interpolation like Animated does with clamped extrapolation at both ends.
+const valueOf = (node: unknown): number => {
+  if (typeof node === 'number') return node;
+  const { animated, config } = node as Interpolation;
+  const { inputRange: inputs, outputRange: outputs } = config;
+  const x = Math.min(inputs[inputs.length - 1], Math.max(inputs[0], animated.value));
+  const i = Math.max(1, inputs.findIndex((input) => input >= x));
+  const span = inputs[i] - inputs[i - 1];
+  return span ? outputs[i - 1] + (outputs[i] - outputs[i - 1]) * (x - inputs[i - 1]) / span : outputs[i];
+};
+const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id);
+const flat = (style: unknown): Record<string, unknown> => Array.isArray(style)
+  ? Object.assign({}, ...style.map(flat)) : (style ?? {}) as Record<string, unknown>;
+const translateX = (id: string) => {
+  const [node] = byId(id);
+  return valueOf((flat(node.props.style).transform as { translateX: unknown }[])[0].translateX);
+};
+// Knob offset from its rest inset, the fill's shift and its counter-shifted gradient.
+const geometry = () => ({ knob: translateX('effort-knob'), fill: translateX('effort-fill'), paint: translateX('effort-fill-paint') });
+const header = () => root.container.queryAll((node) => node.props.testID === 'effort-header')[0]
+  .queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+const drag = (from: number, moves: number[]) => {
+  act(() => slider().props.onPanResponderGrant({ nativeEvent: { locationX: from } }));
+  for (const x of moves) act(() => slider().props.onPanResponderMove({}, { dx: x - from }));
+};
+const release = (from: number, x: number) => act(() => slider().props.onPanResponderRelease({}, { dx: x - from }));
+const springs = () => jest.mocked(Animated.spring).mock.calls.map(([, config]) => config);
+const beats = () => ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'surge-wink', 'effort-shake']
+  .filter((id) => byId(id).some((node) => id !== 'effort-shake' || flat(node.props.style).transform));
+
+// Track 300 wide: the knob travels 260 dp and the stops sit 52 dp apart, from x = 20 (off) to 280 (xhigh).
+test('dragging moves the knob and fill with the finger and springs to the nearest stop on release', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  expect(geometry()).toEqual({ knob: 156, fill: -104, paint: 104 });
+  drag(176, [126]);
+  expect(geometry()).toEqual({ knob: 106, fill: -154, paint: 154 });
+  expect(header()).toContain('Razonamiento ligero');
+  expect(slider().props.accessibilityValue).toEqual({ text: 'Medio' });
+  drag(176, [126, 102]);
+  expect(geometry()).toEqual({ knob: 82, fill: -178, paint: 178 });
+  expect(springs()).toEqual([]);
+  release(176, 102);
+  expectEffort('Bajo');
+  expect(header()).toContain('Razonamiento ligero');
+  expect(springs()).toEqual([expect.objectContaining({ toValue: 0.4, stiffness: 170, damping: 19.5, mass: 1, useNativeDriver: true })]);
+  // The fill can't trail past the track's ends while the knob overshoots there.
+  drag(176, [400]);
+  expect(geometry()).toEqual({ knob: 260, fill: 0, paint: 0 });
+});
+
+test('touching the track or a stop label springs the knob and fill to that stop', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  drag(270, []);
+  release(270, 270);
+  expectEffort('Muy alto');
+  press('mín');
+  expectEffort('Mínimo');
+  expect(springs().map(({ toValue }) => toValue)).toEqual([1, 0.2]);
+  expect(jest.mocked(Animated.spring).mock.calls.every(([value]) => value === jest.mocked(Animated.spring).mock.calls[0][0])).toBe(true);
+});
+
+test('every slider and surge animation runs on the native driver and animates only transform or opacity', async () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  drag(176, [240, 280]);
+  release(176, 280);
+  await settle();
+  expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'effort-shake']);
+  const configs = [Animated.spring, Animated.timing].flatMap((animate) => jest.mocked(animate).mock.calls.map(([, config]) => config));
+  expect(configs.length).toBeGreaterThan(16);
+  expect(configs.every(({ useNativeDriver }) => useNativeDriver === true)).toBe(true);
+  const animated = (value: unknown) => typeof value === 'object' && value !== null && 'animated' in value;
+  const views = slider().queryAll((node) => node.type === 'AnimatedView');
+  expect(views.length).toBeGreaterThan(20);
+  for (const view of views) {
+    const props = Object.entries(flat(view.props.style)).filter(([, value]) => animated(value) ||
+      Array.isArray(value) && value.some((entry) => Object.values(entry).some(animated)));
+    for (const [prop] of props) expect(['opacity', 'transform']).toContain(prop);
+  }
+});
+
+test('each accepted change plays its level surge, none for off, and a new change restarts it', async () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  expect(beats()).toEqual([]);
+  const cases = [
+    ['mín', ['surge-comet'], 1100],
+    ['bajo', ['surge-comet', 'surge-flare'], 2100],
+    ['med', ['surge-comet', 'surge-flare', 'surge-core', 'effort-shake'], 2220],
+    ['alto', ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'effort-shake'], 3000],
+    ['m.alto', ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'effort-shake'], 3000],
+  ] as const;
+  let previous: { stop: jest.Mock } | undefined;
+  let beatsBefore: readonly string[] = [];
+  for (const [label, expected, duration] of cases) {
+    beatsBefore = beats();
+    const before = jest.mocked(Animated.timing).mock.results.length;
+    press(label);
+    // The surge waits for the desktop to accept the level.
+    expect(beats()).toEqual(previous ? beatsBefore : []);
+    await settle();
+    expect(beats()).toEqual(expected);
+    const runs = jest.mocked(Animated.timing).mock.calls.slice(before).map(([, config]) => config);
+    expect(runs).toEqual([expect.objectContaining({ duration, useNativeDriver: true })]);
+    if (previous) expect(previous.stop).toHaveBeenCalled();
+    previous = jest.mocked(Animated.timing).mock.results[before].value;
+  }
+  press('no');
+  expectEffort('Desactivado');
+  await settle();
+  expect(beats()).toEqual([]);
+  // Max adds the wink to xhigh's show.
+  expect(surgeLevel('off')).toBeNull();
+  expect(surgeLevel('max')).toEqual({ ...surgeLevel('xhigh'), wink: true });
+  act(() => root.render(<EffortSurge level={surgeLevel('max')!} clock={new Animated.Value(0)}
+    track={{ width: 300, height: 40, top: 2 }} center={{ x: 150, y: 22 }} />));
+  expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'surge-wink']);
+});
+
+test('reduced motion snaps instantly with no springs, surge or sparkle animations', () => {
+  openSlider();
+  layoutTrack(300);
+  expect(geometry()).toEqual({ knob: 156, fill: -104, paint: 104 });
+  drag(176, [240]);
+  expect(geometry()).toEqual({ knob: 220, fill: -40, paint: 40 });
+  release(176, 240);
+  expectEffort('Alto');
+  expect(geometry()).toEqual({ knob: 208, fill: -52, paint: 52 });
+  press('no');
+  expectEffort('Desactivado');
+  expect(geometry()).toEqual({ knob: 0, fill: -260, paint: 260 });
+  expect(beats()).toEqual([]);
+  expect(Animated.spring).not.toHaveBeenCalled();
+  expect(Animated.timing).not.toHaveBeenCalled();
+  expect(Animated.loop).not.toHaveBeenCalled();
+});
+
+test('motion uses staggered native sparkle loops', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  expect(Animated.loop).toHaveBeenCalledTimes(16);
+  const sparkleTimings = jest.mocked(Animated.timing).mock.calls.map(([, config]) => config);
+  expect([...new Set(sparkleTimings.map(({ duration }) => duration))].sort())
+    .toEqual([1400, 1660, 1920, 2180, 2440]);
+  expect(sparkleTimings.every(({ useNativeDriver }) => useNativeDriver)).toBe(true);
+  press('alto');
+  expect(Animated.loop).toHaveBeenCalledTimes(16);
+});
+
+const buttonLabels = () => root.container.queryAll((node) => node.type === 'Pressable')
+  .map((node) => node.props.accessibilityLabel);
+
+test('the expanded composer renders the caller-owned permission and send slots', () => {
+  render();
+  expect(labels()).toEqual(expect.arrayContaining(['Caller permission slot', 'Caller send slot']));
+});
+
+test('context and the plan windows show the desktop percentages and the time left until each reset', () => {
+  setLanguage('en');
+  render();
+  expect(labels()).toEqual(expect.arrayContaining(['43%']));
+  press('Context: 43%');
+  const tokens = new Intl.NumberFormat('en-US');
+  expect(labels()).toEqual(expect.arrayContaining([
+    'Context usage', 'Tokens used', 'Tokens available', 'Token limit',
+    tokens.format(54_400), tokens.format(128_000 - 54_400), tokens.format(128_000),
+    'Plan limits', 'plus', '5-hour limit', 'Weekly limit', '64%', '27%',
+    'Resets in 2 h 5 min', 'Resets in 4 d 3 h',
+  ]));
+  expect(labels()).not.toContain('Simulated');
+});
+
+test('compacting is opt-in, sends compact, and shows compacting until the desktop finishes', async () => {
+  render();
+  press('Contexto: 43%');
+  press('Compactar conversación');
+  expect(labels()).toContain('¿Compactar la conversación? El agente resumirá el historial en el escritorio.');
+  press('Cancelar');
+  expect(labels()).not.toContain('Confirmar compactación');
+  expect(request).not.toHaveBeenCalled();
+  press('Compactar conversación');
+  press('Confirmar compactación');
+  expect(request.mock.calls).toEqual([['compact', { agentId: 'a1' }, { generation: 1 }]]);
+  const compacting = () => root.container.queryAll((node) => node.type === 'Pressable' &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === 'Compactando…').length > 0);
+  expect(compacting()).toHaveLength(1);
+  expect(compacting()[0].props.disabled).toBe(true);
+  await settle();
+  render({ ...desktop, compacting: true });
+  expect(compacting()[0].props.disabled).toBe(true);
+  expect(labels()).toContain('43%');
+  render({ ...desktop, context: { tokens: 8_960, window: 128_000, percent: 7 } });
+  expect(compacting()).toHaveLength(0);
+  expect(labels()).toContain('Compactar conversación');
+  press('Cerrar');
+  expect(labels()).toContain('7%');
+  expect(labels()).not.toContain('Simulado');
+});
+
+// --- Attachments (docs/remote-protocol.md#uploads) ---
+
+const fileBytes = (size: number) => Uint8Array.from({ length: size }, (_, index) => index % 251);
+function pick(...files: { name: string; size: number }[]) {
+  jest.mocked(pickFiles).mockResolvedValueOnce(files.map(({ name }) => ({ uri: `file:///cache/${name}`, name })));
+  jest.mocked(openFile).mockImplementation((uri) => {
+    const { size } = files.find(({ name }) => uri.endsWith(`/${name}`))!;
+    return { size, read: async (offset, length) => fileBytes(Math.min(length, size - offset)), close: jest.fn() };
+  });
+}
+// A desktop with 4-byte chunks whose chunk answers wait until `release` is called.
+function uploadDesktop({ kind = 'image' as 'image' | 'file' } = {}) {
+  let next = 0;
+  const waiting: (() => void)[] = [];
+  request.mockImplementation((method: string, params: Record<string, unknown>) => {
+    if (method === 'upload_begin') return Promise.resolve({ uploadId: `u${++next}`, chunkSize: 4 });
+    if (method === 'upload_chunk') return new Promise((resolve) => waiting.push(() =>
+      resolve({ received: (params.offset as number) + atob(params.data as string).length })));
+    if (method === 'upload_end') return Promise.resolve({ kind, name: `stored-${params.uploadId}`, size: 8 });
+    return Promise.resolve({});
+  });
+  return { release: () => act(async () => { while (waiting.length) waiting.shift()!(); await Promise.resolve(); }) };
+}
+const attachFrom = async (source: string) => {
+  press('Adjuntar archivo');
+  expect(labels()).toEqual(expect.arrayContaining(['Adjuntar', 'Fotos', 'Cámara', 'Archivos']));
+  press(source);
+  await settle();
+};
+const calls = (method: string) => request.mock.calls.filter(([name]) => name === method);
+
+test('a picked file uploads at once in chunks, shows its progress, then how the desktop will send it', async () => {
+  const desktopUploads = uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Fotos');
+  expect(pickFiles).toHaveBeenCalledWith('library');
+  expect(calls('upload_begin')).toEqual([['upload_begin', { agentId: 'a1', name: 'foto.png', size: 8 }, { generation: 1 }]]);
+  expect(labels()).toEqual(expect.arrayContaining(['foto.png', 'Subiendo 0%']));
+  await desktopUploads.release();
+  expect(labels()).toContain('Subiendo 50%');
+  await desktopUploads.release();
+  await settle();
+  expect(calls('upload_chunk').map(([, params]) => [params.offset, atob(params.data).length])).toEqual([[0, 4], [4, 4]]);
+  expect(calls('upload_end')).toEqual([['upload_end', { uploadId: 'u1' }, { generation: 1 }]]);
+  // The chip takes the name the desktop stored and says it goes as an image.
+  expect(labels()).toEqual(expect.arrayContaining(['stored-u1', 'Imagen']));
+  expect(labels()).not.toContain('Simulado');
+});
+
+test("a desktop error stays on the chip with the desktop's message until it is removed", async () => {
+  request.mockImplementation((method: string) => method === 'upload_begin'
+    ? Promise.resolve({ uploadId: 'u1', chunkSize: 4 })
+    : method === 'upload_chunk' ? Promise.reject(new RemoteError('bad_request', 'Upload u1 continues at offset 4'))
+      : Promise.resolve({}));
+  render();
+  pick({ name: 'notas.txt', size: 8 });
+  await attachFrom('Archivos');
+  await settle();
+  expect(pickFiles).toHaveBeenCalledWith('files');
+  expect(labels()).toEqual(expect.arrayContaining(['notas.txt', 'Upload u1 continues at offset 4']));
+  press('Quitar notas.txt');
+  // The desktop still holds the half-sent upload: removing the chip cancels it there.
+  expect(calls('upload_cancel')).toEqual([['upload_cancel', { uploadId: 'u1' }, { generation: 1 }]]);
+  expect(labels()).not.toContain('notas.txt');
+});
+
+test('removing an uploading chip cancels the upload and sends no more chunks', async () => {
+  const desktopUploads = uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Cámara');
+  expect(pickFiles).toHaveBeenCalledWith('camera');
+  press('Quitar foto.png');
+  expect(calls('upload_cancel')).toEqual([['upload_cancel', { uploadId: 'u1' }, { generation: 1 }]]);
+  await desktopUploads.release();
+  await desktopUploads.release();
+  expect(calls('upload_chunk')).toHaveLength(1);
+  expect(calls('upload_end')).toHaveLength(0);
+  expect(labels()).not.toContain('foto.png');
+});
+
+test('at most 8 attachments wait at a time and none over 100 MiB starts uploading', async () => {
+  uploadDesktop();
+  render();
+  pick({ name: 'grande.bin', size: 104_857_601 }, { name: 'justo.bin', size: 104_857_600 });
+  await attachFrom('Archivos');
+  expect(labels()).toContain('grande.bin supera los 100 MiB.');
+  expect(calls('upload_begin').map(([, params]) => params.name)).toEqual(['justo.bin']);
+
+  pick(...Array.from({ length: 8 }, (_, index) => ({ name: `f${index}.txt`, size: 8 })));
+  await attachFrom('Archivos');
+  expect(root.container.queryAll((node) => node.props.testID === 'attachment-chip')).toHaveLength(8);
+  expect(calls('upload_begin').map(([, params]) => params.name)).toEqual(
+    ['justo.bin', 'f0.txt', 'f1.txt', 'f2.txt', 'f3.txt', 'f4.txt', 'f5.txt', 'f6.txt']);
+  expect(labels()).toContain('Hasta 8 adjuntos a la vez.');
+});
+
+test('a desktop without uploads says so, keeps no chips and disables attaching', async () => {
+  request.mockImplementation((method: string) => method === 'upload_begin'
+    ? Promise.reject(new RemoteError('unknown_method', 'Unknown method upload_begin')) : Promise.resolve({}));
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Fotos');
+  await settle();
+  expect(labels()).toContain('Adjuntos no disponibles en este escritorio.');
+  expect(labels()).not.toContain('foto.png');
+  expect(root.container.queryAll((node) => node.props.testID === 'attachment-chip')).toHaveLength(0);
+  const attach = root.container.queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Adjuntar archivo');
+  expect(attach[0].props.disabled).toBe(true);
+});
+
+test('a camera without permission explains it and uploads nothing', async () => {
+  render();
+  jest.mocked(pickFiles).mockResolvedValueOnce('denied');
+  await attachFrom('Cámara');
+  expect(labels()).toContain('Sin permiso para usar la cámara.');
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('after a reconnect the uploads of the old connection are dropped with a notice', async () => {
+  const desktopUploads = uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Fotos');
+  await desktopUploads.release();
+  await desktopUploads.release();
+  await settle();
+  expect(labels()).toContain('stored-u1');
+  render(desktop, 2);
+  expect(labels()).not.toContain('stored-u1');
+  expect(labels()).toContain('Se reconectó con el escritorio: vuelve a adjuntar los archivos.');
+  // Nothing is sent on the new connection for an id that meant something only on the old one.
+  expect(request.mock.calls.filter(([, , options]) => options?.generation === 2)).toEqual([]);
+});

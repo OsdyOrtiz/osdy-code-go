@@ -24,13 +24,28 @@ export type Request =
   | { id: string; method: 'start_tab'; params: { tabId: string } }
   | { id: string; method: 'subscribe'; params: { agentId: string } }
   | { id: string; method: 'unsubscribe'; params: { agentId: string } }
-  | { id: string; method: 'prompt'; params: { agentId: string; text: string } }
+  | { id: string; method: 'get_job_output'; params: { agentId: string; jobId: string } }
+  /** `attachments`: finished upload ids, distinct, at most 8; absent sends none. */
+  | { id: string; method: 'prompt'; params: { agentId: string; text: string; attachments?: string[] } }
   | { id: string; method: 'stop'; params: { agentId: string } }
   | { id: string; method: 'answer'; params: AnswerParams }
   | { id: string; method: 'set_permission_mode'; params: { agentId: string; mode: PermissionMode } }
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
-  | { id: string; method: 'register_push'; params: { expoToken: string | null } };
+  | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
+  | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
+  | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
+  | { id: string; method: 'set_thinking_level'; params: { agentId: string; level: string } }
+  | { id: string; method: 'compact'; params: { agentId: string } }
+  | { id: string; method: 'switch_account'; params: { agentId: string; name: string } }
+  /** Without `name`, refreshes every account. */
+  | { id: string; method: 'account_usage'; params: { agentId: string; name?: string } }
+  | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
+  | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
+  | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
+  | { id: string; method: 'upload_chunk'; params: { uploadId: string; offset: number; data: string } }
+  | { id: string; method: 'upload_end'; params: { uploadId: string } }
+  | { id: string; method: 'upload_cancel'; params: { uploadId: string } };
 
 export type Method = Request['method'];
 
@@ -52,6 +67,8 @@ export type Results = {
   start_tab: { agentIds: string[] };
   subscribe: Record<string, never>;
   unsubscribe: Record<string, never>;
+  /** Last 20 lines / 16 KiB; `truncated` is present only if the output was cut. */
+  get_job_output: { output: string; truncated?: true };
   prompt: Record<string, never>;
   stop: Record<string, never>;
   answer: Record<string, never>;
@@ -59,7 +76,38 @@ export type Results = {
   list_sessions: { sessions: Session[]; nextCursor?: string };
   resume_session: { tabId: string; agentIds: string[] };
   register_push: Record<string, never>;
+  /** One folder level, folders first; at most 500 entries, `truncated` when more were left out. */
+  list_dir: { entries: Entry[]; truncated?: true };
+  /** Once the agent switched; new thinking levels arrive in the next patch. */
+  set_model: { model: Model };
+  /** Once the agent accepted the level; `not_ready` when it refused (the desktop undoes its change). */
+  set_thinking_level: { level: string };
+  /** Once the compaction was requested; its progress arrives as `Composer.compacting`. */
+  compact: Record<string, never>;
+  /** Once the extension ran `/osdy-profile`; its confirmation is a `dialog_opened`, the new active a `patch`. */
+  switch_account: Record<string, never>;
+  /** Once the extension ran `/osdy-usage`; the usage text arrives in a later `patch`. */
+  account_usage: Record<string, never>;
+  /** `confirm`: nothing changed yet, show `text` and send `token` back only if approved; `state`: applied. */
+  set_review_mode: { confirm: { text: string; token: string } } | { state: ReviewState };
+  /** A stale or unknown token is `bad_request`: ask again with `set_review_mode`. */
+  confirm_review_mode: { state: ReviewState };
+  /** `chunkSize`: most decoded bytes per `upload_chunk` (524288). */
+  upload_begin: { uploadId: string; chunkSize: number };
+  /** Bytes received so far: the next chunk's `offset`. */
+  upload_chunk: { received: number };
+  /** How the desktop will send it, and the name it stored (may differ from the phone's). */
+  upload_end: { kind: 'image' | 'file'; name: string; size: number };
+  upload_cancel: Record<string, never>;
 };
+
+// Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
+// upload_chunk, upload_end, upload_cancel, prompt attachments). Uploads belong to the connection:
+// after a reconnect their ids mean nothing.
+/** Uploads waiting for a prompt on one connection. */
+export const MAX_PENDING_UPLOADS = 8;
+/** Largest `upload_begin` size (100 MiB). */
+export const MAX_UPLOAD_BYTES = 104_857_600;
 
 export type ErrorCode =
   | 'bad_request'
@@ -89,8 +137,16 @@ export type Response =
 
 export type Events = {
   agents_changed: { workspaces: Workspace[] };
-  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[] };
-  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean };
+  snapshot: {
+    agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git; composer?: Composer;
+    accounts?: Accounts; review?: Review;
+  };
+  patch: {
+    agentId: string; epoch: number; from: number; items: Item[]; running: boolean;
+    activity?: Activity; git?: Git; composer?: Composer;
+    /** Absent: unchanged; null: no longer available. */
+    accounts?: Accounts | null; review?: Review | null;
+  };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
 };
@@ -113,6 +169,100 @@ export const CloseCode = {
 } as const;
 
 // ---------------------------------------------------------------- Types
+
+// Phase 1 activity: osdy-code-desktop/docs/remote-protocol.md#types (Activity) and #events.
+// A snapshot without activity is unsupported; a patch without it leaves all three lists unchanged.
+export type Activity = { subagents: Subagent[]; jobs: Job[]; todos: Todo[]; truncated?: true };
+
+export type Subagent = {
+  id: string;
+  name: string;
+  status: string;
+  model?: string;
+  lastStep?: string;
+  elapsedMs?: number;
+};
+
+export type Job = {
+  id: string;
+  label: string;
+  status: 'running' | 'exited';
+  /** Unix milliseconds, omitted when unreported. */
+  startedAt?: number;
+  endedAt?: number;
+  /** null for a recorded exit without a code; omitted when unreported. */
+  exitCode?: number | null;
+};
+
+export type Todo = {
+  id: number;
+  title: string;
+  status: 'pending' | 'in_progress' | 'done' | 'blocked' | 'dropped';
+  note?: string;
+};
+
+// Phase 2 git and folders: osdy-code-desktop/docs/remote-protocol.md#types (Git, Change, Entry),
+// #events and #requests (list_dir). A snapshot without git is unsupported; a patch without it keeps the last one.
+/** `branch` is null on a detached HEAD, outside a repository, or before the desktop's first read. */
+export type Git = { branch: string | null; changes: GitChange[]; truncated?: true };
+
+export type GitChange = {
+  /** Relative to the repository's top level, `/`-separated. */
+  path: string;
+  status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked';
+  /** Line counts against HEAD; omitted for binary files and when unknown. */
+  added?: number;
+  removed?: number;
+};
+
+export type Entry = { name: string; kind: 'dir' | 'file' };
+
+// Phase 3 composer: osdy-code-desktop/docs/remote-protocol.md#types (Composer, Model, Context, Plan, PlanWindow),
+// #events and #requests (set_model, set_thinking_level, compact). A snapshot without composer is unsupported;
+// a patch carries it whole only when it changed, and its absence keeps the last one.
+export type Composer = {
+  /** The desktop picker's models in its order, at most 200. */
+  models: Model[];
+  /** null when the agent hasn't reported it. */
+  model: Model | null;
+  /** Only when the selected model thinks: its levels, lowest to highest (at most 16), and the selected one. */
+  thinkingLevels?: string[];
+  thinkingLevel?: string;
+  /** Only while the desktop shows the context ring. */
+  context?: ComposerContext;
+  compacting: boolean;
+  /** Only when the model's provider reports subscription windows. */
+  plan?: Plan;
+  truncated?: true;
+};
+
+/** Send `id` and `provider` back in `set_model`; `provider` is omitted when the agent reports none. */
+export type Model = { id: string; name: string; provider?: string };
+
+/** The doc's `Context`. Unknown numbers are omitted; `estimated` numbers get a `~` prefix. */
+export type ComposerContext = { tokens?: number; window?: number; percent?: number; estimated?: true };
+
+/** Windows shortest first, at most 16. */
+export type Plan = { name?: string; windows: PlanWindow[] };
+
+/** `label` in the desktop's language; `percent` 0–100 used; `resetsAt` Unix milliseconds. */
+export type PlanWindow = { label: string; percent: number; resetsAt?: number };
+
+// Phase 4 accounts and review: osdy-code-desktop/docs/remote-protocol.md#types (Accounts, Account, Review),
+// #events and #requests (switch_account, account_usage, set_review_mode, confirm_review_mode). Each is sent only
+// while the desktop has it: a snapshot without it hides the feature; on a patch, absence keeps it and null removes it.
+/** The osdy-gentle extension's Codex accounts feed: at most 50 rows; `active` is null when none is. */
+export type Accounts = { active: string | null; accounts: Account[]; truncated?: true };
+
+/** No ids, emails, plans or percentages: `usage` is the extension's own display text. Send `name` back. */
+export type Account = { name: string; active: boolean; binding?: string; usage?: string };
+
+export type ReviewState = 'enabled' | 'disabled' | 'unknown';
+
+/** `scope`: what decided the state, omitted when unknown; `changing` while a change is on its way. */
+export type Review = { state: ReviewState; scope?: 'default' | 'global' | 'repository'; changing?: true };
+
+export type ReviewChangeScope = 'repository' | 'global';
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

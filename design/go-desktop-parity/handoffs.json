@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "05-combinado.html",
+  "handoffs": {
+    "05-combinado.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-09T22:40:44.756Z",
+      "startedAt": "2026-12-09T22:40:56.766Z",
+      "implementedAt": "2026-12-09T23:21:46.031Z",
+      "note": "Implementado en feat/desktop-parity-ui (4347fb3..d3b0c53). Falta build en el teléfono."
+    }
+  }
+}

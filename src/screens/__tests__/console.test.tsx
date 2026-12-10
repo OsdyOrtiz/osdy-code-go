@@ -1,0 +1,1377 @@
+import { PermissionStatus, useCameraPermissions } from 'expo-camera';
+import { useFonts } from 'expo-font';
+import { getItemAsync, setItemAsync } from 'expo-secure-store';
+import { act, Fragment, useEffect, useState } from 'react';
+import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
+import { createRoot, type Root } from 'test-renderer';
+import App from '../../../App';
+import { RemoteError, type Connection } from '../../connection';
+import { forgetDesktop, listDesktops, readToken } from '../../desktops';
+import { AppSettingsProvider } from '../../features/account';
+import { openFile, pickFiles } from '../../features/composer/pickers';
+import type { Activity, Agent, Composer, Git, Workspace } from '../../protocol';
+import { setLanguage, strings } from '../../strings';
+import type { TranscriptEvent } from '../../transcript';
+import { colors } from '../../ui/theme';
+import { AgentScreen } from '../AgentScreen';
+import { DesktopScreen } from '../DesktopScreen';
+import { DesktopsScreen } from '../DesktopsScreen';
+import { HomeScreen } from '../HomeScreen';
+import { PairedScreen } from '../PairedScreen';
+import { PairingScreen } from '../PairingScreen';
+import type { Listen } from '../remoteEvents';
+import { ScanScreen } from '../ScanScreen';
+
+jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions: jest.fn(),
+  PermissionStatus: { GRANTED: 'granted', DENIED: 'denied' } }));
+
+jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
+jest.mock('../../desktops', () => ({
+  listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(),
+}));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
+jest.mock('../../ui/Backdrop', () => ({ Backdrop: 'Backdrop' }));
+jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+jest.mock('expo-constants', () => ({
+  __esModule: true, default: { expoConfig: { extra: { eas: { projectId: 'fixture' } } } },
+}));
+const expoToken = 'ExponentPushToken[test]';
+const mockGetExpoPushTokenAsync = jest.fn().mockResolvedValue({ data: expoToken });
+const mockNotificationModule = jest.fn(() => ({
+  setNotificationHandler: jest.fn(),
+  addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+  setNotificationChannelAsync: jest.fn().mockResolvedValue(null),
+  AndroidImportance: { HIGH: 4 },
+  getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
+  addPushTokenListener: () => ({ remove: jest.fn() }),
+  getExpoPushTokenAsync: mockGetExpoPushTokenAsync,
+}));
+jest.mock('expo-notifications', () => mockNotificationModule());
+
+let mockWidth = 392;
+let mockReducedMotion = true;
+const mockScrollToEnd = jest.fn();
+const mockScrollToOffset = jest.fn();
+jest.mock('react-native', () => ({
+  AppState: { addEventListener: () => ({ remove: jest.fn() }) },
+  BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
+  Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
+  // Host node for inspecting the list configuration and explicit scroll requests.
+  FlatList: jest.requireActual<typeof import('react')>('react').forwardRef(function MockFlatList(props: object, ref) {
+    const React = jest.requireActual<typeof import('react')>('react');
+    React.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
+    return React.createElement('FlatList', props);
+  }), KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+  Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
+  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
+  PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+  Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
+    timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
+    sequence: jest.fn(), loop: () => ({ start: jest.fn(), stop: jest.fn() }) },
+  Easing: { sin: jest.fn(), cubic: jest.fn(), inOut: (value: unknown) => value, out: (value: unknown) => value },
+  StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
+}));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
+  useSafeAreaInsets: () => ({ bottom: 12 }) }));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse',
+  Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Stop: 'Stop' }));
+jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
+jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
+jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+
+const generation = 3;
+const request = jest.fn();
+const connection = { generation, request } as unknown as Connection;
+const unlisten = jest.fn();
+const listen = jest.fn<ReturnType<Listen>, Parameters<Listen>>(() => unlisten);
+const onOpen = jest.fn();
+const onBack = jest.fn();
+const onOpenDrawer = jest.fn();
+const onDropDialog = jest.fn();
+const agent: Agent = {
+  id: 'active', title: 'Agente activo', state: 'ready', running: true, light: 'working',
+  mode: 'normal', cwd: '/workspace', dialogs: [],
+};
+const other: Agent = { ...agent, id: 'other', title: 'Otro agente', light: 'idle', running: false };
+const workspace: Workspace = { id: 'w', name: 'Proyecto', root: '/workspace', tabs: [
+  { id: 'first', title: 'Primera', started: true, agents: [agent] },
+  { id: 'second', title: 'Segunda', started: true, agents: [other] },
+] };
+const activity: Activity = {
+  subagents: [
+    { id: 'explore', name: 'Repository explorer', status: 'running', elapsedMs: 62000, lastStep: 'Read AgentScreen.tsx' },
+    { id: 'review', name: 'Reviewer', status: 'done' },
+  ],
+  jobs: [{ id: 'test', label: 'npm test', status: 'running' }],
+  todos: [],
+};
+const todoTitle = 'Revisar cambios de la sesión';
+const todoActivity: Activity = {
+  subagents: [], jobs: [], todos: [
+    { id: 1, title: 'Leer el protocolo', status: 'done' },
+    { id: 2, title: todoTitle, status: 'in_progress' },
+    { id: 3, title: 'Probar la sincronización', status: 'pending' },
+    { id: 4, title: 'Confirmar el diseño', status: 'blocked' },
+  ],
+};
+
+let root: Root;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  request.mockResolvedValue({ workspaces: [workspace] });
+  mockWidth = 392;
+  mockReducedMotion = true;
+  root = createRoot({ textComponentTypes: ['Text'] });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  jest.restoreAllMocks();
+  setLanguage('es');
+  jest.useRealTimers();
+});
+
+const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
+const brand = (kind: 'logo' | 'banner') => nodes('View').filter(({ props }) => props.testID === `animated-${kind}`);
+const texts = () => nodes('Text').map((node) => node.children.join(''));
+function press(label: string) {
+  const targets = nodes('Pressable').filter((node) => node.props.accessibilityLabel === label ||
+    (!node.props.accessibilityLabel && node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0));
+  expect(targets).toHaveLength(1);
+  expect(targets[0].props.disabled).not.toBe(true);
+  act(() => { targets[0].props.onPress(); });
+}
+function closeSheet() {
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  act(() => modals[0].props.onRequestClose());
+  expect(nodes('Modal')).toHaveLength(0);
+}
+const advance = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+function renderAgent(current = agent, gone = false) {
+  act(() => root.render(<AgentScreen onOpenDrawer={onOpenDrawer} agentId={current.id} agent={current}
+    inventoryGeneration={generation} gone={gone} status="connected" connection={connection}
+    listen={listen} onDropDialog={onDropDialog} />));
+}
+
+function emitTranscript(frame: TranscriptEvent) {
+  act(() => {
+    for (const [, receive] of listen.mock.calls) receive(frame);
+  });
+}
+const liveGit: Git = { branch: 'feat/desktop-parity-ui', changes: [
+  { path: 'src/screens/AgentScreen.tsx', status: 'modified', added: 42, removed: 18 },
+  { path: 'src/ui/TabBar.tsx', status: 'modified', added: 6, removed: 2 },
+  { path: 'src/screens/__tests__/liveGit.test.tsx', status: 'untracked', added: 24, removed: 0 },
+] };
+const activitySnapshot = (activity: Activity, git: Git | undefined = liveGit) => emitTranscript({
+  event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity, ...(git && { git }) },
+});
+const gpt = { id: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex' };
+const opus = { id: 'claude-opus-4.7', name: 'Claude Opus 4.7', provider: 'anthropic' };
+const liveComposer: Composer = {
+  models: [gpt, opus], model: gpt,
+  thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'], thinkingLevel: 'medium',
+  context: { tokens: 55040, window: 128000, percent: 43 }, compacting: false,
+  plan: { windows: [{ label: 'Límite de 5 horas', percent: 64 }, { label: 'Límite semanal', percent: 27 }] },
+};
+const composerSnapshot = (agentId = agent.id) => emitTranscript({
+  event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], composer: liveComposer },
+});
+const composerPatch = (composer: Composer, agentId = agent.id, running = true) => emitTranscript({
+  event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running, composer },
+});
+const activityPatch = (activity: Activity) => emitTranscript({
+  event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: true, activity },
+});
+
+function emitKeyboard(name: KeyboardEventName) {
+  act(() => {
+    for (const [eventName, callback] of jest.mocked(Keyboard.addListener).mock.calls) {
+      if (eventName === name) callback({} as KeyboardEvent);
+    }
+  });
+}
+
+const promptInput = () => nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder);
+function typePrompt(text: string) {
+  const input = promptInput();
+  expect(input?.props.editable).toBe(true);
+  act(() => input!.props.onChangeText(text));
+}
+
+// A desktop with uploads: chunk answers wait for `release`; `prompt` answers with `promptResult`.
+function uploadingDesktop(promptResult: () => Promise<unknown> = () => Promise.resolve({})) {
+  const waiting: (() => void)[] = [];
+  request.mockImplementation((method: string, params: Record<string, unknown>) => {
+    if (method === 'upload_begin') return Promise.resolve({ uploadId: 'u1', chunkSize: 524288 });
+    if (method === 'upload_chunk') return new Promise((resolve) => waiting.push(() => resolve({ received: 5 })));
+    if (method === 'upload_end') return Promise.resolve({ kind: 'file', name: 'notas.txt', size: 5 });
+    if (method === 'prompt') return promptResult();
+    return Promise.resolve(method === 'list_agents' ? { workspaces: [workspace] } : {});
+  });
+  jest.mocked(pickFiles).mockResolvedValue([{ uri: 'file:///cache/notas.txt', name: 'notas.txt' }]);
+  jest.mocked(openFile).mockReturnValue({ size: 5, read: async () => new Uint8Array(5), close: jest.fn() });
+  return { release: () => act(async () => { while (waiting.length) waiting.shift()!(); await Promise.resolve(); }) };
+}
+const sendButton = () => nodes('Pressable').find((node) => node.props.accessibilityLabel === strings.send);
+
+test('a prompt carries the finished uploads and clears their chips; send waits while one uploads', async () => {
+  const desktopUploads = uploadingDesktop();
+  renderAgent(other);
+  composerSnapshot(other.id);
+  press('Adjuntar archivo');
+  press('Archivos');
+  await act(async () => {});
+  expect(request).toHaveBeenCalledWith('upload_begin', { agentId: other.id, name: 'notas.txt', size: 5 }, { generation });
+  typePrompt('mira esto');
+  expect(texts()).toEqual(expect.arrayContaining(['notas.txt', 'Subiendo 0%']));
+  expect(sendButton()?.props.disabled).toBe(true);
+  await desktopUploads.release();
+  await act(async () => {});
+  expect(texts()).toEqual(expect.arrayContaining(['notas.txt', 'Archivo']));
+  press(strings.send);
+  await act(async () => {});
+  expect(request).toHaveBeenLastCalledWith('prompt',
+    { agentId: other.id, text: 'mira esto', attachments: ['u1'] }, { generation });
+  expect(texts()).not.toContain('notas.txt');
+  expect(promptInput()?.props.value).toBe('');
+  // The next prompt carries no attachments field at all.
+  typePrompt('otra cosa');
+  press(strings.send);
+  await act(async () => {});
+  expect(request).toHaveBeenLastCalledWith('prompt', { agentId: other.id, text: 'otra cosa' }, { generation });
+});
+
+test("a refused prompt keeps its attachment chips with the desktop's message", async () => {
+  const refusal = 'GPT-5.5 does not accept images. Pick a model with image input.';
+  const desktopUploads = uploadingDesktop(() => Promise.reject(new RemoteError('bad_request', refusal)));
+  renderAgent(other);
+  composerSnapshot(other.id);
+  press('Adjuntar archivo');
+  press('Archivos');
+  await act(async () => {});
+  await desktopUploads.release();
+  await act(async () => {});
+  typePrompt('describe la imagen');
+  press(strings.send);
+  await act(async () => {});
+  expect(texts()).toEqual(expect.arrayContaining(['notas.txt', 'Archivo', refusal]));
+  expect(promptInput()?.props.value).toBe('describe la imagen');
+  expect(sendButton()?.props.disabled).toBe(false);
+});
+
+test('model, effort, compact, steer and stop send only protocol parameters', async () => {
+  renderAgent();
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+  composerSnapshot();
+
+  press('Modelo: GPT-5.5 · Medio');
+  expect(texts()).toContain('Modelo y esfuerzo');
+  press('Claude Opus 4.7 · anthropic');
+  await act(async () => {});
+  composerPatch({ ...liveComposer, model: opus });
+  closeSheet();
+  press('Modelo: Claude Opus 4.7 · Medio');
+  expect(texts()).toContain('Modelo y esfuerzo');
+  press('alto');
+  await act(async () => {});
+  closeSheet();
+  expect(texts()).toEqual(expect.arrayContaining(['Claude Opus 4.7', 'Alto']));
+
+  press('Contexto: 43%');
+  expect(texts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Límites del plan', 'Límite semanal']));
+  press('Compactar conversación');
+  press('Confirmar compactación');
+  await act(async () => {});
+  closeSheet();
+  expect(request.mock.calls.slice(1)).toEqual([
+    ['set_model', { agentId: agent.id, model: 'claude-opus-4.7', provider: 'anthropic' }, { generation }],
+    ['set_thinking_level', { agentId: agent.id, level: 'high' }, { generation }],
+    ['compact', { agentId: agent.id }, { generation }],
+  ]);
+
+  typePrompt('sigue con esto');
+  press(strings.steer);
+  await act(async () => {});
+  press(strings.stop);
+  await act(async () => {});
+  expect(request.mock.calls.slice(4)).toEqual([
+    ['prompt', { agentId: agent.id, text: 'sigue con esto' }, { generation }],
+    ['stop', { agentId: agent.id }, { generation }],
+  ]);
+  expect(nodes('TextInput')[0].props.value).toBe('');
+  act(() => root.render(<></>));
+  expect(request).toHaveBeenLastCalledWith('unsubscribe', { agentId: agent.id }, { generation });
+  expect(unlisten).toHaveBeenCalledTimes(1);
+  jest.runAllTicks();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+const closePanel = () => act(() => nodes('Pressable')
+  .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
+
+test('the panel shows one section at a time, without session history', async () => {
+  request.mockImplementation((method: string) => Promise.resolve(method === 'list_dir'
+    ? { entries: [{ name: 'src', kind: 'dir' }] } : { workspaces: [workspace] }));
+  renderAgent();
+  activitySnapshot(activity);
+  expect(texts()).not.toContain('2 subagentes · 1 tarea');
+  expect(nodes('Pressable').some((node) => String(node.props.accessibilityLabel).startsWith('Cambiar de perfil'))).toBe(false);
+  expect(texts()).not.toContain(strings.agentPanel);
+
+  press(strings.openAgentPanel);
+  expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
+  expect(texts()).not.toContain('Tareas · 1');
+  expect(texts()).not.toContain(strings.projectFolders);
+  expect(texts()).not.toContain('Historial de sesiones');
+  expect(texts()).toContain('1:02');
+  activityPatch({ ...activity, subagents: [{ ...activity.subagents[0], elapsedMs: 63000 }, activity.subagents[1]] });
+  expect(texts()).toContain('1:03');
+  press('Repository explorer');
+  expect(texts()).toEqual(expect.arrayContaining(['Último paso', 'Read AgentScreen.tsx']));
+
+  press('Tareas');
+  expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'npm test']));
+  expect(texts()).not.toContain('Subagentes · 2');
+  press('Carpetas');
+  await act(async () => {});
+  expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
+  expect(texts()).not.toContain('npm test');
+  press('Git');
+  expect(texts()).toEqual(expect.arrayContaining([`${strings.gitChanges} · 3`, 'src/screens/AgentScreen.tsx']));
+  expect(texts()).not.toContain(strings.projectFolders);
+  closePanel();
+  expect(texts()).not.toContain(strings.agentPanel);
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
+    ['list_dir', { agentId: agent.id, path: '' }, { generation }]]);
+});
+
+test('unfolded at 600 dp the full composer is available without a permission chip', () => {
+  mockWidth = 600;
+  renderAgent();
+  activitySnapshot(activity);
+  expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.promptPlaceholder)).toBe(false);
+  // S13: the permission modes live in the model and effort sheet, not in the bar.
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.currentMode(strings.mode.normal))).toBe(false);
+  expect(texts()).not.toContain('Subagentes · 2');
+});
+
+test('the agent header only offers the workspace drawer and panel, but keeps real notices', () => {
+  renderAgent();
+  const labels = nodes('Pressable').map((node) => node.props.accessibilityLabel);
+  expect(labels).toEqual(expect.arrayContaining([strings.switchWorkspace, strings.openAgentPanel]));
+  for (const label of [strings.back, 'Primera', 'Segunda', strings.newSession, strings.currentMode(strings.mode.normal)]) {
+    expect(labels).not.toContain(label);
+  }
+  expect(nodes('ScrollView').some((node) => node.props.accessibilityRole === 'tablist')).toBe(false);
+  for (const line of [agent.title, `${strings.light.working}…`, '· Proyecto · Desktop']) expect(texts()).not.toContain(line);
+  press(strings.switchWorkspace);
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+  renderAgent(agent, true);
+  expect(texts()).toContain(strings.agentGone);
+});
+
+test.each([
+  ['es', '1 en curso', '0 en curso', '1 tarea en curso', '0 tareas en curso', `${liveGit.changes.length} cambios en Git`,
+    '1 subagente en curso', '0 subagentes en curso', 'RDD activado (predeterminado)',
+    'RDD desactivado (todos los repositorios)'],
+  ['en', '1 running', '0 running', '1 running job', '0 running jobs', `${liveGit.changes.length} Git changes`,
+    '1 subagent running', '0 subagents running', 'RDD on (default)', 'RDD off (every repository)'],
+] as const)('at 330 dp the %s chat strip shows only ordered session status and updates with its sources',
+  (lang, running, stopped, jobs, noJobs, git, helpers, noHelpers, rddOn, rddOff) => {
+    mockWidth = 330;
+    setLanguage(lang);
+    renderAgent();
+    const on = { state: 'enabled', scope: 'default' } as const;
+    const reviewPatch = (review: object) => emitTranscript({
+      event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: true, review },
+    } as TranscriptEvent);
+    emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity,
+      git: liveGit, review: on } });
+    const strip = () => nodes('View').find(({ props }) => props.testID === 'chat-status-strip');
+    const labels = () => strip()?.props.accessibilityLabel;
+    const shown = () => strip()?.queryAll(({ type }) => type === 'Text').map(({ children }) => children.join(''));
+    const iconColors = () => strip()?.queryAll(({ type }) => type === 'Svg').map(({ props }) => props.stroke);
+    // The desktop's real review state: no simulated hint.
+    expect(strip()?.props.accessibilityHint).toBeUndefined();
+    expect(strip()?.props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end' });
+    // Every permission mode has its own icon and color, like the desktop (normal: muted shield).
+    expect(labels()).toBe([jobs, git, helpers, rddOn, strings.mode.normal].join(' · '));
+    expect(shown()).toEqual([running, '±', String(liveGit.changes.length), '1']);
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.muted]);
+
+    renderAgent({ ...agent, mode: 'auto' });
+    expect(labels()).toBe([jobs, git, helpers, rddOn, strings.mode.auto].join(' · '));
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.wordmarkOsdy]);
+
+    renderAgent({ ...agent, mode: 'super-yolo' });
+    expect(labels()).toBe([jobs, git, helpers, rddOn, 'Super YOLO'].join(' · '));
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.danger]);
+    reviewPatch({ state: 'disabled', scope: 'global' });
+    expect(labels()).toBe([jobs, git, helpers, rddOff, 'Super YOLO'].join(' · '));
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.warn, colors.danger]);
+    const rddIcon = () => strip()?.queryAll(({ type }) => type === 'Svg')[2];
+    const hiddenEye = rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d);
+    reviewPatch(on);
+    expect(rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d)).not.toEqual(hiddenEye);
+
+    renderAgent({ ...agent, mode: 'yolo' });
+    const subagentsDone = { ...activity, subagents: activity.subagents.map((subagent) => ({ ...subagent, status: 'done' })) };
+    activityPatch(subagentsDone);
+    expect(labels()).toBe([jobs, git, noHelpers, rddOn, strings.mode.yolo].join(' · '));
+    expect(iconColors()?.at(-1)).toBe(colors.warn);
+    expect(shown()).toEqual([running, '±', String(liveGit.changes.length), '0']);
+    activityPatch({ ...subagentsDone, jobs: [{ ...activity.jobs[0], status: 'exited', exitCode: 1 }] });
+    expect(labels()).toBe([noJobs, git, noHelpers, rddOn, strings.mode.yolo].join(' · '));
+    expect(shown()).toEqual([stopped, '±', String(liveGit.changes.length), '0']);
+    expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted, colors.warn]);
+  });
+
+test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the full model and effort', () => {
+  mockWidth = 330;
+  const idle = { ...other, mode: 'super-yolo' } as const;
+  renderAgent(idle);
+  composerSnapshot(idle.id);
+  const row = (id: string) => nodes('View').find((node) => node.props.testID === id);
+  const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
+    .map((node) => node.props.accessibilityLabel);
+  expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
+  expect(controls('composer-input-row')).toEqual([]);
+  expect(controls('composer-bar')).toEqual([
+    'Adjuntar archivo', 'Modelo: GPT-5.5 · Medio', 'Contexto: 43%', strings.send,
+  ]);
+  press('Modelo: GPT-5.5 · Medio');
+  composerPatch({ ...liveComposer, model: opus }, idle.id, false);
+  closeSheet();
+  for (const label of ['Claude Opus 4.7', 'Medio']) {
+    const entry = row('composer-bar')?.queryAll((node) => node.type === 'Text' && node.children.join('') === label);
+    expect(entry).toHaveLength(1);
+    expect(entry?.[0].props.numberOfLines).toBeUndefined();
+  }
+  renderAgent({ ...idle, running: true });
+  // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
+  expect(controls('composer-input-row')).toEqual([]);
+  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop]);
+  typePrompt('borrador');
+  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop, strings.steer]);
+});
+
+test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
+    selectedAgent: agent, onDropDialog, onBack, onOpen };
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  activitySnapshot(todoActivity);
+  press('Tareas 1 de 4');
+  press(strings.openAgentPanel);
+  const transcript = nodes('FlatList')[0].parent;
+  const layerOrder = () => nodes('View').filter((node) => node === transcript || node.props.accessibilityViewIsModal);
+  const [, panel] = layerOrder();
+  expect(transcript?.props.collapsable).toBe(false);
+  const todoButtons = transcript?.queryAll((node) => node.props.accessibilityLabel === 'Tareas 1 de 4');
+  expect(todoButtons).toHaveLength(1);
+  expect(todoButtons?.[0].props.accessibilityState).toEqual({ expanded: true });
+  const expectScrimBelowPanel = (overlay: typeof panel, label: string) => {
+    expect(overlay?.props.collapsable).toBe(false);
+    const layers = overlay!.queryAll((node) => node.type === 'AnimatedView' && node.parent === overlay);
+    expect(layers).toHaveLength(2);
+    expect(overlay?.queryAll((node) => node.props.accessibilityLabel === label)[0].parent).toBe(layers[0]);
+  };
+  expectScrimBelowPanel(panel, strings.closeAgentPanel);
+
+  await act(async () => root.render(<DesktopScreen {...props} drawerOpen />));
+  const [, , drawer] = layerOrder();
+  expectScrimBelowPanel(drawer, strings.closeDrawer);
+  const shellContent = nodes('View').find((node) => node.props.accessibilityElementsHidden === true);
+  expect(shellContent?.props.collapsable).toBe(false);
+  expect(shellContent?.parent).toBe(drawer.parent);
+});
+
+test('the live todo island floats above the transcript and expands', () => {
+  renderAgent();
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel?.startsWith('Tareas '))).toBe(false);
+  activitySnapshot(todoActivity);
+  const island = () => nodes('View').find((node) => node.props.style?.position === 'absolute' &&
+    node.props.pointerEvents === 'box-none' &&
+    node.queryAll((child) => child.props.accessibilityLabel === 'Tareas 1 de 4').length === 1);
+  expect(island()).toBeDefined();
+  expect(island()?.queryAll((node) => node.type === 'FlatList')).toHaveLength(0);
+  expect(nodes('FlatList')).toHaveLength(1);
+  press('Tareas 1 de 4');
+  const islandText = island()?.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+  expect(islandText).toContain(todoTitle);
+  expect(islandText).not.toContain('Simulado');
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+});
+
+test('the desktop placeholder is picked per agent, stays the same while running, and follows the language', async () => {
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+  const setInterval = jest.spyOn(globalThis, 'setInterval');
+  renderAgent(other);
+  expect(promptInput()?.props.placeholder).toBe('Dale, pues. A cocinar…');
+  random.mockReturnValue(0.99);
+  await advance(8000);
+  renderAgent({ ...other, running: true });
+  expect(promptInput()?.props.placeholder).toBe('Dale, pues. A cocinar…');
+  expect(setInterval.mock.calls.some(([, ms]) => ms === 400 || ms === 8000)).toBe(false);
+  setLanguage('en');
+  renderAgent({ ...other, running: true });
+  expect(promptInput()?.props.placeholder).toBe("Alright then. Let's cook…");
+  renderAgent(agent);
+  expect(promptInput()?.props.placeholder).toBe('Well then, there’s more history here than the ticket let on…');
+});
+
+test('the placeholder keeps its desktop line with static dots and hides while typing', async () => {
+  jest.spyOn(Math, 'random').mockReturnValue(0);
+  mockReducedMotion = false;
+  renderAgent(other);
+  const placeholder = () => promptInput()?.props.placeholder;
+  expect(placeholder()).toBe('Dale, pues. A cocinar…');
+  await advance(1200);
+  expect(placeholder()).toBe('Dale, pues. A cocinar…');
+  typePrompt('hola');
+  expect(placeholder()).toBeUndefined();
+  typePrompt('');
+  expect(placeholder()).toBe('Dale, pues. A cocinar…');
+});
+
+test('the transcript distinguishes prompts, live prose, tool details, and notices using only wire data', () => {
+  renderAgent();
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const items = [
+    { kind: 'user', text: 'Please read the file' },
+    { kind: 'assistant', blocks: [{ type: 'text', text: 'Reading it now' }], streaming: true, error: 'Assistant error' },
+    { kind: 'tool', callId: '1', name: 'Read', args: '{"file_path":"src/a.ts"}', status: 'done', output: 'Some text', durationMs: 240 },
+    { kind: 'shell', command: 'npm test', status: 'running', output: 'Testing…' },
+    { kind: 'future_item' },
+    { kind: 'message', text: 'Reply' },
+    { kind: 'user', text: 'Second prompt' },
+    ...(['error', 'warning', 'info'] as const).map((severity) =>
+      ({ kind: 'notice', severity, text: `Transcript ${severity}` })),
+  ];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 5, items } }));
+  const flat = () => nodes('FlatList')[0].props;
+  const { data, renderItem, keyExtractor } = flat();
+  expect(data).toEqual([...items].reverse());
+  expect(keyExtractor(data[0], 0)).toBe('1:14');
+  expect(keyExtractor(data.at(-1), 9)).toBe('1:5');
+  const marks = () => nodes('View').filter((node) => node.props.testID === 'message-rail-mark');
+  expect(marks()).toHaveLength(2);
+  const isCurrent = (mark: ReturnType<typeof marks>[number]) => [mark.props.style].flat()
+    .some((style) => style?.backgroundColor === '#bb9af7');
+  expect(marks().map((mark) => mark.props.style[1].top)).toEqual(['0%', `${100 * (6 / 9)}%`]);
+  expect(marks().map(isCurrent)).toEqual([false, true]);
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 3 }, { index: 8 }], changed: [] }));
+  expect(marks().map(isCurrent)).toEqual([false, true]);
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 4 }, { index: 8 }], changed: [] }));
+  expect(marks().map(isCurrent)).toEqual([true, false]);
+  act(() => receive({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 15, running: true,
+    items: [{ kind: 'message', text: 'Another reply' }] } }));
+  expect(flat().keyExtractor(flat().data[1], 1)).toBe('1:14');
+  expect(marks().map(isCurrent)).toEqual([true, false]);
+  act(() => root.render(<>{data.map((item: object, index: number) =>
+    <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
+  const textStyle = (value: string) => nodes('Text').find((node) => node.children.join('') === value)?.props.style;
+  expect(nodes('View').some((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
+    node.queryAll((child) => child.props.accessibilityLabel === strings.userMessage(items[0].text!)).length === 1)).toBe(true);
+  const leftBubble = (value: string) => nodes('View').find((node) =>
+    [node.props.style].flat().some((style) => style?.alignSelf === 'flex-start' && style?.maxWidth === '86%' &&
+      style?.backgroundColor === 'rgba(122,162,247,0.12)') &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === value).length === 1);
+  expect(leftBubble('Reading it now')).toBeDefined();
+  expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(0);
+  expect(texts()).not.toContain('Generando respuesta…');
+  expect(leftBubble('Reply')).toBeDefined();
+  expect(leftBubble('Read')).toBeUndefined();
+  expect(leftBubble(strings.shell)).toBeUndefined();
+  expect(texts()).toEqual(expect.arrayContaining(['Reading it now', 'Read', 'src/a.ts', strings.durationMs(240),
+    'npm test', 'Testing…', strings.unsupportedItem]));
+  expect(texts()).toEqual(expect.arrayContaining((['error', 'warning', 'info'] as const)
+    .map((severity) => `${strings.severity[severity]}: Transcript ${severity}`)));
+  expect(texts()).not.toContain('Some text');
+  press(['Read', strings.itemStatus.done, strings.durationMs(240)].join(' · '));
+  expect(texts()).toContain('Some text');
+  expect(Object.assign({}, ...[textStyle('Assistant error')].flat()).backgroundColor).toMatch(/^#[\da-f]{6}$/i);
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
+    ['unsubscribe', { agentId: agent.id }, { generation }]]);
+});
+
+test('an idle agent still sends the prompt', async () => {
+  renderAgent(other);
+  typePrompt('hola');
+  press(strings.send);
+  await act(async () => {});
+  expect(request.mock.calls).toEqual([
+    ['subscribe', { agentId: other.id }, { generation }],
+    ['prompt', { agentId: other.id, text: 'hola' }, { generation }],
+  ]);
+});
+
+test('the model and effort sheet holds the real permission modes and the desktop RDD switch', async () => {
+  renderAgent();
+  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], composer: liveComposer,
+    review: { state: 'enabled', scope: 'default' } } });
+  press('Modelo: GPT-5.5 · Medio');
+  expect(texts()).toEqual(expect.arrayContaining([strings.permissionMode, 'Modo de revisión (RDD)']));
+  request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
+  press(strings.mode.auto);
+  await act(async () => {});
+  expect(request.mock.calls).toEqual([
+    ['subscribe', { agentId: agent.id }, { generation }],
+    ['set_permission_mode', { agentId: agent.id, mode: 'auto' }, { generation }],
+  ]);
+  expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
+});
+
+test('Cuenta without an opened chat asks to open one and returns to the same inventory', async () => {
+  function Shell() {
+    const [showAccount, setShowAccount] = useState(false);
+    const account = { showAccount, onAccount: () => setShowAccount(true) };
+    return <DesktopScreen {...account} name="Desktop" status="connected" connection={connection}
+      listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
+      onBack={() => setShowAccount(false)} onOpen={onOpen} />;
+  }
+  await act(async () => root.render(<AppSettingsProvider language="es" onLanguageChange={jest.fn()}>
+    <Shell />
+  </AppSettingsProvider>));
+  expect(texts()).toContain(workspace.name);
+  press('Cuenta');
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Cuenta')).toBe(true);
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Abrí un chat para ver tus cuentas.']));
+  expect(texts()).not.toContain('Simulado');
+  expect(texts()).not.toContain('Modo de revisión (RDD)');
+  expect(texts()).not.toContain(workspace.name);
+  expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Cuenta')?.props.accessibilityState.selected).toBe(true);
+  press('Ajustes');
+  const [sheet] = nodes('Modal');
+  expect(sheet.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
+    .toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Español', 'English']));
+  closeSheet();
+  press('Inicio');
+  expect(texts()).toContain(workspace.name);
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});
+
+test('Cuenta reads the accounts of the last opened chat, shows its dialog, and forgets a closed chat', async () => {
+  let show!: (next: { agent?: boolean; account?: boolean }) => void;
+  const confirm = { id: 'req-1', kind: 'confirm' as const, title: '¿Cambiar a Personal?', message: 'Osdy Gentle' };
+  function Shell() {
+    const [state, setState] = useState<{ agent?: boolean; account?: boolean }>({ agent: true });
+    show = setState;
+    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen}
+      dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
+      selectedAgent={state.agent ? agent : undefined} showAccount={state.account}
+      onBack={onBack} onOpen={onOpen} />;
+  }
+  await act(async () => root.render(<Shell />));
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }], ['list_agents', undefined, { generation }]]);
+  await act(async () => show({ account: true }));
+  // The chat unsubscribes and Cuenta subscribes to the same agent for its feed.
+  expect(request.mock.calls.slice(2)).toEqual([['unsubscribe', { agentId: agent.id }, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }]]);
+  expect(texts()).toContain('Cargando cuentas…');
+  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
+    accounts: { active: 'Work', accounts: [{ name: 'Work', active: true, usage: '5h 68% left' }, { name: 'Personal', active: false }] } } });
+  expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal', '¿Cambiar a Personal?']));
+  // Once the inventory no longer has that chat, Cuenta asks to open one.
+  act(() => {
+    for (const [, receive] of listen.mock.calls) {
+      receive({ event: 'agents_changed', data: { workspaces: [{ ...workspace, tabs: [workspace.tabs[1]] }] } });
+    }
+  });
+  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
+  expect(texts()).not.toContain('Work');
+});
+
+const greetingBoundaries = [
+  [4, 'lateNight'], [5, 'morning'], [11, 'morning'], [12, 'afternoon'],
+  [18, 'afternoon'], [19, 'evening'], [22, 'evening'], [23, 'lateNight'],
+] as const;
+
+test.each((['es', 'en'] as const).flatMap((lang) => greetingBoundaries.map(([hour, pool]) => [lang, hour, pool] as const)))(
+  'Inicio uses the %s %i:00 greeting pool and keeps its pick on rerender', (lang, hour, pool) => {
+    mockWidth = 330;
+    setLanguage(lang);
+    jest.setSystemTime(new Date(2026, 0, 1, hour));
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const show = (name: string, key = 'first') => act(() => root.render(<HomeScreen key={key}
+      name={name} status="connected" connection={connection} loadFailed={false} dialogs={new Map()}
+      onDropDialog={onDropDialog} onOpen={onOpen} />));
+    const greeting = () => nodes('Text').find(({ props }) => props.accessibilityRole === 'header')?.children.join('');
+    show('Mac');
+    expect(greeting()).toBe(strings.homeGreetings[pool][0]);
+    random.mockReturnValue(.99);
+    jest.setSystemTime(new Date(2026, 0, 1, 20));
+    show('MacBook');
+    expect(greeting()).toBe(strings.homeGreetings[pool][0]);
+    show('MacBook', 'next');
+    expect(greeting()).toBe(strings.homeGreetings.evening.at(-1));
+  },
+);
+
+test('Inicio uses a folder instead of a raccoon in the workspace chip and still opens the drawer', () => {
+  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} loadFailed={false}
+    workspace={workspace} dialogs={new Map()} onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
+  const chip = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.switchWorkspace);
+  expect(chip?.queryAll(({ type }) => type === 'Badge')).toHaveLength(0);
+  expect(chip?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d))
+    .toEqual(expect.arrayContaining([expect.stringMatching(/^M3 7/)]));
+  expect(chip?.queryAll(({ type }) => type === 'Pressable')).toHaveLength(0);
+  expect(texts()).toContain(workspace.name);
+  expect(brand('logo')).toHaveLength(1);
+  press(strings.switchWorkspace);
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+});
+
+test('Escritorios with a saved desktop but no active desktop has no tagline or account entry', () => {
+  act(() => root.render(<DesktopsScreen desktops={[{ id: 'd', name: 'Mac', host: '100.64.0.1', port: 47615 }]}
+    states={new Map()} loading={false} busy={false} notificationsOff={false}
+    onPair={jest.fn()} onForget={jest.fn()} onOpen={onOpen} />));
+  expect(texts().filter((line) => ['Conocimiento de Senior,', 'Corazón de Junior', 'Osdy Gentle · RDD'].includes(line))).toEqual([]);
+  expect(nodes('Pressable').some(({ props }) => props.accessibilityLabel === 'Osdy Gentle · RDD')).toBe(false);
+  expect(brand('logo')).toHaveLength(1);
+  expect(brand('banner')).toHaveLength(1);
+});
+
+test('Escritorios shows the hero and known status without changing open, forget, or pair', () => {
+  const onForget = jest.fn();
+  const onPair = jest.fn();
+  const desktops = [
+    { id: 'd', name: 'MacBook', host: '100.64.0.1', port: 47615 },
+    { id: 'm', name: 'Mac mini', host: '100.64.0.2', port: 47615 },
+    { id: 'p', name: 'PC', host: '100.64.0.3', port: 47615 },
+  ];
+  const currentDesktop = { id: 'd', tabCount: 2 };
+  act(() => root.render(<DesktopsScreen {...{ currentDesktop }} desktops={desktops} states={new Map([
+    ['d', { status: 'connected' }], ['m', { status: 'connected' }], ['p', { status: 'closed' }],
+  ])} loading={false} busy={false} notificationsOff={false}
+    onPair={onPair} onForget={onForget} onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Conectado · 2 pestañas', 'Conectado', 'Sin conexión',
+  ]));
+  press('MacBook');
+  const forget = nodes('Pressable').find((node) => node.props.accessibilityRole === 'button' &&
+    node.props.accessibilityLabel === 'Desvincular: PC');
+  act(() => forget?.props.onPress());
+  press('Vincular un escritorio');
+  expect(onOpen.mock.calls).toEqual([['d']]);
+  expect(onForget.mock.calls).toEqual([['p']]);
+  expect(onPair).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('the pairing UI does not mount underneath the intro until fonts are ready', async () => {
+  await jest.isolateModulesAsync(async () => {
+    jest.mocked(useFonts).mockReturnValue([false, null]);
+    await act(async () => root.render(<App />));
+    expect(texts()).not.toContain('Del escritorio al teléfono');
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    await act(async () => root.render(<App />));
+    expect(texts()).toContain('Del escritorio al teléfono');
+  });
+});
+
+test.each([
+  ['push registers in the saved language and follows settings without undoing Forget', true],
+  ['a failed native notification module load leaves the app usable with notifications off', false],
+] as const)('%s', async (_title, nativeModuleLoads) => {
+  await jest.isolateModulesAsync(async () => {
+    const desks = ['First', 'Second', 'Offline'].map((name, index) => ({
+      id: name, name, host: `100.64.0.${index + 1}`, port: 47615,
+    }));
+    jest.mocked(listDesktops).mockResolvedValueOnce(desks);
+    jest.mocked(readToken).mockResolvedValueOnce('fixture').mockResolvedValueOnce('fixture').mockResolvedValueOnce('fixture');
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    jest.mocked(getItemAsync).mockResolvedValueOnce('en');
+    if (!nativeModuleLoads) mockNotificationModule.mockImplementationOnce(() => { throw new Error('Native notifications unavailable'); });
+
+    const sockets: DesktopSocket[] = [];
+    class DesktopSocket {
+      registrations: unknown[] = [];
+      finishForget?: () => void;
+      onopen?: () => void;
+      onmessage?: (event: { data: string }) => void;
+      constructor() { sockets.push(this); }
+      send(frame: string) {
+        const { id, method, params } = JSON.parse(frame);
+        const reply = (result: object) => this.onmessage?.({ data: JSON.stringify({ id, result }) });
+        if (method === 'register_push') {
+          this.registrations.push(params);
+          if (params.expoToken === null) {
+            this.finishForget = () => reply({});
+            return;
+          }
+        }
+        reply(method === 'hello'
+          ? { device: { id: 'fixture' }, desktop: { name: 'Mac', version: '1' } }
+          : method === 'list_agents' ? { workspaces: [] } : {});
+      }
+      close() {}
+    }
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.WebSocket = DesktopSocket as unknown as typeof WebSocket;
+    try {
+      await act(async () => root.render(<App />));
+      act(() => nodes('Intro')[0].props.onDone());
+      expect(sockets).toHaveLength(3);
+      await act(async () => {
+        sockets[0].onopen!();
+        sockets[1].onopen!();
+      });
+      expect(mockNotificationModule).toHaveBeenCalledTimes(1);
+      const registrations = () => sockets.map((socket) => socket.registrations);
+      if (!nativeModuleLoads) {
+        expect(texts()).toContain('Notifications off');
+        expect(registrations()).toEqual([[], [], []]);
+        expect(mockGetExpoPushTokenAsync).not.toHaveBeenCalled();
+        press('First');
+        press('Account');
+        expect(texts()).toContain('Account');
+        return;
+      }
+
+      const en = { expoToken, language: 'en' };
+      const es = { expoToken, language: 'es' };
+      expect(registrations()).toEqual([[en], [en], []]);
+      expect(mockGetExpoPushTokenAsync.mock.calls).toEqual([[{ projectId: 'fixture', devicePushToken: undefined }]]);
+      expect(setItemAsync).not.toHaveBeenCalled();
+
+      await act(async () => press('First'));
+      press('Account');
+      press('Settings');
+      await act(async () => press('Español'));
+      expect(registrations()).toEqual([[en, es], [en, es], []]);
+      expect(setItemAsync).toHaveBeenLastCalledWith('language', 'es');
+      closeSheet();
+
+      press('Escritorios');
+      press('Desvincular: Second');
+      const cleared = { expoToken: null };
+      expect(registrations()).toEqual([[en, es], [en, es, cleared], []]);
+      expect(forgetDesktop).not.toHaveBeenCalled();
+      press('Cuenta');
+      press('Ajustes');
+      await act(async () => press('English'));
+      expect(registrations()).toEqual([[en, es, en], [en, es, cleared], []]);
+      expect(jest.mocked(setItemAsync).mock.calls).toEqual([['language', 'es'], ['language', 'en']]);
+      expect(mockGetExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+      await act(async () => sockets[1].finishForget!());
+      expect(forgetDesktop).toHaveBeenCalledTimes(1);
+      expect(forgetDesktop).toHaveBeenCalledWith('Second');
+      expect(registrations()).toEqual([[en, es, en], [en, es, cleared], []]);
+    } finally {
+      globalThis.WebSocket = originalWebSocket;
+    }
+  });
+});
+
+test('empty Escritorios guides the first pairing and opens the scanner', () => {
+  mockWidth = 390;
+  const onPair = jest.fn();
+  act(() => root.render(<AppSettingsProvider language="es" onLanguageChange={jest.fn()}>
+    <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+      notificationsOff={false} onPair={onPair} onForget={jest.fn()} onOpen={onOpen} />
+  </AppSettingsProvider>));
+  const eyebrow = nodes('Text').find((node) => node.children.join('') === 'SIN ESCRITORIOS VINCULADOS');
+  const title = nodes('Text').find((node) => node.children.join('') === 'Del escritorio al teléfono');
+  expect(brand('logo')).toHaveLength(1);
+  expect(brand('banner')).toHaveLength(1);
+  expect(eyebrow?.props.style).toMatchObject({ fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1.08 });
+  expect(title?.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: 'Inter_700Bold' }), { fontSize: 26 }]));
+  expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).not.toContain('Ajustes');
+  // Canvas go-pairing 02 screen 1: full-bleed glass band (no card) under three pixel sprites.
+  const band = nodes('View').find(({ props }) => props.style?.backgroundColor === 'rgba(21, 17, 43, 0.90)'
+    && props.style?.borderTopWidth === 1 && props.style?.borderBottomWidth === 1);
+  expect(band?.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Del escritorio al teléfono')).toHaveLength(1);
+  expect(nodes('View').some(({ props }) => props.style?.borderRadius === 16 && props.style?.borderWidth === 1)).toBe(false);
+  expect(nodes('Path').map(({ props }) => props.fill)).toEqual(expect.arrayContaining(['#bb9af7', '#e0af68', '#7dcfff']));
+  expect(nodes('Text').find(({ children }) => children.join('') === 'Vincular un escritorio')?.props.style)
+    .toMatchObject({ fontFamily: 'Inter_800ExtraBold' });
+  expect(texts()).toEqual(expect.arrayContaining([
+    'SIN ESCRITORIOS VINCULADOS', 'Del escritorio al teléfono',
+    'Si ya tenés el QR listo, podés ir directo a la cámara.', 'Vincular un escritorio',
+  ]));
+  const note = nodes('Text').find((node) => node.children[0] === 'Abrí ');
+  expect(note?.children).toMatchObject(['Abrí ', { type: 'Text', children: ['Acceso remoto'],
+    props: { style: { fontFamily: 'Inter_700Bold' } } }, ' en Osdy Code Desktop y mostrá el QR de vinculación.']);
+  for (const extra of ['Conocimiento de Senior,', 'Corazón de Junior', 'ES', 'EN',
+    'Primer vínculo', 'Aún no hay escritorios vinculados',
+    'Vinculá tu escritorio para seguir tus agentes desde el teléfono.', 'Osdy Code Desktop → Acceso remoto',
+    'Mostrá el QR de vinculación antes de abrir la cámara.', 'Prepará', 'Escaneá', 'Confirmá',
+    'Idioma / Language', 'Osdy Gentle · RDD', 'Osdy-Personal']) {
+    expect(texts()).not.toContain(extra);
+  }
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === 'Osdy Gentle · RDD')).toBe(false);
+  expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'radio')).toBe(false);
+  press('Vincular un escritorio');
+  expect(onPair).toHaveBeenCalledTimes(1);
+});
+
+function cameraPermission(granted: boolean, canAskAgain = true) {
+  const request = jest.fn();
+  jest.mocked(useCameraPermissions).mockReturnValue([
+    { granted, canAskAgain, expires: 'never', status: granted ? PermissionStatus.GRANTED : PermissionStatus.DENIED }, request, jest.fn(),
+  ]);
+  return request;
+}
+
+test('scan asks for camera access and still lets the user cancel without opening the camera', () => {
+  const request = cameraPermission(false);
+  const onCancel = jest.fn();
+  const onPair = jest.fn();
+  act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Activá la cámara', 'Permití el acceso a la cámara para escanear el QR de vinculación.']));
+  expect(nodes('CameraView')).toHaveLength(0);
+  expect(brand('logo')).toHaveLength(0);
+  press(strings.allowCamera);
+  press(strings.cancel);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onPair).not.toHaveBeenCalled();
+
+  const denied = cameraPermission(false, false);
+  act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Cámara sin permiso', 'Permití el acceso a la cámara en los ajustes del teléfono y volvé a intentar.']));
+  expect(texts()).not.toContain(strings.allowCamera);
+  expect(nodes('CameraView')).toHaveLength(0);
+  expect(denied).not.toHaveBeenCalled();
+});
+
+test('a rejected QR shows what went wrong; retry re-arms scanning with duplicate suppression', () => {
+  cameraPermission(true);
+  const onPair = jest.fn();
+  act(() => root.render(<ScanScreen onPair={onPair} onCancel={onBack} />));
+  expect(texts()).toEqual(expect.arrayContaining([strings.scanAim, 'Abrí Acceso remoto en Osdy Code Desktop y mostrá el QR de vinculación.']));
+  expect(brand('logo')).toHaveLength(1);
+  const scan = () => nodes('CameraView')[0].props.onBarcodeScanned;
+  const qr = { host: '100.64.0.1', port: 47615, name: 'Mac', code: 'a'.repeat(43) };
+  const valid = { data: `osdy-remote://pair?v=1&host=${qr.host}&port=${qr.port}&name=${qr.name}&code=${qr.code}` };
+  act(() => { const read = scan(); read({ data: 'https://example.com/' }); read(valid); });
+  expect(onPair).not.toHaveBeenCalled();
+  expect(nodes('CameraView')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining(['Este no es un QR de vinculación', 'Usá el QR que aparece en Acceso remoto de Osdy Code Desktop.']));
+  press(strings.scanAgain);
+  expect(texts()).not.toContain(strings.qrError.not_osdy);
+  act(() => { const read = scan(); read(valid); read(valid); });
+  expect(onPair.mock.calls).toEqual([[qr]]);
+});
+
+test('pairing names the desktop, reports confirmation progress and still allows cancel before saving', () => {
+  const show = (saving: boolean) => act(() => root.render(
+    <PairingScreen name="Mac" status="connecting" saving={saving} onCancel={onBack} />));
+  show(false);
+  expect(texts()).toEqual(expect.arrayContaining(['Mac', 'Esperando confirmación', 'Confirmá este teléfono en Mac', strings.status.connecting]));
+  expect(root.container.queryAll((node) => node.props.accessibilityRole === 'progressbar')).toHaveLength(1);
+  press(strings.cancel);
+  expect(onBack).toHaveBeenCalledTimes(1);
+  show(true);
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Confirmación recibida', 'Guardando escritorio…', 'No se puede cancelar mientras se guarda el vínculo.',
+  ]));
+  const cancel = nodes('Pressable').find((node) => node.queryAll((child) => child.type === 'Text' && child.children.join('') === strings.cancel).length > 0);
+  expect(cancel?.props.disabled).toBe(true);
+});
+
+test('the paired card only claims a connection when online and opens the desktop', () => {
+  act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Vinculación completa', '¡Ya están conectados!', 'Mac', 'Conectado por Tailscale']));
+  press('Abrir escritorio');
+  expect(onOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root.render(<PairedScreen name="Mac" status="closed" onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Escritorio vinculado', 'Sin conexión']));
+  expect(texts()).not.toContain('Conectado por Tailscale');
+});
+
+test('the failed pairing shows its real error and keeps retry and cancel available', () => {
+  const onRetry = jest.fn();
+  const error = 'Se rechazó la vinculación o el código venció. Escaneá un código QR nuevo.';
+  act(() => root.render(<PairedScreen name="Mac" error={error} onRetry={onRetry} onCancel={onBack} />));
+  expect(texts()).toEqual(expect.arrayContaining(['No se completó la vinculación', error, 'Mac']));
+  expect(texts()).not.toContain('¡Ya están conectados!');
+  press('Volver a escanear');
+  press('Cancelar');
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('Inicio puts a desktop status card directly above the active agents instead of in the top row', () => {
+  const show = (status: 'connected' | 'closed') => act(() => root.render(<HomeScreen name="MacBook Pro" status={status}
+    connection={connection} loadFailed={false} workspaces={[workspace]} workspace={workspace}
+    dialogs={new Map()} onDropDialog={onDropDialog} onOpen={onOpen} />));
+  const desktop = (status: string) => nodes('View').filter(({ props }) => props.accessibilityLabel === `MacBook Pro · ${status}`);
+  show('connected');
+  const [card] = desktop('Conectado');
+  expect(desktop('Conectado')).toHaveLength(1);
+  expect(card.queryAll(({ type }) => type === 'Text').map(({ children }) => children.join(''))).toEqual(['MacBook Pro', 'Conectado']);
+  expect(card.queryAll(({ type }) => type === 'Rect').map(({ props }) => props)).toEqual([
+    expect.objectContaining({ width: '18', height: '12' }),
+  ]);
+  expect(card.queryAll(({ type, props }) => type === 'View' && [props.style].flat().some((style) => style?.backgroundColor === colors.ok)))
+    .toHaveLength(1);
+  const heading = nodes('Text').find(({ props, children }) => props.accessibilityRole === 'header' && children.join('') === 'En curso');
+  expect(heading?.parent).toBe(card.parent);
+  expect(texts()[texts().indexOf('Conectado') + 1]).toBe('En curso');
+  expect(texts().filter((line) => line === 'MacBook Pro')).toHaveLength(1);
+  show('closed');
+  expect(desktop('Sin conexión')).toHaveLength(1);
+  expect(desktop('Sin conexión')[0].queryAll(({ type }) => type === 'Text').map(({ children }) => children.join('')))
+    .toEqual(['MacBook Pro', 'Sin conexión']);
+});
+
+test.each([
+  ['es', 'En curso', 'En espera', 'Subagentes', 'Tareas'],
+  ['en', 'In progress', 'Waiting', 'Subagents', 'Jobs'],
+] as const)('Inicio lays out its %s light counts in two rows at 330 dp, ignoring running flags', async (lang, working, waiting, subagents, jobs) => {
+  mockWidth = 330;
+  setLanguage(lang);
+  request.mockResolvedValueOnce({ workspaces: [workspace, { id: 'w2', name: 'Otro proyecto', root: '/other', tabs: [
+    { id: 'more', title: 'Más', started: true, agents: [
+      { ...agent, id: 'sub', light: 'subagents', running: false },
+      { ...agent, id: 'job', light: 'jobs', running: false },
+      { ...agent, id: 'wait', light: 'needs_you', running: false },
+      { ...agent, id: 'idle', light: 'idle', running: true },
+    ] },
+  ] }] });
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
+  const cards = [[working, '3'], [waiting, '1'], [subagents, '1'], [jobs, '1']].map(([label, count]) => {
+    const matches = nodes('View').filter((node) => node.props.accessibilityLabel === `${label}: ${count}`);
+    expect(matches).toHaveLength(1);
+    const [card] = matches;
+    expect(card.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([count, label]);
+    return card;
+  });
+  const [top, , bottom] = cards.map((card) => card.parent);
+  expect(top).toBe(cards[1].parent);
+  expect(bottom).toBe(cards[3].parent);
+  expect(top).not.toBe(bottom);
+  expect(top?.parent).toBe(bottom?.parent);
+  expect(top?.props.style.flexDirection).toBe('row');
+  expect(bottom?.props.style.flexDirection).toBe('row');
+  expect(texts()).not.toContain('Listas hoy');
+});
+
+test('Inicio answers the first pending dialog with its real generation and can open its agent', async () => {
+  const dialog = { kind: 'confirm', id: 'r1', title: '¿Continuar?', message: 'Ejecutar pruebas' } as const;
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map([[agent.id, [dialog, { ...dialog, id: 'r2', title: 'Después' }]]])}
+    dialogGeneration={generation} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Necesita tu atención', dialog.title, dialog.message]));
+  expect(texts()).not.toContain('Después');
+  press('Sí');
+  await act(async () => {});
+  expect(request.mock.calls).toEqual([
+    ['list_agents', undefined, { generation }],
+    ['answer', { agentId: agent.id, requestId: dialog.id, confirmed: true }, { generation }],
+  ]);
+  press('Ver');
+  expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
+});
+
+test('drawer lists workspaces and filters tabs without enabling either new-session control', async () => {
+  request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', name: 'Otro proyecto', tabs: [] }] });
+  function Shell() {
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen} dialogs={new Map()}
+      onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} drawerOpen={drawerOpen}
+      onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)} />;
+  }
+  await act(async () => root.render(<Shell />));
+  const disabled = () => nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Nueva sesión');
+  expect(disabled()).toHaveLength(1);
+  press(strings.switchWorkspace);
+  expect(texts()).toEqual(expect.arrayContaining(['Otro proyecto', 'Primera', 'Segunda']));
+  expect(disabled()).toHaveLength(3);
+  for (const button of disabled()) {
+    expect(button.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true },
+      accessibilityHint: 'Por ahora, crea las sesiones nuevas en el escritorio.' });
+    expect(button.props.onPress).toBeUndefined();
+  }
+  const input = nodes('TextInput').find((node) => node.props.accessibilityLabel === 'Buscar pestañas');
+  act(() => input!.props.onChangeText('SEGUN'));
+  expect(texts()).toContain('Segunda');
+  expect(texts()).not.toContain('Primera');
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});
+
+test('the bottom tabs switch between Inicio, Historial, and Escritorios', async () => {
+  const onHistory = jest.fn();
+  const onDesktops = jest.fn();
+  const desktopsContent = jest.fn(() => <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+    notificationsOff={false} onPair={jest.fn()}
+    onForget={jest.fn()} onOpen={onOpen} />);
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
+    onDropDialog, onBack, onOpen, onHistory, onDesktops, desktopsContent };
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  press('Historial');
+  expect(onHistory).toHaveBeenCalledWith({ id: workspace.id, name: workspace.name }, generation);
+  await act(async () => root.render(<DesktopScreen {...props} selectedHistory={{ workspace, generation, onResume: jest.fn() }} />));
+  const selected = () => nodes('Pressable').find((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityState.selected)?.props.accessibilityLabel;
+  expect(selected()).toBe('Historial');
+  press('Escritorios');
+  expect(onDesktops).toHaveBeenCalledTimes(1);
+  await act(async () => root.render(<DesktopScreen {...props} showDesktops />));
+  expect(selected()).toBe('Escritorios');
+  expect(desktopsContent).toHaveBeenLastCalledWith(2);
+  press('Inicio');
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('the phone drawer can open a second idle agent in one started tab', async () => {
+  mockWidth = 599;
+  const idle: Agent = { ...other, title: 'Segundo agente inactivo' };
+  const group = { ...workspace, tabs: [{ ...workspace.tabs[0], agents: [agent, idle] }] };
+  request.mockResolvedValue({ workspaces: [group] });
+  await act(async () => root.render(<DesktopScreen drawerOpen name="Desktop" status="connected"
+    connection={connection} listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
+    onBack={onBack} onOpen={onOpen} />));
+  const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+  expect(drawer?.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(1);
+  expect(drawer?.queryAll(({ props }) => props.testID === 'animated-banner')).toHaveLength(1);
+  press(idle.title);
+  expect(onOpen).toHaveBeenCalledWith({ id: idle.id, title: idle.title });
+});
+
+test('the connected card uses the pairing sky, the interactive raccoon and the pixel trio', () => {
+  act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
+  expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
+  expect(brand('logo')).toHaveLength(1);
+  expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).toContain('Mapache: soltar huellitas y notas');
+  expect(nodes('Path').map(({ props }) => props.fill)).toEqual(expect.arrayContaining(['#bb9af7', '#e0af68', '#7dcfff']));
+  press('Abrir escritorio');
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+test('the connecting screen uses the pairing sky and a gradient progress sweep', () => {
+  act(() => root.render(<PairingScreen name="Mac" status="connecting" saving={false} onCancel={onBack} />));
+  expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
+  expect(nodes('LinearGradient').map(({ props }) => props.id)).toContain('pairing-sweep');
+  expect(nodes('View').find(({ props }) => props.accessibilityRole === 'progressbar')).toBeDefined();
+});
+
+test('only the written answer is a bubble; an answer with only thinking shows no bubble', () => {
+  renderAgent();
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const items = [
+    { kind: 'assistant', blocks: [{ type: 'thinking', text: 'pensando' }], streaming: false },
+    { kind: 'assistant', blocks: [{ type: 'thinking', text: 'más' }, { type: 'text', text: 'Respuesta' }], streaming: false },
+  ];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
+  const { renderItem } = nodes('FlatList')[0].props;
+  act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
+  const bubbles = nodes('View').filter((node) => node.props.testID === 'assistant-bubble');
+  expect(bubbles).toHaveLength(1);
+  expect(bubbles[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Respuesta']);
+  expect(texts().filter((text) => text === strings.thought)).toHaveLength(2);
+});
+
+test('at 330 dp the full composer shows right away, with no capsule to expand', () => {
+  mockWidth = 330;
+  renderAgent();
+  expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
+  expect(nodes('View').some((node) => node.props.testID === 'composer-capsule')).toBe(false);
+  expect(nodes('View').some((node) => node.props.testID === 'composer-bar')).toBe(true);
+});
+
+test('the user message bubble uses a different color and border from the agent answer bubble', () => {
+  renderAgent();
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const items = [
+    { kind: 'user', text: 'Mi pedido' },
+    { kind: 'assistant', blocks: [{ type: 'text', text: 'Respuesta' }], streaming: false },
+  ];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
+  const { renderItem } = nodes('FlatList')[0].props;
+  act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
+  const bubbleOf = (label: string) => nodes('View').find((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length === 1);
+  const style = (label: string) => Object.assign({}, ...[bubbleOf(label)?.props.style].flat().filter(Boolean));
+  expect(style('Mi pedido')).toMatchObject({ alignSelf: 'flex-end', backgroundColor: 'rgba(187,154,247,0.26)', borderColor: 'rgba(187,154,247,0.6)' });
+  expect(style('Respuesta')).toMatchObject({ alignSelf: 'flex-start', backgroundColor: 'rgba(122,162,247,0.12)' });
+});
+
+test('the chat hides the bottom menu; the shell tabs keep it', async () => {
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(), onDropDialog, onBack, onOpen };
+  await act(async () => root.render(<DesktopScreen {...props} selectedAgent={agent} />));
+  expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(false);
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(true);
+});
+
+test('the chat sits on the pairing sky and the editor card is bordered and slightly see-through', () => {
+  renderAgent();
+  expect(nodes('RadialGradient').some((node) => node.props.id === 'pairing-sky')).toBe(true);
+  const card = nodes('View').find((node) => node.queryAll((child) => child.props.testID === 'composer-bar').length === 1 &&
+    [node.props.style].flat().some((style) => style?.borderRadius === 20));
+  expect(Object.assign({}, ...[card?.props.style].flat(Infinity).filter(Boolean)))
+    .toMatchObject({ borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)', backgroundColor: 'rgba(32,27,56,0.78)' });
+});
+
+test.each([
+  ['es', 'Rama: feat/desktop-parity-ui'],
+  ['en', 'Branch: feat/desktop-parity-ui'],
+] as const)('the cover-width chat shows the %s live branch only in the panel footer', (lang, label) => {
+  mockWidth = 330;
+  setLanguage(lang);
+  renderAgent();
+  activitySnapshot(activity);
+  expect(texts()).not.toContain('feat/desktop-parity-ui');
+  press(strings.openAgentPanel);
+  const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
+  const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
+  const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
+  expect(tabs).toHaveLength(4);
+  for (const tab of tabs) {
+    act(() => tab.props.onPress());
+    const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);
+    expect(nodes('View').filter(({ props }) => props.accessibilityLabel === label)).toEqual([pill]);
+    expect(pill?.props.accessible).toBe(true);
+    expect(inputRow.parent?.queryAll(({ props }) => props.accessibilityLabel === label)).toHaveLength(0);
+    const [content] = panel.queryAll(({ type }) => type === 'ScrollView');
+    expect(content.parent?.children.indexOf(content)).toBeLessThan(content.parent!.children.indexOf(pill.parent!));
+    const [branchName, ...rest] = pill.queryAll(({ type }) => type === 'Text');
+    expect(branchName.children.join('')).toBe('feat/desktop-parity-ui');
+    expect(branchName.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+    expect(rest).toEqual([]);
+    expect(pill.queryAll(({ type }) => type === 'Circle')).toHaveLength(3);
+  }
+});
+
+const drawerMotionCalls = () => jest.mocked(Animated.timing).mock.calls.flatMap(([, config], index) => {
+  if (config.duration !== 300) return [];
+  const result = jest.mocked(Animated.timing).mock.results[index].value;
+  return [{ config, start: jest.mocked(result.start) }];
+});
+const finishExit = () => {
+  const calls = drawerMotionCalls();
+  expect(calls.map(({ config }) => config)).toEqual([1, 0].map((toValue) => expect.objectContaining({
+    toValue, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+  })));
+  const finish = calls[1].start.mock.calls[0][0]!;
+  act(() => { finish({ finished: true }); finish({ finished: true }); });
+};
+const hardwareBack = () => act(() => {
+  const listeners = jest.mocked(BackHandler.addEventListener);
+  const active = listeners.mock.calls.filter((_, index) => !jest.mocked(listeners.mock.results[index].value.remove).mock.calls.length);
+  expect(active.at(-1)?.[1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
+});
+const panelCloses = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeAgentPanel);
+
+test.each(['scrim', 'button', 'Android back'])('the agent panel waits for one exit on %s', async (path) => {
+  mockReducedMotion = false;
+  renderAgent(other);
+  await act(async () => press(strings.openAgentPanel));
+  const [scrim, close] = panelCloses();
+  if (path === 'Android back') hardwareBack();
+  else act(() => (path === 'scrim' ? scrim : close).props.onPress());
+  hardwareBack();
+  act(() => { scrim.props.onPress(); close.props.onPress(); });
+  expect(texts()).toContain(strings.agentPanel);
+  finishExit();
+  expect(texts()).not.toContain(strings.agentPanel);
+});
+
+test.each(['scrim', 'Android back', 'desktop', 'tab', 'agent', 'reduced motion'])('the workspace drawer closes once via %s', async (path) => {
+  mockReducedMotion = path === 'reduced motion';
+  const onClose = jest.fn();
+  const onDesktops = jest.fn();
+  const parentBack = jest.fn(() => true);
+  const second = { ...other, id: 'second-agent' };
+  const group = { ...workspace, tabs: [{ ...workspace.tabs[0], agents: [agent, second] }, workspace.tabs[1]] };
+  request.mockResolvedValue({ workspaces: [group] });
+  function Shell() {
+    const [open, setOpen] = useState(false);
+    // Like App, the parent installs a replacement back handler when the drawer opens.
+    useEffect(() => {
+      const listener = BackHandler.addEventListener('hardwareBackPress', parentBack);
+      return () => listener.remove();
+    }, [open]);
+    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen} dialogs={new Map()}
+      onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} onDesktops={onDesktops} drawerOpen={open}
+      onOpenDrawer={() => setOpen(true)} onCloseDrawer={() => { onClose(); setOpen(false); }} />;
+  }
+  await act(async () => root.render(<Shell />));
+  await act(async () => press(strings.switchWorkspace));
+  const scrim = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.closeDrawer)!;
+  if (path === 'Android back') hardwareBack();
+  else press(path === 'desktop' ? 'Desktop' : path === 'tab' ? 'Segunda' : path === 'agent' ? second.title : strings.closeDrawer);
+  if (mockReducedMotion) {
+    act(() => scrim.props.onPress());
+    expect(drawerMotionCalls()).toHaveLength(0);
+  } else {
+    hardwareBack();
+    act(() => scrim.props.onPress());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onDesktops).not.toHaveBeenCalled();
+    expect(texts()).toContain('Primera');
+    finishExit();
+  }
+  expect(parentBack).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onDesktops).toHaveBeenCalledTimes(path === 'desktop' ? 1 : 0);
+  expect(onOpen.mock.calls).toEqual(path === 'tab' ? [[{ id: other.id, title: other.title }]] :
+    path === 'agent' ? [[{ id: second.id, title: second.title }]] : []);
+  expect(texts()).not.toContain('Primera');
+});
+
+test('while the agent runs the transcript ends with the working row and the stop button pulses; idle shows neither', () => {
+  renderAgent();
+  const flat = () => nodes('FlatList')[0].props;
+  expect(flat().ListHeaderComponent?.props).toMatchObject({ kind: 'thinking' });
+  expect(flat().ListFooterComponent).toBeUndefined();
+  expect(flat().ListEmptyComponent.props.children).toBe(strings.transcriptLoading);
+  expect(nodes('View').some((node) => node.props.style?.alignItems === 'center' &&
+    node.queryAll((child) => child.props.accessibilityLabel === strings.stop).length > 0 &&
+    node.props.style?.justifyContent === 'center')).toBe(true);
+  renderAgent({ ...other, running: false });
+  expect(flat().ListHeaderComponent).toBeUndefined();
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.stop)).toBe(false);
+});
+
+test('the inverted list leaves streaming position to native anchoring and returns smoothly to newest on send', async () => {
+  renderAgent();
+  const flat = () => nodes('FlatList')[0].props;
+  expect(flat().inverted).toBe(true);
+  expect(flat().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1, autoscrollToTopThreshold: 0 });
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0,
+    items: [{ kind: 'user', text: 'Earlier prompt' }] } }));
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 0 }], changed: [] }));
+  act(() => receive({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 1, running: true,
+    items: [{ kind: 'message', text: 'New answer' }] } }));
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 1 }], changed: [] }));
+  act(() => receive({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 1, running: true,
+    items: [{ kind: 'message', text: 'New answer grows' }] } }));
+  act(() => flat().onContentSizeChange?.(400, 2100));
+  await advance(20);
+  expect(mockScrollToEnd).not.toHaveBeenCalled();
+  expect(mockScrollToOffset).not.toHaveBeenCalled();
+  typePrompt('hola');
+  press(strings.steer);
+  await act(async () => {});
+  expect(mockScrollToOffset.mock.calls).toEqual([[{ offset: 0, animated: true }]]);
+});
+
+test('the header centers the animated raccoon and keeps larger workspace and panel buttons', () => {
+  renderAgent();
+  const button = (label: string) => nodes('Pressable').find((node) => node.props.accessibilityLabel === label)!;
+  const workspace = button(strings.switchWorkspace);
+  const panel = button(strings.openAgentPanel);
+  expect(workspace.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(0);
+  for (const node of [workspace, panel]) expect(node.props.style).toMatchObject({ width: 52, height: 52 });
+  const badges = brand('logo');
+  expect(badges).toHaveLength(1);
+  expect(badges[0].queryAll((node) => node.type === 'Badge').map(({ props }) => props.size)).toEqual([40]);
+  expect(badges[0].parent?.props.style).toMatchObject({ position: 'absolute', alignItems: 'center' });
+});

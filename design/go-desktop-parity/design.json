@@ -1,0 +1,11 @@
+{
+  "title": "Osdy Code Go — paridad con el desktop",
+  "brief": "Que la app mobile se parezca mucho a Osdy Code desktop: intro con el badge del desktop (flota, guiña), wordmark Osdy Code_ grande, despedida cálida 'Conocimiento de Senior, Corazón de Junior', y una propuesta de diseño para toda la app.",
+  "artboards": [
+    { "file": "01-intro-guino.html", "title": "Intro de arranque con guiño", "tradeoff": "Luces, pétalos neón o ambos: suma clima al cielo sin competir con el badge. Hasta 28 destellos, 5 orbes y 16 pétalos extra; con movimiento reducido queda una pose fija. La intro espera tu toque.", "width": 1100, "height": 920 },
+    { "file": "02-gemelo-desktop.html", "title": "Gemelo del desktop", "tradeoff": "Máxima familiaridad (chip de workspace, pestañas, cajón lateral, composer en tarjeta); con más de 3 pestañas la tira se corta y hay que abrir el cajón", "width": 1340, "height": 960 },
+    { "file": "03-inicio-calido.html", "title": "Inicio cálido con pestañas abajo", "tradeoff": "Prioriza lo que espera tu OK y es la más cálida; se aleja del layout del desktop y suma una pantalla de inicio antes de la sesión", "width": 1340, "height": 960 },
+    { "file": "04-consola-una-mano.html", "title": "Consola de una mano", "tradeoff": "Cambio de agente más rápido con el pulgar (mazo de píldoras); esconde la jerarquía workspace → pestaña detrás de la vista de tarjetas", "width": 1340, "height": 960 },
+    { "file": "05-combinado.html", "title": "Combinado: inicio cálido + workspaces del desktop", "tradeoff": "Prioriza los permisos y el estado de los agentes en Inicio, sin perder el acceso directo al cajón de workspaces; el menú inferior queda fuera de la sesión para darle más espacio al transcript.", "width": 1760, "height": 960 }
+  ]
+}

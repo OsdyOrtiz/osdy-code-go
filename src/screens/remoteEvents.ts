@@ -1,6 +1,6 @@
-import type { Connection } from '../connection';
+import { fitsUtf8, type Connection } from '../connection';
 import type { DialogEvent } from '../dialogs';
-import type { Dialog, Results } from '../protocol';
+import type { Dialog, Model, Results } from '../protocol';
 import { strings } from '../strings';
 import type { TranscriptEvent } from '../transcript';
 
@@ -89,9 +89,123 @@ function isIndex(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isActivityList(value: unknown, validRow: (row: Record<string, unknown>) => boolean): boolean {
+  return Array.isArray(value) && value.length <= 32 && value.every((row: unknown) => isRecord(row) && validRow(row));
+}
+
+function isActivityId(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && fitsUtf8(value, 512);
+}
+
+function isTimestamp(value: unknown): boolean {
+  return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) &&
+    Number.isFinite(new Date(value).getTime()));
+}
+
+function isActivity(value: unknown): boolean {
+  return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
+    isActivityList(value.subagents, (row) =>
+      isActivityId(row.id) && typeof row.name === 'string' && typeof row.status === 'string' &&
+      (row.model === undefined || typeof row.model === 'string') &&
+      (row.lastStep === undefined || typeof row.lastStep === 'string') &&
+      (row.elapsedMs === undefined || isIndex(row.elapsedMs))) &&
+    isActivityList(value.jobs, (row) =>
+      isActivityId(row.id) && typeof row.label === 'string' && (row.status === 'running' || row.status === 'exited') &&
+      isTimestamp(row.startedAt) && isTimestamp(row.endedAt) &&
+      (row.exitCode === undefined || row.exitCode === null ||
+        (typeof row.exitCode === 'number' && Number.isSafeInteger(row.exitCode)))) &&
+    isActivityList(value.todos, (row) =>
+      isIndex(row.id) && typeof row.title === 'string' && typeof row.status === 'string' &&
+      ['pending', 'in_progress', 'done', 'blocked', 'dropped'].includes(row.status) &&
+      (row.note === undefined || typeof row.note === 'string'));
+}
+
+const gitStatuses = ['modified', 'added', 'deleted', 'renamed', 'untracked'];
+
+// Desktop sends at most the first 100 changes (docs/remote-protocol.md#types, Git).
+function isGit(value: unknown): boolean {
+  return isRecord(value) && (value.branch === null || typeof value.branch === 'string') &&
+    (value.truncated === undefined || value.truncated === true) &&
+    Array.isArray(value.changes) && value.changes.length <= 100 && value.changes.every((change: unknown) =>
+      isRecord(change) && typeof change.path === 'string' && gitStatuses.includes(change.status as string) &&
+      (change.added === undefined || isIndex(change.added)) && (change.removed === undefined || isIndex(change.removed)));
+}
+
+function isModel(value: unknown): value is Model {
+  return isRecord(value) && isActivityId(value.id) && typeof value.name === 'string' &&
+    (value.provider === undefined || isActivityId(value.provider));
+}
+
+function isPercent(value: unknown): boolean {
+  return isIndex(value) && (value as number) <= 100;
+}
+
+// docs/remote-protocol.md#types (Composer): at most 200 models, 16 thinking levels and 16 plan windows.
+function isComposer(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.compacting !== 'boolean' ||
+    (value.truncated !== undefined && value.truncated !== true) ||
+    !Array.isArray(value.models) || value.models.length > 200 || !value.models.every(isModel) ||
+    (value.model !== null && !isModel(value.model))) return false;
+  const { thinkingLevels, thinkingLevel, context, plan } = value;
+  if (thinkingLevels !== undefined && !(Array.isArray(thinkingLevels) && thinkingLevels.length <= 16 &&
+    thinkingLevels.every(isActivityId))) return false;
+  if (thinkingLevel !== undefined && !isActivityId(thinkingLevel)) return false;
+  if (context !== undefined && !(isRecord(context) &&
+    (context.tokens === undefined || isIndex(context.tokens)) && (context.window === undefined || isIndex(context.window)) &&
+    (context.percent === undefined || isIndex(context.percent)) &&
+    (context.estimated === undefined || context.estimated === true))) return false;
+  return plan === undefined || (isRecord(plan) && (plan.name === undefined || typeof plan.name === 'string') &&
+    Array.isArray(plan.windows) && plan.windows.length <= 16 && plan.windows.every((window: unknown) =>
+      isRecord(window) && typeof window.label === 'string' && isPercent(window.percent) && isTimestamp(window.resetsAt)));
+}
+
+// docs/remote-protocol.md#types (Accounts): at most 50 rows; usage is the extension's display text.
+function isAccounts(value: unknown): boolean {
+  return isRecord(value) && (value.active === null || typeof value.active === 'string') &&
+    (value.truncated === undefined || value.truncated === true) &&
+    Array.isArray(value.accounts) && value.accounts.length <= 50 && value.accounts.every((account: unknown) =>
+      isRecord(account) && typeof account.name === 'string' && typeof account.active === 'boolean' &&
+      (account.binding === undefined || typeof account.binding === 'string') &&
+      (account.usage === undefined || typeof account.usage === 'string'));
+}
+
+const reviewStates = ['enabled', 'disabled', 'unknown'];
+
+function isReview(value: unknown): boolean {
+  return isRecord(value) && reviewStates.includes(value.state as string) &&
+    (value.scope === undefined || ['default', 'global', 'repository'].includes(value.scope as string)) &&
+    (value.changing === undefined || value.changing === true);
+}
+
+/** `set_review_mode`: a confirmation to show first, or the state once applied. */
+export function isReviewChange(value: unknown): value is Results['set_review_mode'] {
+  return isRecord(value) && (isRecord(value.confirm)
+    ? typeof value.confirm.text === 'string' && isActivityId(value.confirm.token)
+    : reviewStates.includes(value.state as string));
+}
+
+/** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */
+export function isDirListing(value: unknown): value is Results['list_dir'] {
+  return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
+    Array.isArray(value.entries) && value.entries.length <= 500 && value.entries.every((entry: unknown) =>
+      isRecord(entry) && typeof entry.name === 'string' && entry.name.length > 0 &&
+      (entry.kind === 'dir' || entry.kind === 'file'));
+}
+
+export function isJobOutput(value: unknown): value is Results['get_job_output'] {
+  return isRecord(value) && typeof value.output === 'string' && fitsUtf8(value.output, 16 * 1024) &&
+    value.output.replace(/\n$/, '').split('\n').length <= 20 &&
+    (value.truncated === undefined || value.truncated === true);
+}
+
 export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent {
   const { event, data } = frame;
   return (event === 'snapshot' || event === 'patch') && isRecord(data) && typeof data.agentId === 'string' &&
     isIndex(data.epoch) && Array.isArray(data.items) && data.items.every(isRenderableItem) &&
+    (data.activity === undefined || isActivity(data.activity)) && (data.git === undefined || isGit(data.git)) &&
+    (data.composer === undefined || isComposer(data.composer)) &&
+    // Only a patch may say null: the feature is no longer available.
+    (data.accounts === undefined || (data.accounts === null && event === 'patch') || isAccounts(data.accounts)) &&
+    (data.review === undefined || (data.review === null && event === 'patch') || isReview(data.review)) &&
     (event === 'snapshot' ? isIndex(data.omitted) : isIndex(data.from) && typeof data.running === 'boolean');
 }

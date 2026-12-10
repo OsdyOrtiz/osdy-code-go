@@ -1,0 +1,179 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'test-renderer';
+import { RemoteError, type Connection } from '../../../connection';
+import type { Accounts } from '../../../protocol';
+import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
+import { setLanguage } from '../../../strings';
+import { AccountScreen } from '..';
+
+jest.mock('react-native', () => ({
+  Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+  Platform: { OS: 'android' }, StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+}));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+
+const agentId = 'a3';
+const generation = 4;
+const request = jest.fn();
+const connection = { generation, request } as unknown as Connection;
+let listeners: Set<(frame: RemoteFrame) => void>;
+const listen: Listen = (_, listener) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+const feed: Accounts = { active: 'Work account', accounts: [
+  { name: 'Work account', active: true, binding: 'Daily', usage: '5h 68% left · weekly 91% left' },
+  { name: 'Personal', active: false },
+] };
+
+let root: Root;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  listeners = new Set();
+  request.mockReset();
+  request.mockResolvedValue({});
+  root = createRoot({ textComponentTypes: ['Text'] });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  setLanguage('es');
+});
+
+const find = (type: string) => root.container.queryAll((node) => node.type === type);
+const texts = () => find('Text').map((node) => node.children.join(''));
+const control = (label: string) => {
+  const matches = find('Pressable').filter((node) => node.props.accessibilityLabel === label ||
+    (!node.props.accessibilityLabel && node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0));
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const press = (label: string) => act(async () => { control(label).props.onPress(); });
+const emit = (frame: object) => act(() => { for (const listener of listeners) listener(frame as RemoteFrame); });
+const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
+const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
+const render = (props: { agentId?: string; dialog?: boolean } = { agentId }) => act(() => root.render(
+  <AccountScreen agentId={props.agentId} status="connected" connection={connection} listen={listen}
+    dialog={props.dialog ? <></> : undefined} />));
+const calls = () => request.mock.calls.filter(([method]) => method !== 'subscribe' && method !== 'unsubscribe');
+
+test('without an open chat it asks to open one and requests nothing', () => {
+  render({});
+  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
+  expect(texts()).not.toContain('Simulado');
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('shows the real accounts of the agent: name, active marker, binding and the usage text', () => {
+  render();
+  expect(request.mock.calls).toEqual([['subscribe', { agentId }, { generation }]]);
+  expect(texts()).toContain('Cargando cuentas…');
+  snapshot({ accounts: feed });
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Work account', 'Activa', 'Perfil: Daily',
+    '5h 68% left · weekly 91% left', 'Personal', 'Sin datos de uso']));
+  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  // No invented emails, plans, bars or percentages and no simulated marks.
+  for (const absent of ['Simulado', 'Cargando cuentas…', 'Osdy-Personal']) expect(texts()).not.toContain(absent);
+  expect(find('View').some(({ props }) => props.accessibilityRole === 'progressbar')).toBe(false);
+  // Only the inactive account offers to switch.
+  expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Usar esta cuenta: Work account')).toBe(false);
+  act(() => root.unmount());
+  expect(request.mock.calls.at(-1)).toEqual(['unsubscribe', { agentId }, { generation }]);
+  root = createRoot({ textComponentTypes: ['Text'] });
+});
+
+test('a feed-less snapshot, or a patch that removes the feed, shows it as not available', () => {
+  render();
+  snapshot({});
+  expect(texts()).toContain('Cuentas Osdy no disponibles en este escritorio.');
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Actualizar uso')).toBe(false);
+  patch({ accounts: feed });
+  expect(texts()).toContain('Work account');
+  patch({});
+  expect(texts()).toContain('Work account');
+  patch({ accounts: null });
+  expect(texts()).toContain('Cuentas Osdy no disponibles en este escritorio.');
+  expect(texts()).not.toContain('Work account');
+});
+
+test('a truncated feed shows a short note', () => {
+  setLanguage('en');
+  render();
+  snapshot({ accounts: { ...feed, truncated: true } });
+  expect(texts()).toEqual(expect.arrayContaining(['Osdy accounts', 'Active', 'Profile: Daily', 'No usage yet',
+    'Some accounts or texts were cut.']));
+});
+
+test('refresh asks the desktop for every account or for one; failures are shown', async () => {
+  render();
+  snapshot({ accounts: feed });
+  await press('Actualizar uso');
+  await press('Actualizar uso: Personal');
+  expect(calls()).toEqual([
+    ['account_usage', { agentId }, { generation }],
+    ['account_usage', { agentId, name: 'Personal' }, { generation }],
+  ]);
+  request.mockRejectedValueOnce(new RemoteError('not_ready', 'The Osdy Gentle extension is not available'));
+  await press('Actualizar uso: Work account');
+  expect(texts()).toContain('La extensión Osdy Gentle no está disponible.');
+  // The usage text comes in a later patch.
+  patch({ accounts: { ...feed, accounts: [feed.accounts[0], { ...feed.accounts[1], usage: '5h 12% left' }] } });
+  expect(texts()).toContain('5h 12% left');
+});
+
+test('switching stays pending until the patch shows the account active', async () => {
+  render();
+  snapshot({ accounts: feed });
+  let resolve!: (value: object) => void;
+  request.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  await press('Usar esta cuenta: Personal');
+  expect(calls()).toEqual([['switch_account', { agentId, name: 'Personal' }, { generation }]]);
+  expect(texts()).toContain('Cambiando a Personal…');
+  expect(control('Usar esta cuenta: Personal').props.disabled).toBe(true);
+  await act(async () => resolve({}));
+  // The desktop accepted; the extension's confirmation is an ordinary dialog. Still pending.
+  expect(texts()).toContain('Cambiando a Personal…');
+  patch({ accounts: { active: 'Personal', accounts: [
+    { ...feed.accounts[0], active: false }, { name: 'Personal', active: true },
+  ] } });
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Usar esta cuenta: Personal')).toBe(false);
+  expect(control('Usar esta cuenta: Work account').props.disabled).not.toBe(true);
+});
+
+test('declining the extension dialog ends the pending switch without changing the active account', async () => {
+  render();
+  snapshot({ accounts: feed });
+  await press('Usar esta cuenta: Personal');
+  render({ agentId, dialog: true });
+  expect(texts()).toContain('Cambiando a Personal…');
+  render();
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
+});
+
+test.each([
+  ['bad_request', 'Unknown account "Personal"', 'Esa cuenta ya no está en la lista.'],
+  ['not_ready', 'The Osdy Gentle extension is not available', 'La extensión Osdy Gentle no está disponible.'],
+  ['timeout', 'No answer from the desktop', 'No se pudo cambiar de cuenta.'],
+])('a %s switch error is shown and the active account stays', async (code, message, shown) => {
+  render();
+  snapshot({ accounts: feed });
+  request.mockRejectedValueOnce(new RemoteError(code, message));
+  await press('Usar esta cuenta: Personal');
+  expect(texts()).toContain(shown);
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  await press('Usar esta cuenta: Personal');
+  expect(calls().map(([method]) => method)).toEqual(['switch_account', 'switch_account']);
+});
+
+test('a malformed accounts feed drops the frame and keeps the last one', () => {
+  render();
+  snapshot({ accounts: feed });
+  patch({ accounts: { ...feed, accounts: [{ name: 'Work account', active: 'yes' }] } });
+  patch({ accounts: { active: 'x', accounts: Array.from({ length: 51 }, (_, i) => ({ name: `n${i}`, active: false })) } });
+  expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
+});

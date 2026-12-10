@@ -1,25 +1,28 @@
 import { StyleSheet } from 'react-native';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+
+const feedback = { backgroundColor: colors.well, ...font.regular, fontSize: typeSize.body };
 
 export const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: '#121418' },
-  content: { padding: 20, paddingBottom: 48, gap: 16 },
-  heading: { color: '#f5f7fa', fontSize: 26, fontWeight: 'bold' },
-  title: { color: '#f5f7fa', fontSize: 18, fontWeight: '600' },
-  text: { color: '#d2d9e3', fontSize: 16 },
-  notice: { color: '#ffcd9e', fontSize: 16 },
-  row: { backgroundColor: '#222730', borderRadius: 8, padding: 16, gap: 8 },
-  header: { paddingHorizontal: 20, paddingVertical: 12, gap: 8 },
-  dialogPanel: { marginHorizontal: 20, maxHeight: '45%', flexGrow: 0 },
+  app: { flex: 1, backgroundColor: 'transparent' },
+  content: { backgroundColor: colors.glass, padding: spacing.xxl, paddingBottom: 48, gap: spacing.xl },
+  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.bold },
+  title: { color: colors.fg, fontSize: typeSize.title, ...font.semibold },
+  text: { color: colors.fg, ...font.regular, fontSize: typeSize.body },
+  notice: { ...feedback, color: colors.warn },
+  row: { backgroundColor: colors.surface, borderRadius: radii.card, padding: spacing.xl, gap: spacing.md },
+  header: { backgroundColor: colors.glass, paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg, gap: spacing.md },
+  dialogPanel: { marginHorizontal: spacing.xxl, maxHeight: '45%', flexGrow: 0 },
   input: {
-    backgroundColor: '#222730', color: '#f5f7fa', borderRadius: 8, padding: 10,
-    minHeight: 44, maxHeight: 112, fontSize: 16, textAlignVertical: 'top',
+    backgroundColor: colors.well, color: colors.fg, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.card, padding: spacing.lg, minHeight: 44, maxHeight: 112, ...font.regular, fontSize: typeSize.body, textAlignVertical: 'top',
   },
-  option: { backgroundColor: '#333e52', borderRadius: 8, padding: 12 },
-  stack: { gap: 8 },
-  badges: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  chip: { color: '#121418', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },
-  disclosure: { color: '#a9caff', fontSize: 16, paddingVertical: 6 },
-  code: { color: '#d2d9e3', fontFamily: 'monospace', fontSize: 14 },
-  error: { color: '#ffaaa5', fontSize: 16 },
-  camera: { aspectRatio: 1, overflow: 'hidden', borderRadius: 8, backgroundColor: '#000' },
+  option: { backgroundColor: colors.raised, borderRadius: radii.well, minHeight: 44, justifyContent: 'center', padding: spacing.lg },
+  stack: { gap: spacing.md },
+  badges: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.md },
+  chip: { color: colors.onAccent, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill, overflow: 'hidden' },
+  disclosure: { color: colors.accent, ...font.regular, fontSize: typeSize.body, minHeight: 44, textAlignVertical: 'center', paddingVertical: spacing.lg },
+  code: { color: colors.muted, ...font.mono, fontSize: typeSize.label },
+  error: { ...feedback, color: colors.danger },
+  camera: { aspectRatio: 1, overflow: 'hidden', borderRadius: radii.well, backgroundColor: colors.well },
 });
