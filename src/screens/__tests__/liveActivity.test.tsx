@@ -137,6 +137,22 @@ test('a snapshot renders only the desktop lists and running counts', () => {
   expect(texts()).not.toContain('Simulado');
 });
 
+test('the activity detail has a visible back control that returns to the list', () => {
+  snapshot({ activity: realActivity });
+  openPanel();
+  press('reviewer');
+  const back = nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Volver');
+  expect(back).toHaveLength(1);
+  expect(back[0].props.accessibilityRole).toBe('button');
+  const style = Object.assign({}, ...[back[0].props.style({ pressed: false })].flat());
+  expect(style).toMatchObject({ alignSelf: 'flex-start', minHeight: 44, borderRadius: 999 });
+  expect(back[0].queryAll((node) => node.type === 'Path')).toHaveLength(1);
+  expect(back[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Volver']);
+  press('Volver');
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader']));
+  expect(texts()).not.toContain('Último paso');
+});
+
 test('an activity-only patch replaces all lists without replacing transcript items', () => {
   snapshot({ activity: realActivity });
   press('Tareas 0 de 1');

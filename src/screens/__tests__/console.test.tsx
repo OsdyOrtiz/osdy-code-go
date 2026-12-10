@@ -659,7 +659,10 @@ test('Cuenta without an opened chat asks to open one and returns to the same inv
   closeSheet();
   press('Inicio');
   expect(texts()).toContain(workspace.name);
-  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+  // Inicio follows its working agent, lets it go for Cuenta and follows it again on return.
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }], ['unsubscribe', { agentId: agent.id }, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
 test('Cuenta reads the accounts of the last opened chat, shows its dialog, and forgets a closed chat', async () => {
@@ -705,7 +708,7 @@ test.each((['es', 'en'] as const).flatMap((lang) => greetingBoundaries.map(([hou
     jest.setSystemTime(new Date(2026, 0, 1, hour));
     const random = jest.spyOn(Math, 'random').mockReturnValue(0);
     const show = (name: string, key = 'first') => act(() => root.render(<HomeScreen key={key}
-      name={name} status="connected" connection={connection} loadFailed={false} dialogs={new Map()}
+      name={name} status="connected" connection={connection} listen={listen} loadFailed={false} dialogs={new Map()}
       onDropDialog={onDropDialog} onOpen={onOpen} />));
     const greeting = () => nodes('Text').find(({ props }) => props.accessibilityRole === 'header')?.children.join('');
     show('Mac');
@@ -720,7 +723,7 @@ test.each((['es', 'en'] as const).flatMap((lang) => greetingBoundaries.map(([hou
 );
 
 test('Inicio uses a folder instead of a raccoon in the workspace chip and still opens the drawer', () => {
-  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} loadFailed={false}
+  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} listen={listen} loadFailed={false}
     workspace={workspace} dialogs={new Map()} onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
   const chip = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.switchWorkspace);
   expect(chip?.queryAll(({ type }) => type === 'Badge')).toHaveLength(0);
@@ -1007,7 +1010,7 @@ test('the failed pairing shows its real error and keeps retry and cancel availab
 
 test('Inicio puts a desktop status card directly above the active agents instead of in the top row', () => {
   const show = (status: 'connected' | 'closed') => act(() => root.render(<HomeScreen name="MacBook Pro" status={status}
-    connection={connection} loadFailed={false} workspaces={[workspace]} workspace={workspace}
+    connection={connection} listen={listen} loadFailed={false} workspaces={[workspace]} workspace={workspace}
     dialogs={new Map()} onDropDialog={onDropDialog} onOpen={onOpen} />));
   const desktop = (status: string) => nodes('View').filter(({ props }) => props.accessibilityLabel === `MacBook Pro · ${status}`);
   show('connected');
@@ -1030,7 +1033,7 @@ test('Inicio puts a desktop status card directly above the active agents instead
 });
 
 test.each([
-  ['es', 'En curso', 'En espera', 'Subagentes', 'Tareas'],
+  ['es', 'En curso', 'En espera', 'Subagentes', 'Procesos'],
   ['en', 'In progress', 'Waiting', 'Subagents', 'Jobs'],
 ] as const)('Inicio lays out its %s light counts in two rows at 330 dp, ignoring running flags', async (lang, working, waiting, subagents, jobs) => {
   mockWidth = 330;
@@ -1073,6 +1076,7 @@ test('Inicio answers the first pending dialog with its real generation and can o
   await act(async () => {});
   expect(request.mock.calls).toEqual([
     ['list_agents', undefined, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }],
     ['answer', { agentId: agent.id, requestId: dialog.id, confirmed: true }, { generation }],
   ]);
   press('Ver');
@@ -1102,7 +1106,8 @@ test('drawer lists workspaces and filters tabs without enabling either new-sessi
   act(() => input!.props.onChangeText('SEGUN'));
   expect(texts()).toContain('Segunda');
   expect(texts()).not.toContain('Primera');
-  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
 test('the bottom tabs switch between Inicio, Historial, and Escritorios', async () => {

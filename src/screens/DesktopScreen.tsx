@@ -206,7 +206,7 @@ export function DesktopScreen({
     );
   } else {
     content = <HomeScreen name={name} status={status} workspaces={workspaces} workspace={currentWorkspace}
-      loadFailed={loadFailed} notice={notice} connection={connection} dialogs={dialogs} dialogGeneration={dialogGeneration}
+      loadFailed={loadFailed} notice={notice} connection={connection} listen={listen} dialogs={dialogs} dialogGeneration={dialogGeneration}
       onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={openAgent} />;
   }
 

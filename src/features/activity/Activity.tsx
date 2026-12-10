@@ -3,9 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError } from '../../connection';
 import type { Activity, Job, Results, Subagent } from '../../protocol';
 import { language, strings } from '../../strings';
-import { Button } from '../../ui/Button';
 import { Chip, type ChipTone } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
+import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { activityCopy } from './copy';
@@ -18,13 +18,17 @@ function title(item: ActivityItem) {
   return item.kind === 'subagent' ? item.name : item.label;
 }
 
-function elapsed(item: ActivityItem) {
-  if (item.kind !== 'subagent' || item.elapsedMs === undefined) return undefined;
-  const seconds = Math.floor(item.elapsedMs / 1000);
+/** Formats a subagent's elapsed run time as m:ss. */
+export function formatElapsed(elapsedMs: number) {
+  const seconds = Math.floor(elapsedMs / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function ItemStatus({ item }: { item: ActivityItem }) {
+function elapsed(item: ActivityItem) {
+  return item.kind !== 'subagent' || item.elapsedMs === undefined ? undefined : formatElapsed(item.elapsedMs);
+}
+
+function itemStatus(item: ActivityItem) {
   const copy = activityCopy();
   const running = item.status === 'running';
   const code = item.kind === 'job' ? item.exitCode : undefined;
@@ -34,10 +38,20 @@ function ItemStatus({ item }: { item: ActivityItem }) {
   const done = item.kind === 'job'
     ? item.status === 'exited' && code === 0
     : ['done', 'finished', 'completed', 'succeeded'].includes(item.status);
-  const tone: ChipTone = running ? 'work' : failed ? 'danger' : done ? 'ok' : 'idle';
   const label = running ? copy.status.running : item.kind === 'job'
     ? (failed ? copy.status.failed : copy.exited)
     : (done ? copy.status.done : item.status === 'failed' ? copy.status.failed : item.status);
+  return { running, failed, done, label };
+}
+
+/** The label the activity panel shows for a subagent's status as Gentle Shell reports it. */
+export function subagentStatusLabel(subagent: Subagent) {
+  return itemStatus({ ...subagent, kind: 'subagent' }).label;
+}
+
+function ItemStatus({ item }: { item: ActivityItem }) {
+  const { running, failed, done, label } = itemStatus(item);
+  const tone: ChipTone = running ? 'work' : failed ? 'danger' : done ? 'ok' : 'idle';
 
   return (
     <View style={styles.status}>
@@ -118,7 +132,11 @@ function ActivityDetail({ item, onBack, loadJobOutput }: {
 
   return (
     <View style={styles.stack}>
-      <Button title={copy.back} variant="ghost" onPress={onBack} />
+      <Pressable accessibilityRole="button" accessibilityLabel={copy.back} onPress={onBack}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+        <Icon name="left" size={18} color={colors.accent} />
+        <Text style={styles.backText}>{copy.back}</Text>
+      </Pressable>
       <Text accessibilityRole="header" style={[styles.detailTitle, item.kind === 'job' && styles.mono]}>
         {title(item)}
       </Text>
@@ -184,6 +202,12 @@ const styles = StyleSheet.create({
   },
   rowTitle: { color: colors.fg, fontSize: typeSize.small, ...font.semibold, flexShrink: 1 },
   pressed: { backgroundColor: colors.hover },
+  back: {
+    alignSelf: 'flex-start', minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center',
+    gap: spacing.xs, paddingLeft: spacing.md, paddingRight: spacing.lg, borderRadius: radii.pill,
+    borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.raised,
+  },
+  backText: { color: colors.accent, fontSize: typeSize.label, ...font.semibold },
   meta: { color: colors.muted, ...font.regular, fontSize: typeSize.caption },
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   statusIcon: { width: 14, backgroundColor: colors.well, ...font.bold, textAlign: 'center' },
