@@ -70,6 +70,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **S46** (L50, L51): "que mas nos hace falta? los modelos , nivel de razonamiento? porque me salen aun en simulada" + next phase "Seguir el orden: Fase 2 (git y carpetas)" — Phase 2 makes real: the current git branch, the git changes list with +/− counts (and the ± total in the chat strip), and the project folder tree (lazy, one directory at a time, respecting ignore rules), read-only, protocol doc first, desktop on feat/push-language, then the app; removes those "Simulado" marks. Models/effort are phase 3.
 - **S47** (L52): "el selector de modo solo me muestra el icono de super yolo y normal, o sea se desaparece cuando cambio de estado" — under investigation (reproduce on device first).
 
+- **S48** (L54): "ok arranca con la tres" — Phase 3a: the composer's model list + selected model, thinking levels available for the model + selected level, context usage %, plan quota windows (when the desktop has them) and compaction become real: state over the protocol (snapshot/patch) and commands from the phone (set model, set thinking level, compact) with the desktop's own validation/optimistic rules; the effort surge plays after the desktop accepts the level; the model/effort/context sheets drop their "Simulado" marks. Phase 3b (later): attachments.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -88,6 +90,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
+| T33 | S48 | F3a desktop worker (feat/push-language) → app worker — real models, effort, context, compact, quota | |
 | T31 | S46 | F2 desktop worker (feat/push-language) → app worker — real git, branch, folders | desktop 135113b8, app 6e85b40 |
 | T30 | S45 | worker — native smooth slider + surge | a7d713c |
 | T29 | S44 | worker — effort pill slider like the desktop | |
@@ -160,3 +163,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L51** (user answer): next phase "Seguir el orden: Fase 2 (git y carpetas)".
 - **L52** (user): "el selector de modo solo me muestra el icono de super yolo y normal, o sea se desaparece cuando cambio de estado y y si anda commiteando ahi lo de la app" — authorizes continuing app commits on feat/desktop-parity-ui.
 - **L53** (agent): mode icons per permission mode in the chat strip (desktop permissions.rs: shield/sparkles/bolt/flame) b2e0831. Phase 2 desktop 135113b8 (git on snapshot/patch from the cached GitSnapshot, list_dir with desktop ignore rules; conflicts arrive as M/A/D because the desktop parse_status maps them so), full desktop suite 2,402 passed on the branch; app 6e85b40, 302/302, simulated project data removed. Device checks of T30/T32/F1/F2 wait for an open chat and the desktop running from feat/push-language.
+- **L54** (user): "ok arranca con la tres"
