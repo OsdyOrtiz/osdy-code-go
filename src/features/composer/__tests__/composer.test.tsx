@@ -55,13 +55,14 @@ const finishPreviewAction = () => act(async () => { await jest.runAllTimersAsync
 test('the Spanish preview labels simulated models and reflects selection in the composer strip', () => {
   expect(language).toBe('es');
   render();
-  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Simulado', 'Caller send slot']));
+  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
+  expect(labels()).not.toContain('Simulado');
   press('Modelo: gpt-5.5');
   expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini · Simulado', 'claude-opus-4.7 · Simulado']));
   press('gpt-5.4-mini · Simulado');
   press('Alto');
   press('Cerrar');
-  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto', 'Simulado']));
+  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
   expect(labels()).not.toContain('gpt-5.5');
   press('Esfuerzo: Alto');
   expect(labels()).toContain('Modelo y esfuerzo');
@@ -71,7 +72,7 @@ test('context and both quota windows show percentages and reset times from the p
   setLanguage('en');
   render();
   const { context, quota } = composerCapabilities;
-  expect(labels()).toEqual(expect.arrayContaining(['Simulated', `${context.percent}%`]));
+  expect(labels()).toEqual(expect.arrayContaining([`${context.percent}%`]));
   press(`Context: ${context.percent}%`);
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   const tokens = new Intl.NumberFormat('en-US');
@@ -116,7 +117,7 @@ test('attaching adds a simulated sample chip that can be removed locally', async
   press('Adjuntar archivo (Simulado)');
   await finishPreviewAction();
   expect(labels()).toContain('ejemplo.txt');
-  expect(labels().filter((label) => label === 'Simulado')).toHaveLength(2);
+  expect(labels().filter((label) => label === 'Simulado')).toHaveLength(1);
   press('Quitar ejemplo.txt');
   expect(labels()).not.toContain('ejemplo.txt');
 });

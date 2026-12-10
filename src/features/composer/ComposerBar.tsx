@@ -44,10 +44,8 @@ export function ComposerBar({ model, effort, context, onAttach, attaching, onMod
       <Control label={`${t.context}: ${percent}`} onPress={onContextPress}>
         <ContextRing percent={context.percent} />
       </Control>
-      <View style={styles.end}>
-        <View style={styles.badge}><SimulatedChip /></View>
-        {send}
-      </View>
+      {/* The sheets and the attach label already say the preview is simulated; a chip here crowds the narrow cover screen. */}
+      <View style={styles.end}>{send}</View>
     </View>
   );
 }
