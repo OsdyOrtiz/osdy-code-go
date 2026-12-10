@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
   type FlatListProps, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
@@ -76,6 +76,14 @@ export function AgentScreen({
     if (last != null) setVisibleThrough(last);
   }).current;
   const generation = connection.generation;
+
+  useEffect(() => {
+    // Android can hide the keyboard (back) without blurring the input; fall back to the capsule then.
+    // An unfinished draft or attachments keep the full composer (see fullComposer below).
+    if (wide) return;
+    const subscription = Keyboard.addListener('keyboardDidHide', () => setEditing(false));
+    return () => subscription.remove();
+  }, [wide]);
 
   useEffect(() => {
     if (status !== 'connected') return;
@@ -186,7 +194,9 @@ export function AgentScreen({
       </View>
       <View style={consoleStyles.conversation}>
         {showConversation && (
-          <View style={consoleStyles.transcript}>
+          // collapsable={false}: keep a real native parent so the floating todo island's elevation
+          // stays inside the transcript and never draws above the panel or drawer scrims.
+          <View collapsable={false} style={consoleStyles.transcript}>
             <FlatList
               ref={list}
               data={items}
@@ -225,28 +235,28 @@ export function AgentScreen({
         {showConversation && (fullComposer ? (
           <Glass style={consoleStyles.composer}>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
-            <TextInput
-              accessibilityLabel={strings.promptPlaceholder}
-              placeholder={promptHint} autoFocus={editing}
-              onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
-              style={consoleStyles.input} placeholderTextColor={colors.muted} multiline
-              value={draft} editable={ready && !sending} onChangeText={setDraft}
-            />
+            <View testID="composer-input-row" style={consoleStyles.inputRow}>
+              <TextInput
+                accessibilityLabel={strings.promptPlaceholder}
+                placeholder={promptHint} autoFocus={editing}
+                onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+                style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
+                value={draft} editable={ready && !sending} onChangeText={setDraft}
+              />
+              <View style={consoleStyles.actions}>
+                {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
+                  icon={(color) => <Icon name="stop" size={21} color={color} />}
+                  onPress={() => void command('stop')} />}
+                {(!running || !!draft) &&
+                  <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
+                    icon={(color) => <Icon name="up" size={21} color={color} />}
+                    onPress={() => void command('prompt')} />}
+              </View>
+            </View>
             <ComposerBar {...composerControls} context={composer.context}
               onContextPress={() => composer.setSheet('context')}
               permission={ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
-                connection={connection} generation={generation} /> : undefined}
-              send={(
-                <View style={consoleStyles.actions}>
-                  {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
-                    icon={(color) => <Icon name="stop" size={21} color={color} />}
-                    onPress={() => void command('stop')} />}
-                  {(!running || !!draft) &&
-                    <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
-                      icon={(color) => <Icon name="up" size={21} color={color} />}
-                      onPress={() => void command('prompt')} />}
-                </View>
-              )} />
+                connection={connection} generation={generation} /> : undefined} />
             {commandNotice}
           </Glass>
         ) : (
@@ -413,6 +423,7 @@ const consoleStyles = StyleSheet.create({
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   prose: { color: colors.fg, ...font.regular, fontSize: 14, lineHeight: 21 },
   userBubble: {
     alignSelf: 'flex-end', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,

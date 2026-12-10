@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { StyleSheet } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import type { TodoSource, TodoTask } from '../../../preview/todos';
 import { setLanguage } from '../../../strings';
@@ -11,10 +11,19 @@ jest.mock('react-native', () => {
   return {
     StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
     useWindowDimensions: () => ({ width: 320 }),
-    Animated: { View: 'View', Value: class { setValue() {} } },
+    Animated: {
+      View: 'View',
+      Value: class {
+        setValue() {}
+        interpolate() { return { source: this }; }
+      },
+      timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })),
+      parallel: () => ({ start: (done: (result: { finished: boolean }) => void) => done({ finished: true }), stop: jest.fn() }),
+    },
   };
 });
-jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
+let mockReducedMotion = true;
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 
 const tasks: readonly TodoTask[] = [
   { id: 'a', title: 'Revisar el esquema', status: 'done' },
@@ -31,6 +40,8 @@ function source(tasks: readonly TodoTask[]): TodoSource {
 let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  mockReducedMotion = true;
+  jest.mocked(Animated.timing).mockClear();
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
@@ -73,6 +84,31 @@ test('expands to a scrollable list with one-line titles, notes, and every Spanis
   expect(StyleSheet.flatten(nodes('ScrollView')[0]?.props.style)).toMatchObject({ maxHeight: 288 });
   toggle();
   expect(button()?.props.accessibilityState).toEqual({ expanded: false });
+  expect(nodes('ScrollView')).toHaveLength(0);
+});
+
+test('layout and native effects animate on separate views and values on both toggles', () => {
+  mockReducedMotion = false;
+  act(() => root.render(<TodoIsland source={source(tasks)} />));
+  toggle();
+  const viewStyles = nodes('View').map((node) => StyleSheet.flatten(node.props.style));
+  const width = viewStyles.find((style) => style?.width?.source);
+  const height = viewStyles.find((style) => style?.maxHeight?.source);
+  const opacity = viewStyles.find((style) => style?.opacity instanceof Animated.Value);
+  const rotate = viewStyles.find((style) => style?.transform?.[0]?.rotate?.source);
+  expect(width?.width.source).toBeDefined();
+  expect(height?.maxHeight.source).toBe(width?.width.source);
+  expect(opacity?.opacity).toBeDefined();
+  expect(rotate?.transform[0].rotate.source).toBe(opacity?.opacity);
+  expect(opacity?.opacity).not.toBe(width?.width.source);
+  expect(height?.opacity).toBeUndefined();
+  expect(width?.transform).toBeUndefined();
+
+  toggle();
+  expect(jest.mocked(Animated.timing).mock.calls).toEqual([1, 0].flatMap((toValue) => [
+    [width?.width.source, { toValue, duration: 360, useNativeDriver: false }],
+    [opacity?.opacity, { toValue, duration: 360, useNativeDriver: true }],
+  ]));
   expect(nodes('ScrollView')).toHaveLength(0);
 });
 

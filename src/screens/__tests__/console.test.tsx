@@ -109,6 +109,14 @@ function renderAgent(current = agent, gone = false) {
     listen={listen} onDropDialog={onDropDialog} />));
 }
 
+function emitKeyboard(name: KeyboardEventName) {
+  act(() => {
+    for (const [eventName, callback] of jest.mocked(Keyboard.addListener).mock.calls) {
+      if (eventName === name) callback({} as KeyboardEvent);
+    }
+  });
+}
+
 const promptInput = () => nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder);
 function typePrompt(text: string) {
   const input = promptInput();
@@ -252,6 +260,75 @@ test('the folded composer expands and focuses, and collapses on blur only with n
   press('Quitar ejemplo.txt');
   expect(promptInput()).toBeUndefined();
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+});
+
+test('keyboard hide without blur returns the empty cover composer to its capsule', async () => {
+  mockWidth = 330;
+  renderAgent();
+  press(strings.promptPlaceholder);
+  expect(promptInput()?.props).toMatchObject({ autoFocus: true, value: '' });
+  emitKeyboard('keyboardDidHide');
+  expect(promptInput()).toBeUndefined();
+
+  press(strings.promptPlaceholder);
+  typePrompt('borrador');
+  emitKeyboard('keyboardDidHide');
+  expect(promptInput()?.props.value).toBe('borrador');
+  press('Adjuntar archivo (Simulado)');
+  await advance(250);
+  typePrompt('');
+  emitKeyboard('keyboardDidHide');
+  expect(promptInput()?.props.value).toBe('');
+  expect(texts()).toContain('ejemplo.txt');
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+});
+
+test('at 330 dp the input row owns send, steer and stop and the bar keeps the full model and effort', () => {
+  mockWidth = 330;
+  const idle = { ...other, mode: 'super-yolo' } as const;
+  renderAgent(idle);
+  press(strings.promptPlaceholder);
+  const row = (id: string) => nodes('View').find((node) => node.props.testID === id);
+  const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
+    .map((node) => node.props.accessibilityLabel);
+  expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
+  expect(controls('composer-input-row')).toEqual([strings.send]);
+  expect(controls('composer-bar')).toEqual([
+    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%', strings.currentMode(strings.mode['super-yolo']),
+  ]);
+  press('Modelo: gpt-5.5 · Medio');
+  press('claude-opus-4.7 · Simulado');
+  closeSheet();
+  for (const label of ['claude-opus-4.7', 'Medio']) {
+    const entry = row('composer-bar')?.queryAll((node) => node.type === 'Text' && node.children.join('') === label);
+    expect(entry).toHaveLength(1);
+    expect(entry?.[0].props.numberOfLines).toBeUndefined();
+  }
+  renderAgent({ ...idle, running: true });
+  expect(controls('composer-input-row')).toEqual([strings.stop]);
+  typePrompt('borrador');
+  expect(controls('composer-input-row')).toEqual([strings.stop, strings.steer]);
+  expect(controls('composer-bar')).toHaveLength(4);
+});
+
+test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
+    selectedAgent: agent, onDropDialog, onBack, onOpen };
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  press('Tareas 1 de 4');
+  press(strings.openAgentPanel);
+  const layerOrder = () => nodes('View').filter((node) => node.props.accessibilityViewIsModal ||
+    (node.props.collapsable === false && node.queryAll((child) => child.type === 'FlatList').length === 1));
+  const [transcript, panel] = layerOrder();
+  expect(transcript?.props.collapsable).toBe(false);
+  expect(transcript?.queryAll((node) => node.props.accessibilityLabel === 'Tareas 1 de 4')).toHaveLength(1);
+  expect(panel?.queryAll((node) => node.props.accessibilityLabel === strings.closeAgentPanel &&
+    node.props.style?.backgroundColor)).toHaveLength(1);
+
+  await act(async () => root.render(<DesktopScreen {...props} drawerOpen />));
+  const [, , drawer] = layerOrder();
+  expect(drawer?.queryAll((node) => node.props.accessibilityLabel === strings.closeDrawer &&
+    node.props.style?.backgroundColor)).toHaveLength(1);
 });
 
 test('the simulated todo island floats above the transcript and expands', () => {
@@ -643,11 +720,6 @@ test('the bottom tabs are available from an agent and hide while the keyboard is
   const tabs = () => nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab');
   expect(tabs().map((node) => [node.props.accessibilityLabel, node.props.accessibilityState.selected]))
     .toEqual([['Inicio', true], ['Historial', false], ['Escritorios', false], ['Cuenta', false]]);
-  const emitKeyboard = (name: KeyboardEventName) => {
-    const event = jest.mocked(Keyboard.addListener).mock.calls.find(([eventName]) => eventName === name);
-    expect(event).toBeDefined();
-    act(() => event![1]({} as KeyboardEvent));
-  };
   emitKeyboard('keyboardDidShow');
   expect(tabs()).toHaveLength(0);
   emitKeyboard('keyboardDidHide');

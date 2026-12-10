@@ -25,15 +25,15 @@ export type ComposerBarProps = AttachProps & ModelEffortProps & {
   onContextPress: () => void;
   /** Optional compact permission picker, without the header summary. */
   permission?: ReactNode;
-  /** Caller-owned send, stop, or steer actions. */
-  send: ReactNode;
+  /** Caller-owned send, stop, or steer actions; omit when the caller places them beside the input. */
+  send?: ReactNode;
 };
 
 export function ComposerBar({ model, effort, context, onAttach, attaching, onModelPress,
   onContextPress, permission, send }: ComposerBarProps) {
   const t = composerCopy();
   return (
-    <View style={[styles.strip, styles.full]}>
+    <View testID="composer-bar" style={[styles.strip, styles.full]}>
       <View style={[styles.strip, styles.controls]}>
         <AttachControl onAttach={onAttach} attaching={attaching} />
         <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
@@ -43,7 +43,7 @@ export function ComposerBar({ model, effort, context, onAttach, attaching, onMod
         {permission}
       </View>
       {/* Move the actions together if the controls and actions cannot all fit on one line. */}
-      <View style={styles.end}>{send}</View>
+      {send !== undefined && <View style={styles.end}>{send}</View>}
     </View>
   );
 }
@@ -85,10 +85,10 @@ function ModelEffortControl({ model, effort, onModelPress }: ModelEffortProps) {
   return (
     <Control label={`${t.model}: ${model} · ${effortLabel}`} onPress={onModelPress}>
       <View style={styles.pill}>
-        <Text style={styles.pillText} numberOfLines={1}>{model}</Text>
+        <Text style={styles.pillText}>{model}</Text>
         <Text style={styles.pillText} accessible={false}>·</Text>
         <Icon name="bolt" size={12} color={colors.muted} />
-        <Text style={styles.pillText} numberOfLines={1}>{effortLabel}</Text>
+        <Text style={styles.pillText}>{effortLabel}</Text>
       </View>
     </Control>
   );
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 2,
     borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  pillText: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, flexShrink: 1 },
+  pillText: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, flexShrink: 0 },
   label: { ...font.regular, fontSize: typeSize.caption, color: colors.fg },
   mono: { ...font.mono },
   percent: { position: 'absolute', textAlign: 'center', color: colors.muted, ...font.regular, fontSize: 9, fontVariant: ['tabular-nums'] },

@@ -24,7 +24,7 @@ jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(),
 }));
 jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
   ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android', constants: {} }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
-  Animated: { View: 'AnimatedView', Value: class {} }, Keyboard: { isVisible: () => false },
+  Animated: { View: 'AnimatedView', Value: class {} }, Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
   AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: (s: unknown) => s, hairlineWidth: 0.5 }, useWindowDimensions: jest.fn() }));
 jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));

@@ -106,11 +106,13 @@ function PopulatedIsland({ tasks }: { tasks: readonly TodoTask[] }) {
           accessibilityElementsHidden={!expanded}
           importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
           pointerEvents={expanded ? 'auto' : 'none'}
+          // A native-driven prop moves the whole view node to native, so the JS-driven maxHeight
+          // and the native opacity live on separate nested views.
           style={[styles.body, !reducedMotion && {
-            opacity: visuals,
             maxHeight: layout.interpolate({ inputRange: [0, 1], outputRange: [0, MAX_BODY] }),
           }]}
         >
+          <Animated.View style={!reducedMotion && { opacity: visuals }}>
           <ScrollView nestedScrollEnabled style={styles.scroll} contentContainerStyle={styles.list}>
             {tasks.map(({ id, title, note, status }) => {
               const ink = statusColors[status];
@@ -132,6 +134,7 @@ function PopulatedIsland({ tasks }: { tasks: readonly TodoTask[] }) {
               );
             })}
           </ScrollView>
+          </Animated.View>
         </Animated.View>
       )}
     </Animated.View>
