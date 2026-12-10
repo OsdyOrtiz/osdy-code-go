@@ -24,6 +24,10 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **S15** (L12): "no me termina de gustar el estilo chat tal vez solo colocarlo explicitamente en las respuestas del agente. y en otro color." — only the agent's text responses get a bubble, in a distinct color; thinking rows, tool rows and notices are not bubbled. Refines S11.
 - **S16** (L12): "el modelo en el estilo capsula lo dejaria  a la par del boton de adjuntar archivos.y dejaria siempre el boton de enviar a la derecha" — capsule order: attach, model·effort, then the tap-to-write area, and the send button at the right; the expanded composer keeps send/stop at the right too.
 
+- **S17** (L14): "cambiemos del editor como capsula creo que no me gusto" — no capsule: the full composer (input with send/stop at the right, bar with attach, model·effort and context) shows at every width. Supersedes S7 and the capsule part of S16.
+- **S18** (L14): "llevate los elementos de la pantalla hasta arriba para aprobechar el espacio de la franja oscura que quedo" — with the status bar hidden, screens start at the top edge (no reserved top inset).
+- **S19** (L14, L15): "no estoy viendo los mensajes que yo te envio en el chat" + "perdon los mensajes si se ven pero diferenciemoslo mas" — the user's messages are visually distinct from the agent's answers (different color and treatment).
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -38,7 +42,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T8 | S6–S12 | device — folded + unfolded check (folded done, 6caf053) | |
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
-| T11 | S13–S16 | device check | |
+| T11 | S13–S16 | device check | 77bd9ed |
+| T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
 
 ## Log
 
@@ -55,3 +60,6 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L11** (agent): T7 commits dccffdc + a56d0b6. Device run (cover screen) found: native-driver crash in TodoIsland (opacity and maxHeight on the same view), island drawn above the panel scrim, capsule not returning after keyboard hide, crowded expanded composer. Fix worker hit quota after writing RED tests; fixed inline (- **L11** (agent): T7 commits dccffdc + a56d0b6. Device run (cover screen) found: native-driver crash in TodoIsland (opacity and maxHeight on the same view), island drawn above the panel scrim, capsule not returning after keyboard hide, crowded expanded composer. Fix worker hit quota after writing RED tests; fixed inline (6caf053), 225/225 tests, all four fixes observed on device. Unfolded check still pending.
 - **L12** (user): "los modos esos que tienen normal , automatico , YOLO y Super YOLO te dije que lo metieras en el panel donde se selecciona el agente y su esfuerzo y alli tambien mete lo del rdd mejor y lo sacamos de cuenta.. las tareas me gusta como quedan, podriamos poner que la app sea de pantalla completa osea que no se vea hora ni bateria del celular, no me termina de gustar el estilo chat tal vez solo colocarlo explicitamente en las respuestas del agente. y en otro color.  el modelo en el estilo capsula lo dejaria  a la par del boton de adjuntar archivos.y dejaria siempre el boton de enviar a la derecha"
 - **L13** (agent): T9 cf97e63 (status bar hidden, seen on device). T10 worker hit quota with no changes; implemented inline (77bd9ed), 227/227 tests; on device: capsule order and send at right, blue-tinted agent bubbles with plain thinking rows, sheet with permission modes + RDD. The top safe-area band stays reserved (dark) with the status bar hidden.
+- **L14** (user): "cambiemos del editor como capsula creo que no me gusto, llevate los elementos de la pantalla hasta arriba para aprobechar el espacio de la franja oscura que quedo,  y no estoy viendo los mensajes que yo te envio en el chat"
+- **L15** (user): "perdon los mensajes si se ven pero diferenciemoslo mas"
+- **L16** (agent): T12 inline (f5dbc67): capsule removed (ComposerCapsule deleted), SafeAreaView without the top edge, violet user bubbles; 225/225 tests; on device the header sits at the top, user bubble violet on the right, agent answers blue on the left, full composer.
