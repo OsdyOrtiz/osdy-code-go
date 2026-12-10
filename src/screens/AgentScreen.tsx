@@ -11,7 +11,7 @@ import { createActivitySource } from '../preview/activity';
 import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
-import { Badge } from '../ui/Brand';
+import { Badge as AnimatedBadge } from '../ui/brand/Badge';
 import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
@@ -179,13 +179,17 @@ export function AgentScreen({
         <View style={consoleStyles.headerRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
             disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
-            onPress={onOpenDrawer} style={consoleStyles.workspaceChip}>
-            <Badge size={26} />
-            <Icon name="menu" size={14} color={colors.muted} />
+            onPress={onOpenDrawer} style={consoleStyles.headerButton}>
+            <Icon name="menu" size={24} />
           </Pressable>
+          {/* The raccoon sits centered and keeps its idle bob and blinks (same badge as the intro). */}
+          <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+            style={consoleStyles.headerBadge}>
+            <AnimatedBadge size={40} />
+          </View>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
-            accessibilityState={{ expanded: panelOpen }} onPress={() => setPanelOpen(true)} style={consoleStyles.iconButton}>
-            <Icon name="grid" size={20} />
+            accessibilityState={{ expanded: panelOpen }} onPress={() => setPanelOpen(true)} style={consoleStyles.headerButton}>
+            <Icon name="grid" size={24} />
           </Pressable>
         </View>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
@@ -415,10 +419,9 @@ const consoleStyles = StyleSheet.create({
   screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
   header: {},
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingTop: 4 },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  workspaceChip: { minWidth: 48, height: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4,
-    paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.raised,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
+  headerButton: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 16,
+    backgroundColor: colors.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
+  headerBadge: { position: 'absolute', left: 0, right: 0, top: 4, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1, minWidth: 0 },
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },

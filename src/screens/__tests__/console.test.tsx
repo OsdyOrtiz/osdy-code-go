@@ -833,3 +833,15 @@ test('the inverted list leaves streaming position to native anchoring and return
   await act(async () => {});
   expect(mockScrollToOffset.mock.calls).toEqual([[{ offset: 0, animated: true }]]);
 });
+
+test('the header centers the animated raccoon and keeps larger workspace and panel buttons', () => {
+  renderAgent();
+  const button = (label: string) => nodes('Pressable').find((node) => node.props.accessibilityLabel === label)!;
+  const workspace = button(strings.switchWorkspace);
+  const panel = button(strings.openAgentPanel);
+  expect(workspace.queryAll((node) => node.type === 'Badge')).toHaveLength(0);
+  for (const node of [workspace, panel]) expect(node.props.style).toMatchObject({ width: 52, height: 52 });
+  const badges = nodes('Badge').filter((node) => node.props.size === 40);
+  expect(badges).toHaveLength(1);
+  expect(badges[0].parent?.props.style).toMatchObject({ position: 'absolute', alignItems: 'center' });
+});
