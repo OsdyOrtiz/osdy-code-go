@@ -10,6 +10,7 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 - **S3** (user, L1 + L3): "quisiera traerme los Osdy Pal pero a modo para utilizarlos aca la idea que tengo es que solo salga el pal seleccionado en el chat en lugar logo del mapache." — "estoy pensando en simplificarlo que solo salga el pal seleccionado en el desktop que no se puedan editar ni agregar nuevos ni cambiarlos." — the chat header shows the Pal selected on the desktop in place of the raccoon logo; the phone cannot edit, add or change Pals.
 - **S4** (user, L3): "4. seguir el pal que tenga elegido, si no tengo uno que se muestre el icono." — the phone follows the desktop's selected Pal (including imported/custom ones, since it is whatever the desktop has selected); when the desktop has no Pal selected (or Pals disabled), the chat shows the current raccoon icon.
 - **S5** (user, L3): "es que lo hice desde el celular podes ver porqe le puse que type answer y nunca hizo el submit de esa respuesta." — answering an agent questionnaire from the phone with the free-text "Type your answer" entry must submit that answer; today it never submits (the agent received "User cancelled the questionnaire").
+- **S7** (user, L6): "fijate que quiero la funcionalidad para poder cerrar sesiones desde el app" — the phone can close an agent session (a desktop tab) as the desktop's close-tab does; a new remote method documented first in `docs/remote-protocol.md` (there is `new_session`, no close today), implemented in the desktop through its existing close-tab path (`crates/app/src/features/workspace/panes.rs:1413-1560`, `tab_panel.rs:510`), mirrored in phone `src/protocol.ts`. The phone asks for confirmation before closing (more so when the agent is running), then the session disappears from its lists.
 - **S6** (AGENTS.md, both repos): phone checks before commit `npm run typecheck`, `npm test`, `npx expo-doctor`; desktop `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test`. Unknown events/fields ignored. Touch targets ≥ 44 dp; Spanish default copy with English. No credentials or `auth.json` content travel to the phone.
 
 ## Tasks
@@ -21,6 +22,8 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 | T3 | S1 S2 S6 | phone — `src/protocol.ts` mirror, Cuenta reorganized with a Perfiles section, after T2 | |
 | T4 | S3 S4 S6 | worker (desktop) — `remote-protocol.md` + selected Pal id, state and spritesheet transfer, after T2 (same protocol files) | |
 | T5 | S3 S4 S6 | phone — Pal in the chat header with raccoon fallback, after T4 | |
+| T6 | S7 S6 | desktop — `remote-protocol.md` + `close_session` through the close-tab path, after T2 (same protocol files) | |
+| T7 | S7 S6 | phone — close session action with confirmation, after T6 | |
 
 ## Log
 
@@ -33,3 +36,5 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 3. estoy pensando en simplificarlo que solo salga el pal seleccionado en el desktop que no se puedan editar ni agregar nuevos ni cambiarlos. 
 4. seguir el pal que tenga elegido, si no tengo uno que se muestre el icono."
 - **L4** (open): item 3 of L1 is empty; ask the user.
+- **L5** (evidence, T1): code trace finds the select → "Type something." → input → `answer` path intact on phone (`DialogCard.tsx:75-94`, `dialogs.ts:28-35`) and desktop (`session/state.rs:285-315`, `session/events.rs:679-714`). Live repro from the phone: one question with free text → "(custom) hola"; two questions (one multiSelect) with free text → "(custom) uno", "(custom) dos". Not reproduced; the original 4-question form's cancellation needs the user's exact steps.
+- **L6** (user): "fijate que quiero la funcionalidad para poder cerrar sesiones desde el app" (taken as item 3 of L1 unless the user says otherwise).
