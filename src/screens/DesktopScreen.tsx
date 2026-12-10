@@ -212,7 +212,7 @@ export function DesktopScreen({
     content = <AccountScreen agentId={accountAgentId} status={status} connection={connection} listen={listen}
       dialog={dialog && accountAgentId !== undefined && dialogGeneration !== undefined && <DialogCard
         key={`${dialogGeneration}:${accountAgentId}:${dialog.id}`} agentId={accountAgentId} dialog={dialog}
-        connection={connection} generation={dialogGeneration}
+        connection={connection} generation={dialogGeneration} modal
         onStale={(requestId) => onDropDialog(accountAgentId, requestId, dialogGeneration)} />} />;
   } else if (showDesktops) {
     const tabCount = status === 'connected'

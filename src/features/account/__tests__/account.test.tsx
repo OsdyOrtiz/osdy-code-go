@@ -158,6 +158,8 @@ test.each([
   ['bad_request', 'Unknown account "Personal"', 'Esa cuenta ya no está en la lista.'],
   ['not_ready', 'The Osdy Gentle extension is not available', 'La extensión Osdy Gentle no está disponible.'],
   ['timeout', 'No answer from the desktop', 'No se pudo cambiar de cuenta.'],
+  // Only the protocol's extension message means the extension is missing.
+  ['not_ready', 'The desktop did not answer in time', 'No se pudo cambiar de cuenta.'],
 ])('a %s switch error is shown and the active account stays', async (code, message, shown) => {
   render();
   snapshot({ accounts: feed });
@@ -168,6 +170,24 @@ test.each([
   expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
   await press('Usar esta cuenta: Personal');
   expect(calls().map(([method]) => method)).toEqual(['switch_account', 'switch_account']);
+});
+
+test('a switch error while the extension dialog is open leaves the dialog to decide, with no error', async () => {
+  render();
+  snapshot({ accounts: feed });
+  let reject!: (error: Error) => void;
+  request.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  await press('Usar esta cuenta: Personal');
+  render({ agentId, dialog: true });
+  // The desktop stops waiting while the confirmation is still open.
+  await act(async () => reject(new RemoteError('not_ready', 'The desktop did not answer in time')));
+  expect(texts()).toContain('Cambiando a Personal…');
+  expect(texts()).not.toContain('La extensión Osdy Gentle no está disponible.');
+  expect(texts()).not.toContain('No se pudo cambiar de cuenta.');
+  render();
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(texts()).not.toContain('No se pudo cambiar de cuenta.');
+  expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
 });
 
 test('a malformed accounts feed drops the frame and keeps the last one', () => {

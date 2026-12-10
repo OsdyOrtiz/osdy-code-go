@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
@@ -11,6 +11,9 @@ import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { accountCopy } from './copy';
 import { useLiveAccounts } from './useLiveAccounts';
+
+/** The `not_ready` message that means the extension is missing (docs/remote-protocol.md); others are generic. */
+const EXTENSION_MISSING = 'The Osdy Gentle extension is not available';
 
 const OpenAppSettings = createContext<(() => void) | null>(null);
 
@@ -68,10 +71,13 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   if (switching && accounts?.active === switching.name) setSwitching(undefined);
   else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
   else if (switching?.sawDialog && !dialog) setSwitching(undefined);
+  const dialogOpen = useRef(false);
+  useEffect(() => { dialogOpen.current = !!dialog; }, [dialog]);
 
   function problem(cause: unknown, fallback: string) {
     const code = cause instanceof RemoteError ? cause.code : undefined;
-    return code === 'bad_request' ? t.unknownAccount : code === 'not_ready' ? t.extensionMissing : fallback;
+    return code === 'bad_request' ? t.unknownAccount :
+      code === 'not_ready' && (cause as RemoteError).message === EXTENSION_MISSING ? t.extensionMissing : fallback;
   }
 
   async function use(name: string) {
@@ -81,6 +87,8 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
     try {
       await connection.request('switch_account', { agentId, name }, { generation });
     } catch (cause) {
+      // The extension's confirmation is open, so the switch is in its hands: its outcome ends the wait.
+      if (dialogOpen.current) return;
       setSwitching(undefined);
       setError(problem(cause, t.switchFailed));
     }
@@ -112,6 +120,7 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
           disabled={refreshing !== undefined} onPress={() => { void refresh(); }} />}
       </View>
       {notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
+      {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
       {accounts && dialog}
       {accounts && switching && <View style={styles.status}>
         <Spinner />

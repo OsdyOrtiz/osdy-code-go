@@ -686,6 +686,15 @@ test('Cuenta reads the accounts of the last opened chat, shows its dialog, and f
   emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
     accounts: { active: 'Work', accounts: [{ name: 'Work', active: true, usage: '5h 68% left' }, { name: 'Personal', active: false }] } } });
   expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal', '¿Cambiar a Personal?']));
+  // The dialog floats in a modal over Cuenta instead of sitting at the top of the list.
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  expect(modals[0].props).toEqual(expect.objectContaining({ transparent: true, animationType: 'fade',
+    supportedOrientations: ['portrait', 'landscape'] }));
+  expect(modals[0].queryAll((node) => node.type === 'Text' && node.children.join('') === '¿Cambiar a Personal?')).toHaveLength(1);
+  press('Sí');
+  await act(async () => {});
+  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id, confirmed: true }, { generation }]);
   // Once the inventory no longer has that chat, Cuenta asks to open one.
   act(() => {
     for (const [, receive] of listen.mock.calls) {
@@ -694,6 +703,30 @@ test('Cuenta reads the accounts of the last opened chat, shows its dialog, and f
   });
   expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
   expect(texts()).not.toContain('Work');
+});
+
+test('Android back on the Cuenta dialog cancels it, as its Cancelar button', async () => {
+  const confirm = { id: 'req-2', kind: 'confirm' as const, title: '¿Cambiar a Personal?', message: 'Osdy Gentle' };
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
+    selectedAgent={agent} onBack={onBack} onOpen={onOpen} />));
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
+    showAccount onBack={onBack} onOpen={onOpen} />));
+  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
+    accounts: { active: 'Work', accounts: [{ name: 'Work', active: true }, { name: 'Personal', active: false }] } } });
+  const [modal] = nodes('Modal');
+  await act(async () => modal.props.onRequestClose());
+  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id, cancelled: true }, { generation }]);
+});
+
+test('the chat shows its dialog inline, not in a modal', () => {
+  const dialog = { kind: 'confirm', id: 'r1', title: '¿Continuar?', message: 'Ejecutar pruebas' } as const;
+  act(() => root.render(<AgentScreen onOpenDrawer={onOpenDrawer} agentId={agent.id} agent={agent}
+    inventoryGeneration={generation} gone={false} status="connected" connection={connection} listen={listen}
+    dialog={dialog} dialogGeneration={generation} onDropDialog={onDropDialog} />));
+  expect(texts()).toEqual(expect.arrayContaining([dialog.title, dialog.message]));
+  expect(nodes('Modal')).toHaveLength(0);
 });
 
 const greetingBoundaries = [
@@ -1072,6 +1105,7 @@ test('Inicio answers the first pending dialog with its real generation and can o
     dialogGeneration={generation} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining(['Necesita tu atención', dialog.title, dialog.message]));
   expect(texts()).not.toContain('Después');
+  expect(nodes('Modal')).toHaveLength(0);
   press('Sí');
   await act(async () => {});
   expect(request.mock.calls).toEqual([

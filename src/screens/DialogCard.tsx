@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { RemoteError, type Connection } from '../connection';
 import { answerParams, type DialogReply } from '../dialogs';
 import type { Dialog } from '../protocol';
@@ -9,13 +10,15 @@ import { Icon } from '../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
-export function DialogCard({ agentId, dialog, generation, connection, onStale, session = false }: {
+export function DialogCard({ agentId, dialog, generation, connection, onStale, session = false, modal = false }: {
   agentId: string;
   dialog: Dialog;
   generation: number;
   connection: Connection;
   onStale: (requestId: string) => void;
   session?: boolean;
+  /** Float over the screen; Android back cancels, as Cancelar. */
+  modal?: boolean;
 }) {
   const [value, setValue] = useState(dialog.kind === 'editor' ? dialog.prefill ?? '' : '');
   const [problem, setProblem] = useState<'frameTooLarge' | 'agentNotReady' | 'answerFailed'>();
@@ -46,9 +49,9 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
     }
   }
 
-  return (
-    <ScrollView style={[island.frame, session && island.session]}
-      contentContainerStyle={island.content} keyboardShouldPersistTaps="handled">
+  const card = (
+    <ScrollView style={[island.frame, session && island.session, modal && island.floating]}
+      accessibilityViewIsModal={modal} contentContainerStyle={island.content} keyboardShouldPersistTaps="handled">
       <Text style={island.label}>{strings.light.needs_you}</Text>
       {session ? <View style={island.titleRow}>
         <View style={island.tile}>
@@ -90,6 +93,15 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
       {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
     </ScrollView>
   );
+  if (!modal) return card;
+  return (
+    <Modal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={() => void answer({ cancelled: true })}>
+      <SafeAreaProvider>
+        <SafeAreaView style={island.scrim}>{card}</SafeAreaView>
+      </SafeAreaProvider>
+    </Modal>
+  );
 }
 
 const island = StyleSheet.create({
@@ -98,6 +110,8 @@ const island = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
   },
   session: { marginHorizontal: 12, borderColor: 'rgba(229,192,123,0.35)' },
+  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.44)' },
+  floating: { width: '100%', maxWidth: 480, maxHeight: '100%' },
   content: { padding: spacing.lg, gap: spacing.md },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   tile: { width: 30, height: 30, borderRadius: radii.well, alignItems: 'center', justifyContent: 'center',
