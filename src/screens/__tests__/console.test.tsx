@@ -381,7 +381,9 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
     [node.props.style].flat().some((style) => style?.alignSelf === 'flex-start' && style?.maxWidth === '86%' &&
       style?.backgroundColor === 'rgba(122,162,247,0.12)') &&
     node.queryAll((child) => child.type === 'Text' && child.children.join('') === value).length === 1);
-  expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(1);
+  expect(leftBubble('Reading it now')).toBeDefined();
+  expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(0);
+  expect(texts()).not.toContain('Generando respuesta…');
   expect(leftBubble('Reply')).toBeDefined();
   expect(leftBubble('Read')).toBeUndefined();
   expect(leftBubble(strings.shell)).toBeUndefined();
@@ -451,45 +453,42 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
   expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
 });
 
-test.each([
-  ['es', 4, '¿Desvelo o despliegue?'], ['es', 5, 'Buen día, ¿café o código?'],
-  ['es', 11, 'Buen día, ¿café o código?'], ['es', 12, 'Buenas, ¿merge o almuerzo?'],
-  ['es', 18, 'Buenas, ¿merge o almuerzo?'], ['es', 19, 'Buenas noches, guarda ese diff.'],
-  ['es', 22, 'Buenas noches, guarda ese diff.'], ['es', 23, '¿Desvelo o despliegue?'],
-  ['en', 4, 'Up late or deploying?'], ['en', 5, 'Morning! Coffee or code?'],
-  ['en', 11, 'Morning! Coffee or code?'], ['en', 12, 'Afternoon! Did lunch merge?'],
-  ['en', 18, 'Afternoon! Did lunch merge?'], ['en', 19, 'Evening! Save that diff.'],
-  ['en', 22, 'Evening! Save that diff.'], ['en', 23, 'Up late or deploying?'],
-] as const)('Inicio uses the %s greeting pool at %i:00 on a narrow screen', (lang, hour, greeting) => {
-  mockWidth = 330;
-  setLanguage(lang);
-  jest.setSystemTime(new Date(2026, 0, 1, hour));
-  jest.spyOn(Math, 'random').mockReturnValue(0);
-  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} loadFailed={false}
-    dialogs={new Map()} onDropDialog={onDropDialog} onOpen={onOpen} />));
-  const headings = nodes('Text').filter(({ props }) => props.accessibilityRole === 'header');
-  expect(headings.map(({ children }) => children.join(''))).toEqual([greeting]);
-});
+const greetingBoundaries = [
+  [4, 'lateNight'], [5, 'morning'], [11, 'morning'], [12, 'afternoon'],
+  [18, 'afternoon'], [19, 'evening'], [22, 'evening'], [23, 'lateNight'],
+] as const;
 
-test('Inicio picks once per mount and leaves the workspace chip in charge of its own press', () => {
-  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
-  jest.setSystemTime(new Date(2026, 0, 1, 8));
-  const show = (name: string, key = 'first') => act(() => root.render(<HomeScreen key={key}
-    name={name} status="connected" connection={connection} loadFailed={false} dialogs={new Map()}
-    onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
-  show('Mac');
-  expect(texts()).toContain('Buen día, ¿café o código?');
-  random.mockReturnValue(.99);
-  jest.setSystemTime(new Date(2026, 0, 1, 20));
-  show('MacBook');
-  expect(texts()).toContain('Buen día, ¿café o código?');
-  show('MacBook', 'next');
-  expect(texts()).toContain('Buenas noches, que pase CI.');
-  expect(brand('logo')).toHaveLength(2);
-  expect(brand('banner')).toHaveLength(0);
+test.each((['es', 'en'] as const).flatMap((lang) => greetingBoundaries.map(([hour, pool]) => [lang, hour, pool] as const)))(
+  'Inicio uses the %s %i:00 greeting pool and keeps its pick on rerender', (lang, hour, pool) => {
+    mockWidth = 330;
+    setLanguage(lang);
+    jest.setSystemTime(new Date(2026, 0, 1, hour));
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const show = (name: string, key = 'first') => act(() => root.render(<HomeScreen key={key}
+      name={name} status="connected" connection={connection} loadFailed={false} dialogs={new Map()}
+      onDropDialog={onDropDialog} onOpen={onOpen} />));
+    const greeting = () => nodes('Text').find(({ props }) => props.accessibilityRole === 'header')?.children.join('');
+    show('Mac');
+    expect(greeting()).toBe(strings.homeGreetings[pool][0]);
+    random.mockReturnValue(.99);
+    jest.setSystemTime(new Date(2026, 0, 1, 20));
+    show('MacBook');
+    expect(greeting()).toBe(strings.homeGreetings[pool][0]);
+    show('MacBook', 'next');
+    expect(greeting()).toBe(strings.homeGreetings.evening.at(-1));
+  },
+);
+
+test('Inicio uses a folder instead of a raccoon in the workspace chip and still opens the drawer', () => {
+  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} loadFailed={false}
+    workspace={workspace} dialogs={new Map()} onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
   const chip = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.switchWorkspace);
-  expect(chip?.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(1);
+  expect(chip?.queryAll(({ type }) => type === 'Badge')).toHaveLength(0);
+  expect(chip?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d))
+    .toEqual(expect.arrayContaining([expect.stringMatching(/^M3 7/)]));
   expect(chip?.queryAll(({ type }) => type === 'Pressable')).toHaveLength(0);
+  expect(texts()).toContain(workspace.name);
+  expect(brand('logo')).toHaveLength(1);
   press(strings.switchWorkspace);
   expect(onOpenDrawer).toHaveBeenCalledTimes(1);
 });
@@ -670,7 +669,35 @@ test('the failed pairing shows its real error and keeps retry and cancel availab
   expect(onBack).toHaveBeenCalledTimes(1);
 });
 
-test('Inicio derives its summary from lights across the desktop, not running flags', async () => {
+test('Inicio puts a desktop status card directly above the active agents instead of in the top row', () => {
+  const show = (status: 'connected' | 'closed') => act(() => root.render(<HomeScreen name="MacBook Pro" status={status}
+    connection={connection} loadFailed={false} workspaces={[workspace]} workspace={workspace}
+    dialogs={new Map()} onDropDialog={onDropDialog} onOpen={onOpen} />));
+  const desktop = (status: string) => nodes('View').filter(({ props }) => props.accessibilityLabel === `MacBook Pro · ${status}`);
+  show('connected');
+  const [card] = desktop('Conectado');
+  expect(desktop('Conectado')).toHaveLength(1);
+  expect(card.queryAll(({ type }) => type === 'Text').map(({ children }) => children.join(''))).toEqual(['MacBook Pro', 'Conectado']);
+  expect(card.queryAll(({ type }) => type === 'Rect').map(({ props }) => props)).toEqual([
+    expect.objectContaining({ width: '18', height: '12' }),
+  ]);
+  expect(card.queryAll(({ type, props }) => type === 'View' && [props.style].flat().some((style) => style?.backgroundColor === colors.ok)))
+    .toHaveLength(1);
+  const heading = nodes('Text').find(({ props, children }) => props.accessibilityRole === 'header' && children.join('') === 'En curso');
+  expect(heading?.parent).toBe(card.parent);
+  expect(texts()[texts().indexOf('Conectado') + 1]).toBe('En curso');
+  expect(texts().filter((line) => line === 'MacBook Pro')).toHaveLength(1);
+  show('closed');
+  expect(desktop('Sin conexión')).toHaveLength(1);
+  expect(desktop('Sin conexión')[0].queryAll(({ type }) => type === 'Text').map(({ children }) => children.join('')))
+    .toEqual(['MacBook Pro', 'Sin conexión']);
+});
+
+test.each([
+  ['es', 'En curso', 'En espera', 'Tareas'],
+  ['en', 'In progress', 'Waiting', 'Jobs'],
+] as const)('Inicio derives its %s summary from lights across the desktop, not running flags', async (lang, working, waiting, jobs) => {
+  setLanguage(lang);
   request.mockResolvedValueOnce({ workspaces: [workspace, { id: 'w2', name: 'Otro proyecto', root: '/other', tabs: [
     { id: 'more', title: 'Más', started: true, agents: [
       { ...agent, id: 'sub', light: 'subagents', running: false },
@@ -681,7 +708,7 @@ test('Inicio derives its summary from lights across the desktop, not running fla
   ] }] });
   await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
     listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
-  for (const [label, count] of [['Trabajando', '3'], ['Te esperan', '1'], ['Inactivas', '2']]) {
+  for (const [label, count] of [[working, '3'], [waiting, '1'], [jobs, '1']]) {
     const card = nodes('View').find((node) => node.props.accessibilityLabel === `${label}: ${count}`);
     expect(card?.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([count, label]);
   }
@@ -842,6 +869,25 @@ test('the chat sits on the pairing sky and the editor card is bordered and sligh
     [node.props.style].flat().some((style) => style?.borderRadius === 20));
   expect(Object.assign({}, ...[card?.props.style].flat(Infinity).filter(Boolean)))
     .toMatchObject({ borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)', backgroundColor: 'rgba(32,27,56,0.78)' });
+});
+
+test.each([
+  ['es', 'Rama: feat/desktop-parity-ui (Simulado)', 'Simulado'],
+  ['en', 'Branch: feat/desktop-parity-ui (Simulated)', 'Simulated'],
+] as const)('the cover-width chat shows the %s simulated branch above the input', (lang, label, badge) => {
+  mockWidth = 330;
+  setLanguage(lang);
+  renderAgent();
+  const pill = nodes('View').find(({ props }) => props.accessibilityLabel === label);
+  const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row');
+  expect(pill?.props.accessible).toBe(true);
+  expect(pill?.parent).toBe(inputRow?.parent);
+  expect(pill?.parent?.children.indexOf(pill)).toBeLessThan(inputRow!.parent!.children.indexOf(inputRow!));
+  const [branchName, chip] = pill!.queryAll(({ type }) => type === 'Text');
+  expect(branchName.children.join('')).toBe('feat/desktop-parity-ui');
+  expect(branchName.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+  expect(chip.children.join('')).toBe(badge);
+  expect(pill!.queryAll(({ type }) => type === 'Circle')).toHaveLength(3);
 });
 
 test('while the agent runs the transcript ends with the working row and the stop button pulses; idle shows neither', () => {

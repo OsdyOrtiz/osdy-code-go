@@ -42,13 +42,15 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const active = entries.filter(({ agent }) => agent.light !== 'idle');
   const working = active.filter(({ agent }) => agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs').length;
   const waiting = active.filter(({ agent }) => agent.light === 'needs_you').length;
-  const idle = entries.filter(({ agent }) => agent.light === 'idle').length;
+  const jobs = active.filter(({ agent }) => agent.light === 'jobs').length;
   const cards = [[working, strings.homeCounts.working, colors.wordmarkOsdy], [waiting, strings.homeCounts.waiting, colors.warn],
-    [idle, strings.homeCounts.idle, colors.faint]] as const;
+    [jobs, strings.homeCounts.jobs, colors.amber]] as const;
   const connected = status === 'connected';
   const hasLive = connected && working > 0;
-  const unavailable = !connected ? strings.status[status] : loadFailed ? strings.workspacesFailed :
+  const workspaceNotice = !connected ? undefined : loadFailed ? strings.workspacesFailed :
     !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : undefined;
+  const showInventory = connected && !workspaceNotice;
+  const desktopStatus = strings.status[status];
   const pending = connected && dialogGeneration === connection.generation ? [...dialogs].flatMap(([agentId, queue]) => {
     const agent = entries.find(({ agent }) => agent.id === agentId)?.agent;
     return agent && queue[0] ? [{ agent, dialog: queue[0], generation: dialogGeneration }] : [];
@@ -75,14 +77,10 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       <View style={styles.top}>
         <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace} onPress={onOpenDrawer}
           style={styles.workspaceChip}>
-          <AnimatedLogo size={28} />
+          <Icon name="folder" size={20} color={colors.accent} />
           <Text numberOfLines={1} style={styles.chipText}>{workspace?.name ?? strings.workspaces}</Text>
           <Icon name="down" size={14} color={colors.muted} />
         </Pressable>
-        <View accessibilityLabel={`${name} · ${strings.status[status]}`} style={styles.desktopChip}>
-          <View style={[styles.dot, { backgroundColor: connected ? colors.ok : colors.faint }]} />
-          <Text numberOfLines={1} style={styles.chipText}>{name}</Text>
-        </View>
       </View>
       <View style={styles.hero}>
         <AnimatedLogo size={76} interactive />
@@ -92,11 +90,12 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
         </View>
       </View>
       {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-      {unavailable ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{unavailable}</Text> : (
+      {workspaceNotice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{workspaceNotice}</Text>}
+      {showInventory && (
         <>
           <View style={styles.summary}>
             {cards.map(([count, label, color]) => (
-              <View key={label} accessible accessibilityLabel={`${label}: ${count}`} style={styles.card}>
+              <View key={label} accessible accessibilityLabel={`${label}: ${count}`} style={[styles.card, styles.body]}>
                 <Text style={styles.count}>{count}</Text>
                 <View style={styles.labelRow}>
                   <View style={[styles.dot, { backgroundColor: color }]} />
@@ -120,6 +119,23 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
               </View>
             </>
           )}
+        </>
+      )}
+      <View accessible accessibilityLabel={`${name} · ${desktopStatus}`} accessibilityLiveRegion="polite"
+        style={[styles.card, styles.desktopCard]}>
+        <View style={styles.tile}>
+          <Icon name="monitor" size={18} color={colors.accent} />
+        </View>
+        <View style={styles.body}>
+          <Text numberOfLines={1} style={styles.agentTitle}>{name}</Text>
+          <View style={styles.labelRow}>
+            <View style={[styles.dot, { backgroundColor: connected ? colors.ok : colors.faint }]} />
+            <Text style={styles.countLabel}>{desktopStatus}</Text>
+          </View>
+        </View>
+      </View>
+      {showInventory && (
+        <>
           <Text accessibilityRole="header" style={styles.section}>{strings.inProgress}</Text>
           {active.length === 0 && <Text style={styles.notice}>{strings.noActiveAgents}</Text>}
           {active.map(({ agent, workspaceName }) => (
@@ -147,13 +163,9 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
 
 const styles = StyleSheet.create({
   content: { alignSelf: 'center', width: '100%', maxWidth: 680, paddingBottom: 28 },
-  top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8, flexDirection: 'row', alignItems: 'center',
-    gap: 8, justifyContent: 'space-between' },
-  workspaceChip: { minHeight: 44, maxWidth: '60%', paddingLeft: 6, paddingRight: 10, gap: 6,
+  top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8, flexDirection: 'row' },
+  workspaceChip: { minHeight: 44, maxWidth: '60%', paddingHorizontal: 10, gap: 6,
     flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: colors.raised,
-    borderWidth: 1, borderColor: colors.glassBorder },
-  desktopChip: { minHeight: 30, maxWidth: '40%', paddingHorizontal: 10, gap: 6,
-    flexDirection: 'row', alignItems: 'center', borderRadius: 999, backgroundColor: colors.well,
     borderWidth: 1, borderColor: colors.glassBorder },
   chipText: { flexShrink: 1, fontSize: 13, ...font.semibold, color: colors.fg },
   dot: { width: 7, height: 7, borderRadius: 4 },
@@ -162,8 +174,9 @@ const styles = StyleSheet.create({
   heading: { color: colors.fg, fontSize: 26, ...font.extrabold },
   hint: { color: colors.muted, marginTop: 4, fontSize: 13.5, ...font.italic },
   summary: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6, flexDirection: 'row', gap: 8 },
-  card: { flex: 1, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
+  card: { paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  desktopCard: { marginHorizontal: 20, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
   count: { fontSize: 22, ...font.extrabold, color: colors.fg },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   countLabel: { flexShrink: 1, color: colors.muted, ...font.regular, fontSize: 11.5 },

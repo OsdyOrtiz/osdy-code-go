@@ -27,6 +27,15 @@ const shapes = {
       <Path d="M14 3v5h5" />
     </>
   ),
+  folder: <Path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />,
+  branch: (
+    <>
+      <Path d="M6 8v8m12-8a7 7 0 01-7 7H6" />
+      <Circle cx="6" cy="5" r="3" />
+      <Circle cx="6" cy="19" r="3" />
+      <Circle cx="18" cy="5" r="3" />
+    </>
+  ),
   pen: (
     <>
       <Path d="M4 20h4L19 9l-4-4L4 16z" />

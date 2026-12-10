@@ -1,4 +1,4 @@
-// Replace these simulated samples with protocol data when the desktop exposes the file tree and git status.
+// Replace these simulated samples when the desktop exposes the file tree and Git details.
 export type PreviewFolderEntry = { name: string; kind: 'folder' | 'file'; depth: number };
 export type PreviewGitChange = { path: string; status: 'M' | 'A' | 'D'; added: number; removed: number };
 
@@ -11,6 +11,8 @@ export const projectFoldersPreview: readonly PreviewFolderEntry[] = [
   { name: 'package.json', kind: 'file', depth: 0 },
   { name: 'README.md', kind: 'file', depth: 0 },
 ];
+
+export const branchPreview = 'feat/desktop-parity-ui';
 
 export const gitChangesPreview: readonly PreviewGitChange[] = [
   { path: 'src/screens/AgentScreen.tsx', status: 'M', added: 42, removed: 18 },

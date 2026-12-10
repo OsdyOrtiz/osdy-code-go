@@ -6,8 +6,11 @@ import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '.
 import { RddToggle } from '../features/account';
 import { useActivity } from '../features/activity';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
+import { composerCopy } from '../features/composer/copy';
+import { SimulatedChip } from '../features/composer/parts';
 import { TodoIsland } from '../features/todos';
 import { createActivitySource } from '../preview/activity';
+import { branchPreview } from '../preview/project';
 import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
@@ -240,6 +243,12 @@ export function AgentScreen({
         />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
+            <View accessible accessibilityLabel={`${strings.branchLabel(branchPreview)} (${composerCopy().simulated})`}
+              style={consoleStyles.branchPill}>
+              <Icon name="branch" size={14} color={colors.muted} />
+              <Text numberOfLines={1} ellipsizeMode="tail" style={consoleStyles.branchName}>{branchPreview}</Text>
+              <SimulatedChip />
+            </View>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
               <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
@@ -369,12 +378,10 @@ function ItemBody({ item }: { item: Item }) {
           ) : (
             // Only the agent's written answer is a bubble; thinking, tools and notices stay plain rows.
             <View key={index} testID="assistant-bubble" style={consoleStyles.assistantBubble}>
-              {item.streaming && <View style={consoleStyles.liveLine} />}
               <Text selectable accessibilityLabel={strings.assistantMessage(block.text)}
                 style={consoleStyles.prose}>{block.text}</Text>
             </View>
           ))}
-          {item.streaming && <Text accessibilityLiveRegion="polite" style={consoleStyles.meta}>{strings.streaming}</Text>}
           {item.error && <Text selectable style={styles.error}>{item.error}</Text>}
         </>
       );
@@ -423,6 +430,10 @@ const consoleStyles = StyleSheet.create({
     // Slightly see-through (popover #201b38 at 78%) so the sky shows, with a visible border.
     backgroundColor: 'rgba(32,27,56,0.78)', borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)',
     boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
+  branchPill: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center',
+    gap: spacing.xs, paddingLeft: 8, paddingRight: 2, paddingVertical: 2, borderRadius: 999,
+    backgroundColor: colors.well, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  branchName: { flexShrink: 1, minWidth: 0, color: colors.fg, ...font.mono, fontSize: typeSize.caption },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
@@ -440,7 +451,6 @@ const consoleStyles = StyleSheet.create({
     backgroundColor: 'rgba(122,162,247,0.12)', borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(122,162,247,0.32)', borderRadius: 16, borderBottomLeftRadius: 6,
   },
-  liveLine: { position: 'absolute', left: 0, top: 4, bottom: 4, width: 2, borderRadius: 2, backgroundColor: '#f7768e' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
   thinking: { color: colors.muted, fontSize: 13, ...font.italic },
   toolTile: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },

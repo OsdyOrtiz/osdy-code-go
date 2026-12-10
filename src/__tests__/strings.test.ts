@@ -29,3 +29,19 @@ test('defaults to Spanish and provides the same copy keys in English', () => {
   expect(copy.strings.sessionMessages(10000)).toBe('10.000 mensajes');
   expect(copy.strings.sessionDate(instant)).toBe(new Date(instant).toLocaleString('es-ES'));
 });
+
+test.each(['es', 'en'] as const)('%s has a varied, jargon-free greeting pool for each time of day', (lang) => {
+  try {
+    copy.setLanguage(lang);
+    const { homeGreetings } = copy.strings;
+    expect(Object.keys(homeGreetings)).toEqual(['morning', 'afternoon', 'evening', 'lateNight']);
+    for (const lines of Object.values(homeGreetings)) {
+      expect(lines.length).toBeGreaterThanOrEqual(4);
+      expect(lines.length).toBeLessThanOrEqual(6);
+      expect(new Set(lines).size).toBe(lines.length);
+      expect(lines.join('\n')).not.toMatch(/\b(?:CI|diff|merge|build)\b/i);
+    }
+  } finally {
+    copy.setLanguage('es');
+  }
+});
