@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
@@ -26,6 +26,7 @@ import { WorkingIndicator, workingKind } from './WorkingIndicator';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
 import { promptPlaceholder, randomPlaceholderIndex } from './promptPlaceholders';
+import { promptMarkLabel } from './promptRail';
 import { isDirListing, isJobOutput, isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
 import type { DrawerOpener } from './WorkspaceDrawer';
@@ -146,6 +147,23 @@ export function AgentScreen({
   const marks = useMemo(() => items?.flatMap(({ kind }, index) => kind === 'user' ? [index] : []) ?? [], [items]);
   const nextMark = marks.findIndex((mark) => omitted + mark > (visibleThrough ?? Infinity));
   const currentMark = nextMark < 0 ? marks.at(-1) : marks[Math.max(0, nextMark - 1)];
+  // The pressed mark as an item index: new items shift list indices while a retry waits.
+  const markTarget = useRef<{ mark: number; lastItemIndex: number; retry?: ReturnType<typeof setTimeout> }>(undefined);
+  useEffect(() => () => clearTimeout(markTarget.current?.retry), []);
+  useEffect(() => {
+    if (markTarget.current) markTarget.current.lastItemIndex = lastItemIndex;
+  }, [lastItemIndex]);
+  function scrollToMark() {
+    const target = markTarget.current;
+    const index = target ? target.lastItemIndex - target.mark : -1;
+    // Inverted (newest first): viewPosition 1 puts the message at the top of the viewport.
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 1, animated: !reducedMotion });
+  }
+  function pressMark(mark: number) {
+    clearTimeout(markTarget.current?.retry);
+    markTarget.current = { mark, lastItemIndex };
+    scrollToMark();
+  }
 
   async function command(method: 'prompt' | 'stop') {
     if (!available || inFlight.current[method] ||
@@ -254,6 +272,14 @@ export function AgentScreen({
               }}
               contentContainerStyle={[consoleStyles.transcriptContent, !!activity?.todos.length && consoleStyles.todoSpace]}
               keyExtractor={(_, index) => `${transcript?.epoch}:${absoluteIndex(index)}`}
+              onScrollToIndexFailed={({ index, averageItemLength }) => {
+                // The row is outside the rendered window: jump to its estimated offset so it renders, then aim again.
+                list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+                const target = markTarget.current;
+                if (!target) return;
+                clearTimeout(target.retry);
+                target.retry = setTimeout(scrollToMark, 100);
+              }}
               renderItem={({ item }) => <ItemRow item={item} />}
               ListHeaderComponent={running && runningSince !== undefined ? (
                 <WorkingIndicator kind={workingKind(items)} since={runningSince} />
@@ -263,12 +289,20 @@ export function AgentScreen({
                 <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
               ) : undefined}
             />
-            {marks.length > 0 && <View pointerEvents="none" accessible={false}
-              importantForAccessibility="no-hide-descendants" style={consoleStyles.rail}>
-              {marks.map((mark) => <View key={mark} testID="message-rail-mark" style={[
-                consoleStyles.railMark, { top: `${100 * (mark / Math.max(1, lastItemIndex))}%` },
-                mark === currentMark && consoleStyles.currentMark,
-              ]} />)}
+            {marks.length > 0 && <View pointerEvents="box-none" style={consoleStyles.rail}>
+              {marks.map((mark, n) => {
+                const top = `${100 * (mark / Math.max(1, lastItemIndex))}%` as const;
+                const item = items?.[mark];
+                return <Fragment key={mark}>
+                  <View testID="message-rail-mark" style={[
+                    consoleStyles.railMark, { top }, mark === currentMark && consoleStyles.currentMark,
+                  ]} />
+                  {/* The visible mark stays a thin line; this invisible 44 dp target sits centered on it. */}
+                  <Pressable accessibilityRole="button"
+                    accessibilityLabel={promptMarkLabel(n + 1, item?.kind === 'user' ? item.text : '')}
+                    onPress={() => pressMark(mark)} style={[consoleStyles.railTarget, { top }]} />
+                </Fragment>;
+              })}
             </View>}
             {!!activity?.todos.length && (
               <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
@@ -527,9 +561,11 @@ const consoleStyles = StyleSheet.create({
   transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   // Inverted: reserve the resting island at the visual top (the logical bottom).
   todoSpace: { paddingBottom: 54 },
-  rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
-  railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
-  currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
+  // 44 dp wide for the touch targets; the marks keep their old place, centered 9 dp from the edge.
+  rail: { position: 'absolute', top: 8, bottom: 16, right: 0, width: 44 },
+  railMark: { position: 'absolute', right: 6, width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
+  currentMark: { right: 4, width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
+  railTarget: { position: 'absolute', right: 0, width: 44, height: 44, marginTop: -21, zIndex: 2 },
   statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
     minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
   statusItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
