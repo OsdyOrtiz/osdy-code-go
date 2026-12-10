@@ -3,12 +3,12 @@
   "chosen": "05-combinado.html",
   "handoffs": {
     "05-combinado.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-09T22:40:44.756Z",
       "startedAt": "2026-12-09T22:40:56.766Z",
-      "implementedAt": null,
-      "note": "Planificando: intro + Inicio/cajón/sesión/historial"
+      "implementedAt": "2026-12-09T23:21:46.031Z",
+      "note": "Implementado en feat/desktop-parity-ui (4347fb3..d3b0c53). Falta build en el teléfono."
     }
   }
 }
