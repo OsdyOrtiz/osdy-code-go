@@ -1,5 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
 import { AccountSettingsEntry } from '../features/account';
@@ -67,6 +67,8 @@ export function DesktopsScreen({
     </Pressable>
   );
   return (
+    <>
+    {empty && <PairingSky />}
     <ScrollView contentContainerStyle={[local.content, empty && local.firstContent]}>
       {!empty && <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>}
       <View style={[local.hero, empty && local.firstHero]}>
@@ -133,7 +135,12 @@ export function DesktopsScreen({
           </View>
         );
       })}
-      {empty && <Glass style={local.instructions}>
+      {empty && <View style={local.instructions}>
+        <View style={local.pixels} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <PixelSprite path={pixelPaw} size={12} color={colors.accent} />
+          <PixelSprite path={pixelHeart} size={16} color={colors.amber} top />
+          <PixelSprite path={pixelPaw} size={12} color={colors.teal} />
+        </View>
         <View style={local.firstHeading}>
           <Text style={local.eyebrow}>{strings.pairingEyebrow}</Text>
           <Text accessibilityRole="header" style={[local.firstTitle, { fontSize: firstTitleSize }]}>{strings.pairingWelcomeTitle}</Text>
@@ -141,10 +148,41 @@ export function DesktopsScreen({
         </View>
         <Text style={local.guideHint}>{guideLead}<Text style={local.guideAction}>{guideAction}</Text>{guideTail}</Text>
         {pairAction}
-      </Glass>}
+      </View>}
       {!empty && pairAction}
       {!empty && !currentDesktop && <AccountSettingsEntry />}
     </ScrollView>
+    </>
+  );
+}
+
+const pixelPaw = 'M2 0h2v2H2zM5 0h2v2H5zM0 2h2v2H0zM7 2h2v2H7zM3 4h3v1h1v2H6v1H3V7H2V5h1z';
+const pixelHeart = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
+
+function PixelSprite({ path, size, color, top }: { path: string; size: number; color: string; top?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 9 9" style={top ? local.pixelTop : undefined}>
+      <Path d={path} fill={color} />
+    </Svg>
+  );
+}
+
+// design/go-pairing .phone: radial-gradient(ellipse at 50% 125%, sky3, sky2 33%, bg 68%).
+function PairingSky() {
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={StyleSheet.absoluteFill}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <RadialGradient id="pairing-sky" cx="50%" cy="125%" rx="71%" ry="177%">
+            <Stop offset="0" stopColor={colors.sky[3]} />
+            <Stop offset="0.33" stopColor={colors.sky[2]} />
+            <Stop offset="0.68" stopColor={colors.bg} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#pairing-sky)" />
+      </Svg>
+    </View>
   );
 }
 
@@ -177,9 +215,11 @@ const local = StyleSheet.create({
   firstContent: { flexGrow: 1, gap: 0, paddingHorizontal: spacing.xxl, paddingTop: spacing.xxl, paddingBottom: spacing.lg },
   firstHero: { gap: spacing.sm, paddingTop: spacing.lg, paddingBottom: 28 },
   firstBrand: { gap: spacing.sm },
-  instructions: { flexGrow: 1, borderRadius: 16, borderWidth: 1, gap: spacing.xl, padding: 16 },
-  firstHeading: { gap: spacing.md, marginHorizontal: -16, paddingHorizontal: 16, paddingBottom: spacing.xl,
-    borderColor: colors.glassBorder, borderBottomWidth: StyleSheet.hairlineWidth },
+  instructions: { flexGrow: 1, gap: 16 },
+  pixels: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  pixelTop: { alignSelf: 'flex-start' },
+  firstHeading: { gap: 8, marginHorizontal: -spacing.xxl, paddingHorizontal: spacing.xxl, paddingVertical: 16,
+    backgroundColor: colors.glass, borderColor: colors.glassBorder, borderTopWidth: 1, borderBottomWidth: 1 },
   eyebrow: { ...font.monoBold, color: colors.accent, fontSize: 12, lineHeight: 18,
     includeFontPadding: false, letterSpacing: 1.08, textTransform: 'uppercase' },
   firstTitle: { ...font.bold, color: colors.fg, letterSpacing: -0.5, lineHeight: 30, includeFontPadding: false },

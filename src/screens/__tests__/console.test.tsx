@@ -42,7 +42,7 @@ jest.mock('react-native', () => ({
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
   useSafeAreaInsets: () => ({ bottom: 12 }) }));
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse',
-  Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', Stop: 'Stop' }));
+  Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Stop: 'Stop' }));
 jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
 jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
@@ -396,11 +396,13 @@ test('empty Escritorios guides the first pairing and opens the scanner', () => {
   expect(eyebrow?.props.style).toMatchObject({ fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1.08 });
   expect(title?.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: 'Inter_700Bold' }), { fontSize: 26 }]));
   expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).not.toContain('Ajustes');
-  const card = nodes('View').find(({ props }) => Array.isArray(props.style) &&
-    props.style[0]?.backgroundColor === 'rgba(21, 17, 43, 0.90)' && props.style[1]?.borderRadius === 16);
-  expect(card?.queryAll(({ type, props }) => type === 'Pressable' && props.accessibilityLabel === 'Vincular un escritorio')).toHaveLength(1);
-  expect(card?.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Del escritorio al teléfono')).toHaveLength(1);
-  expect(card?.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Vincular un escritorio')[0]?.props.style)
+  // Canvas go-pairing 02 screen 1: full-bleed glass band (no card) under three pixel sprites.
+  const band = nodes('View').find(({ props }) => props.style?.backgroundColor === 'rgba(21, 17, 43, 0.90)'
+    && props.style?.borderTopWidth === 1 && props.style?.borderBottomWidth === 1);
+  expect(band?.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Del escritorio al teléfono')).toHaveLength(1);
+  expect(nodes('View').some(({ props }) => props.style?.borderRadius === 16 && props.style?.borderWidth === 1)).toBe(false);
+  expect(nodes('Path').map(({ props }) => props.fill)).toEqual(expect.arrayContaining(['#bb9af7', '#e0af68', '#7dcfff']));
+  expect(nodes('Text').find(({ children }) => children.join('') === 'Vincular un escritorio')?.props.style)
     .toMatchObject({ fontFamily: 'Inter_800ExtraBold' });
   expect(texts()).toEqual(expect.arrayContaining([
     'SIN ESCRITORIOS VINCULADOS', 'Del escritorio al teléfono',

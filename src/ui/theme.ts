@@ -4,6 +4,7 @@ export const colors = {
   accent: '#bb9af7',
   brand: '#739bfd',
   amber: '#e0af68',
+  teal: '#7dcfff',
   wordmarkOsdy: '#7aa2f7',
   ok: '#8ccf7e',
   warn: '#e5c07b',
