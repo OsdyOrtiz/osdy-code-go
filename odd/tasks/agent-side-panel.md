@@ -66,6 +66,10 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S44** (L47): "cuando seleccionamos esfuerzo tenemos animacion en osdy desktop sera que nos podemos llevar algo asi en la app y que el selector sea en barra no como fichas" — the effort picker in the model/effort sheet becomes the desktop pill slider (L48): one stop per level, spring knob + growing wine→rose gradient fill (420 ms, slight overshoot), twinkling pixel sparkles revealed by the fill, knob glow rising with the level, per-level icon and headline/detail, tap or drag across stops. The post-acceptance "surge" window effect waits for real effort (phase 3).
 
+- **S45** (L50): "podemos mejorar tambien el selector de esfuerzo no se siente smooth ni tiene animacion ni efecto al seleccionar" — all slider motion on the native driver, knob/fill follow the finger and spring-snap on release, and a compact port of the desktop surge plays on each selection per level (after desktop acceptance once effort is real); none with reduced motion.
+- **S46** (L50, L51): "que mas nos hace falta? los modelos , nivel de razonamiento? porque me salen aun en simulada" + next phase "Seguir el orden: Fase 2 (git y carpetas)" — Phase 2 makes real: the current git branch, the git changes list with +/− counts (and the ± total in the chat strip), and the project folder tree (lazy, one directory at a time, respecting ignore rules), read-only, protocol doc first, desktop on feat/push-language, then the app; removes those "Simulado" marks. Models/effort are phase 3.
+- **S47** (L52): "el selector de modo solo me muestra el icono de super yolo y normal, o sea se desaparece cuando cambio de estado" — under investigation (reproduce on device first).
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -84,6 +88,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
+| T31 | S46 | F2 desktop worker (feat/push-language) → app worker — real git, branch, folders | |
+| T30 | S45 | worker — native smooth slider + surge | |
 | T29 | S44 | worker — effort pill slider like the desktop | |
 | T28 | S43 | F1 desktop worker (feat/push-language) → app worker — live subagents, jobs, todos | |
 | T27 | S43 | inventory + plan | |
@@ -150,3 +156,6 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L47** (user): "cuando seleccionamos esfuerzo tenemos animacion en osdy desktop sera que nos podemos llevar algo asi en la app y que el selector sea en barra no como fichas"
 - **L48** (explore): desktop `crates/app/src/features/session/view/effort.rs:17` pill slider; levels off/minimal/low/medium/high (+xhigh/max per model) (`session/state.rs:16`); labels off/min/low/med/high/xhigh/max; headlines "No thinking"…"All in"; icons moon, feather, leaf, brain, brain-circuit, zap, flame (`effort.rs:236,269,280`); knob + fill 420 ms `ui::spring` ~3% overshoot; fill wine→rose gradient; 16 pixel sparkles twinkling 1400–2440 ms; knob rose glow grows with level (`effort.rs:175,188,274,295`, `shared/ui.rs:356,1067`); tap picks zone, drag selects zones crossed (`effort.rs:106,133,393,429`); surge effect after acceptance (`shared/surge.rs`). Mobile today: chips in `src/features/composer/Sheets.tsx:21-42`, levels low|medium|high|xhigh (`src/preview/composer.ts:1,30`).
 - **L49** (agent): app commits b9d0a92 (T23), 267312d (push language + icon), 7c88360 (T25 strip + Subagentes), 007ba8d (T26), ee71061 (T29 slider), 1963e3b (T28 app), 6b24980 (slider fill fix: Android react-native-svg first-size cache, re-keyed on width). Desktop feat/push-language: 4a390b3f (push language), 2fe86219 (F1 live activity), ad92cfd1 (APK QR in Devices, another session's work committed at the user's request); full desktop suite green on the branch (2,389 passed). Native rebuild needed ANDROID_HOME + JDK 17 env (installed 22:38); a Metro started before new files existed failed to resolve EffortSlider.tsx → restarted with --clear. Device: Inicio 2×2 cards, chat strip (± git, eye, flame, honest "Actividad no disponible en este escritorio." with the old desktop), slider (fill follows the knob after the fix), panel tabs with the branch footer. Pending on the user: run the desktop from feat/push-language to see live activity and Spanish push notifications; unfold check.
+- **L50** (user): "que mas nos hace falta? los modelos , nivel de razonamiento? porque me salen aun en simulada, podemos mejorar tambien el selector de esfuerzo no se siente smooth ni tiene animacion ni efecto al seleccionar ."
+- **L51** (user answer): next phase "Seguir el orden: Fase 2 (git y carpetas)".
+- **L52** (user): "el selector de modo solo me muestra el icono de super yolo y normal, o sea se desaparece cuando cambio de estado y y si anda commiteando ahi lo de la app" — authorizes continuing app commits on feat/desktop-parity-ui.
