@@ -73,6 +73,7 @@ export default function App() {
   const [language, setAppLanguage] = useState<Language>(currentLanguage);
   const languageChosen = useRef(false);
   const updateNotificationChannel = useRef<() => Promise<unknown>>(undefined);
+  const refreshPushRegistrations = useRef<() => void>(undefined);
   const connections = useRef(new Map<string, Connection>());
   const connected = useRef(new Map<Connection, number>());
   const onPushConnected = useRef<(connection: Connection, generation: number) => void>(undefined);
@@ -191,8 +192,11 @@ export default function App() {
     const authenticated = connected.current;
     let active = true;
     let unsubscribe: (() => void) | undefined;
-    // Notifications are optional: loading native push support must not block desktop access.
-    void Promise.all([import('expo-constants'), import('expo-notifications')]).then(([{ default: Constants }, Notifications]) => {
+    // Load native modules lazily; Jest's VM cannot run dynamic import. The promise catches load errors.
+    void Promise.resolve().then(() => [
+      require('expo-constants') as typeof import('expo-constants'),
+      require('expo-notifications') as typeof import('expo-notifications'),
+    ] as const).then(([{ default: Constants }, Notifications]) => {
       if (!active) return;
       let started = false;
       let expoToken: string | undefined;
@@ -220,7 +224,7 @@ export default function App() {
       };
 
       function register(targets: Iterable<readonly [Connection, number]>) {
-        for (const { desktop, generation, params } of pushRegistrations(targets, expoToken)) {
+        for (const { desktop, generation, params } of pushRegistrations(targets, expoToken, currentLanguage)) {
           if (desktop === forgetting.current) continue;
           void desktop.request('register_push', params, { generation }).catch(() => {});
         }
@@ -269,6 +273,7 @@ export default function App() {
         })().catch(() => { if (active) setNotificationsOff(true); });
       }
 
+      refreshPushRegistrations.current = () => register(authenticated);
       onPushConnected.current = onConnected;
       for (const [connection, generation] of authenticated) onConnected(connection, generation);
     }).catch(() => {
@@ -280,6 +285,7 @@ export default function App() {
       active = false;
       onPushConnected.current = undefined;
       updateNotificationChannel.current = undefined;
+      refreshPushRegistrations.current = undefined;
       unsubscribe?.();
     };
   }, [closePairing]);
@@ -416,6 +422,7 @@ export default function App() {
 
   useEffect(() => {
     void updateNotificationChannel.current?.().catch(() => {});
+    refreshPushRegistrations.current?.();
   }, [language]);
 
   useEffect(() => {

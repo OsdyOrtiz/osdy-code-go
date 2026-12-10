@@ -1,8 +1,12 @@
+import type { Language } from './strings';
+
 type ConnectedDesktop<T> = readonly [desktop: T, generation: number];
 
-export function pushRegistrations<T>(connected: Iterable<ConnectedDesktop<T>>, expoToken: string | undefined) {
+export function pushRegistrations<T>(
+  connected: Iterable<ConnectedDesktop<T>>, expoToken: string | undefined, language: Language,
+) {
   if (!expoToken) return [];
-  return Array.from(connected, ([desktop, generation]) => ({ desktop, generation, params: { expoToken } }));
+  return Array.from(connected, ([desktop, generation]) => ({ desktop, generation, params: { expoToken, language } }));
 }
 
 export async function forgetWithPush(

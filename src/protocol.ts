@@ -30,7 +30,7 @@ export type Request =
   | { id: string; method: 'set_permission_mode'; params: { agentId: string; mode: PermissionMode } }
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
-  | { id: string; method: 'register_push'; params: { expoToken: string | null } };
+  | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } };
 
 export type Method = Request['method'];
 

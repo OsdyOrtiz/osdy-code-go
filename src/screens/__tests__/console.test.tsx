@@ -1,10 +1,12 @@
 import { PermissionStatus, useCameraPermissions } from 'expo-camera';
 import { useFonts } from 'expo-font';
+import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { act, Fragment, useState } from 'react';
 import { Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import type { Connection } from '../../connection';
+import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import type { Agent, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
@@ -22,15 +24,28 @@ jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions
   PermissionStatus: { GRANTED: 'granted', DENIED: 'denied' } }));
 
 jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
-jest.mock('../../desktops', () => ({ listDesktops: jest.fn().mockResolvedValue([]) }));
+jest.mock('../../desktops', () => ({
+  listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(),
+}));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('../../ui/Backdrop', () => ({ Backdrop: 'Backdrop' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
-jest.mock('expo-notifications', () => ({
+jest.mock('expo-constants', () => ({
+  __esModule: true, default: { expoConfig: { extra: { eas: { projectId: 'fixture' } } } },
+}));
+const expoToken = 'ExponentPushToken[test]';
+const mockGetExpoPushTokenAsync = jest.fn().mockResolvedValue({ data: expoToken });
+const mockNotificationModule = jest.fn(() => ({
   setNotificationHandler: jest.fn(),
   addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+  setNotificationChannelAsync: jest.fn().mockResolvedValue(null),
+  AndroidImportance: { HIGH: 4 },
+  getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
+  addPushTokenListener: () => ({ remove: jest.fn() }),
+  getExpoPushTokenAsync: mockGetExpoPushTokenAsync,
 }));
+jest.mock('expo-notifications', () => mockNotificationModule());
 
 let mockWidth = 392;
 let mockReducedMotion = true;
@@ -531,12 +546,108 @@ test('Escritorios shows the hero and known status without changing open, forget,
 });
 
 test('the pairing UI does not mount underneath the intro until fonts are ready', async () => {
-  jest.mocked(useFonts).mockReturnValue([false, null]);
-  await act(async () => root.render(<App />));
-  expect(texts()).not.toContain('Del escritorio al teléfono');
-  jest.mocked(useFonts).mockReturnValue([true, null]);
-  await act(async () => root.render(<App />));
-  expect(texts()).toContain('Del escritorio al teléfono');
+  await jest.isolateModulesAsync(async () => {
+    jest.mocked(useFonts).mockReturnValue([false, null]);
+    await act(async () => root.render(<App />));
+    expect(texts()).not.toContain('Del escritorio al teléfono');
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    await act(async () => root.render(<App />));
+    expect(texts()).toContain('Del escritorio al teléfono');
+  });
+});
+
+test.each([
+  ['push registers in the saved language and follows settings without undoing Forget', true],
+  ['a failed native notification module load leaves the app usable with notifications off', false],
+] as const)('%s', async (_title, nativeModuleLoads) => {
+  await jest.isolateModulesAsync(async () => {
+    const desks = ['First', 'Second', 'Offline'].map((name, index) => ({
+      id: name, name, host: `100.64.0.${index + 1}`, port: 47615,
+    }));
+    jest.mocked(listDesktops).mockResolvedValueOnce(desks);
+    jest.mocked(readToken).mockResolvedValueOnce('fixture').mockResolvedValueOnce('fixture').mockResolvedValueOnce('fixture');
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    jest.mocked(getItemAsync).mockResolvedValueOnce('en');
+    if (!nativeModuleLoads) mockNotificationModule.mockImplementationOnce(() => { throw new Error('Native notifications unavailable'); });
+
+    const sockets: DesktopSocket[] = [];
+    class DesktopSocket {
+      registrations: unknown[] = [];
+      finishForget?: () => void;
+      onopen?: () => void;
+      onmessage?: (event: { data: string }) => void;
+      constructor() { sockets.push(this); }
+      send(frame: string) {
+        const { id, method, params } = JSON.parse(frame);
+        const reply = (result: object) => this.onmessage?.({ data: JSON.stringify({ id, result }) });
+        if (method === 'register_push') {
+          this.registrations.push(params);
+          if (params.expoToken === null) {
+            this.finishForget = () => reply({});
+            return;
+          }
+        }
+        reply(method === 'hello'
+          ? { device: { id: 'fixture' }, desktop: { name: 'Mac', version: '1' } }
+          : method === 'list_agents' ? { workspaces: [] } : {});
+      }
+      close() {}
+    }
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.WebSocket = DesktopSocket as unknown as typeof WebSocket;
+    try {
+      await act(async () => root.render(<App />));
+      act(() => nodes('Intro')[0].props.onDone());
+      expect(sockets).toHaveLength(3);
+      await act(async () => {
+        sockets[0].onopen!();
+        sockets[1].onopen!();
+      });
+      expect(mockNotificationModule).toHaveBeenCalledTimes(1);
+      const registrations = () => sockets.map((socket) => socket.registrations);
+      if (!nativeModuleLoads) {
+        expect(texts()).toContain('Notifications off');
+        expect(registrations()).toEqual([[], [], []]);
+        expect(mockGetExpoPushTokenAsync).not.toHaveBeenCalled();
+        press('First');
+        press('Account');
+        expect(texts()).toContain('Account');
+        return;
+      }
+
+      const en = { expoToken, language: 'en' };
+      const es = { expoToken, language: 'es' };
+      expect(registrations()).toEqual([[en], [en], []]);
+      expect(mockGetExpoPushTokenAsync.mock.calls).toEqual([[{ projectId: 'fixture', devicePushToken: undefined }]]);
+      expect(setItemAsync).not.toHaveBeenCalled();
+
+      await act(async () => press('First'));
+      press('Account');
+      press('Settings');
+      await act(async () => press('Español'));
+      expect(registrations()).toEqual([[en, es], [en, es], []]);
+      expect(setItemAsync).toHaveBeenLastCalledWith('language', 'es');
+      closeSheet();
+
+      press('Escritorios');
+      press('Desvincular: Second');
+      const cleared = { expoToken: null };
+      expect(registrations()).toEqual([[en, es], [en, es, cleared], []]);
+      expect(forgetDesktop).not.toHaveBeenCalled();
+      press('Cuenta');
+      press('Ajustes');
+      await act(async () => press('English'));
+      expect(registrations()).toEqual([[en, es, en], [en, es, cleared], []]);
+      expect(jest.mocked(setItemAsync).mock.calls).toEqual([['language', 'es'], ['language', 'en']]);
+      expect(mockGetExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+      await act(async () => sockets[1].finishForget!());
+      expect(forgetDesktop).toHaveBeenCalledTimes(1);
+      expect(forgetDesktop).toHaveBeenCalledWith('Second');
+      expect(registrations()).toEqual([[en, es, en], [en, es, cleared], []]);
+    } finally {
+      globalThis.WebSocket = originalWebSocket;
+    }
+  });
 });
 
 test('empty Escritorios guides the first pairing and opens the scanner', () => {

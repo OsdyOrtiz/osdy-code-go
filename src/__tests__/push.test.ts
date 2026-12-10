@@ -4,20 +4,20 @@ const expoToken = 'ExponentPushToken[test]';
 
 test('registers only after connecting, using the authenticated generation', () => {
   const connected = new Map<string, number>();
-  expect(pushRegistrations(connected, expoToken)).toEqual([]);
+  expect(pushRegistrations(connected, expoToken, 'es')).toEqual([]);
   connected.set('desktop', 1);
-  expect(pushRegistrations(connected, expoToken)).toEqual([
-    { desktop: 'desktop', generation: 1, params: { expoToken } },
+  expect(pushRegistrations(connected, expoToken, 'es')).toEqual([
+    { desktop: 'desktop', generation: 1, params: { expoToken, language: 'es' } },
   ]);
   connected.set('desktop', 2);
-  expect(pushRegistrations(connected, expoToken)).toEqual([
-    { desktop: 'desktop', generation: 2, params: { expoToken } },
+  expect(pushRegistrations(connected, expoToken, 'en')).toEqual([
+    { desktop: 'desktop', generation: 2, params: { expoToken, language: 'en' } },
   ]);
 });
 
 test.each(['denied permission', 'token failure'])('%s sends nothing, not a null registration', () => {
   const connected = new Map([['desktop', 1]]);
-  expect(pushRegistrations(connected, undefined)).toEqual([]);
+  expect(pushRegistrations(connected, undefined, 'en')).toEqual([]);
   expect([...connected]).toEqual([['desktop', 1]]);
 });
 
@@ -25,9 +25,9 @@ test('a token change registers the new token with every connected desktop', () =
   const connected = new Map([['first', 1], ['second', 4], ['offline', 2]]);
   connected.delete('offline');
   const rotated = 'ExponentPushToken[rotated]';
-  expect(pushRegistrations(connected, rotated)).toEqual([
-    { desktop: 'first', generation: 1, params: { expoToken: rotated } },
-    { desktop: 'second', generation: 4, params: { expoToken: rotated } },
+  expect(pushRegistrations(connected, rotated, 'en')).toEqual([
+    { desktop: 'first', generation: 1, params: { expoToken: rotated, language: 'en' } },
+    { desktop: 'second', generation: 4, params: { expoToken: rotated, language: 'en' } },
   ]);
 });
 
