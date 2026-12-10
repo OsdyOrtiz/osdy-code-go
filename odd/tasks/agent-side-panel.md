@@ -45,7 +45,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
-| T13 | S20 | inline — status bar back, no bottom menu in the chat | |
+| T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
 | T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
 
 ## Log
@@ -67,3 +67,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L15** (user): "perdon los mensajes si se ven pero diferenciemoslo mas"
 - **L16** (agent): T12 inline (f5dbc67): capsule removed (ComposerCapsule deleted), SafeAreaView without the top edge, violet user bubbles; 225/225 tests; on device the header sits at the top, user bubble violet on the right, agent answers blue on the left, full composer.
 - **L17** (user): "me arrepenti de la pantalla completa, dejalo como antes y en el chat si mejor oculta el menu de abajo"
+- **L18** (agent): T13 (aa7b619): 224/224 tests; on device the clock/battery show and the chat ends at the composer without the bottom menu. Leaving the chat: Android back or the raccoon drawer.
