@@ -32,14 +32,24 @@ jest.mock('expo-notifications', () => ({
 }));
 
 let mockWidth = 392;
+let mockReducedMotion = true;
+const mockScrollToEnd = jest.fn();
+const mockScrollToOffset = jest.fn();
 jest.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: jest.fn() }) },
   BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
   Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
-  FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+  // Host node for inspecting the list configuration and explicit scroll requests.
+  FlatList: jest.requireActual<typeof import('react')>('react').forwardRef(function MockFlatList(props: object, ref) {
+    const React = jest.requireActual<typeof import('react')>('react');
+    React.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
+    return React.createElement('FlatList', props);
+  }), KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
-  Animated: { View: 'AnimatedView', Value: class { setValue() {} } },
+  Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
+    timing: jest.fn(), sequence: jest.fn(), loop: () => ({ start: jest.fn(), stop: jest.fn() }) },
+  Easing: { sin: jest.fn(), inOut: (value: unknown) => value },
   StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
@@ -49,7 +59,7 @@ jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: '
 jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
 jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
-jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
+jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 jest.mock('expo-local-authentication', () => ({}));
 
 const generation = 3;
@@ -78,11 +88,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   request.mockResolvedValue({ workspaces: [workspace] });
   mockWidth = 392;
+  mockReducedMotion = true;
   accountPreview.setRdd(true);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
   act(() => root.unmount());
+  jest.restoreAllMocks();
   setLanguage('es');
   jest.useRealTimers();
 });
@@ -294,18 +306,49 @@ test('the simulated todo island floats above the transcript and expands', () => 
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
-test('the idle prompt hint rotates without altering the draft; steering retains its hint', async () => {
-  mockWidth = 600;
+test('the desktop placeholder is picked per agent, stays the same while running, and follows the language', async () => {
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+  const setInterval = jest.spyOn(globalThis, 'setInterval');
   renderAgent(other);
-  const input = () => nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder)?.props;
-  expect(input()?.placeholder).toBe(strings.promptPlaceholder);
+  expect(promptInput()?.props.placeholder).toBe('Dale, pues. A cocinar…');
+  random.mockReturnValue(0.99);
   await advance(8000);
-  expect(input()?.placeholder).not.toBe(strings.promptPlaceholder);
-  typePrompt('hola');
   renderAgent({ ...other, running: true });
-  expect(input()?.placeholder).toBe(strings.steerPlaceholder);
-  expect(input()?.value).toBe('hola');
-  expect(request.mock.calls).toEqual([['subscribe', { agentId: other.id }, { generation }]]);
+  expect(promptInput()?.props.placeholder).toBe('Dale, pues. A cocinar…');
+  expect(setInterval.mock.calls.some(([, ms]) => ms === 400 || ms === 8000)).toBe(false);
+  setLanguage('en');
+  renderAgent({ ...other, running: true });
+  expect(promptInput()?.props.placeholder).toBe("Alright then. Let's cook…");
+  renderAgent(agent);
+  expect(promptInput()?.props.placeholder).toBe('Well then, there’s more history here than the ticket let on…');
+});
+
+test('the placeholder dots cycle every 400 ms and stop when typing starts', async () => {
+  jest.spyOn(Math, 'random').mockReturnValue(0);
+  mockReducedMotion = false;
+  const setInterval = jest.spyOn(globalThis, 'setInterval');
+  const clearInterval = jest.spyOn(globalThis, 'clearInterval');
+  renderAgent(other);
+  const placeholder = () => promptInput()?.props.placeholder;
+  expect(placeholder()).toBe('Dale, pues. A cocinar.');
+  await advance(399);
+  expect(placeholder()).toBe('Dale, pues. A cocinar.');
+  await advance(1);
+  expect(placeholder()).toBe('Dale, pues. A cocinar..');
+  await advance(400);
+  expect(placeholder()).toBe('Dale, pues. A cocinar...');
+  await advance(400);
+  expect(placeholder()).toBe('Dale, pues. A cocinar.');
+  await advance(400);
+  expect(placeholder()).toBe('Dale, pues. A cocinar..');
+  const timer = setInterval.mock.results[setInterval.mock.calls.findIndex(([, ms]) => ms === 400)].value;
+  typePrompt('hola');
+  expect(clearInterval).toHaveBeenCalledWith(timer);
+  await advance(800);
+  expect(placeholder()).toBeUndefined();
+  expect(promptInput()?.props.value).toBe('hola');
+  typePrompt('');
+  expect(placeholder()).toBe('Dale, pues. A cocinar.');
 });
 
 test('the transcript distinguishes prompts, live prose, tool details, and notices using only wire data', () => {
@@ -322,15 +365,25 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
     ...(['error', 'warning', 'info'] as const).map((severity) =>
       ({ kind: 'notice', severity, text: `Transcript ${severity}` })),
   ];
-  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
-  const { data, renderItem } = nodes('FlatList')[0].props;
-  expect(data).toEqual(items);
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 5, items } }));
+  const flat = () => nodes('FlatList')[0].props;
+  const { data, renderItem, keyExtractor } = flat();
+  expect(data).toEqual([...items].reverse());
+  expect(keyExtractor(data[0], 0)).toBe('1:14');
+  expect(keyExtractor(data.at(-1), 9)).toBe('1:5');
   const marks = () => nodes('View').filter((node) => node.props.testID === 'message-rail-mark');
   expect(marks()).toHaveLength(2);
   const isCurrent = (mark: ReturnType<typeof marks>[number]) => [mark.props.style].flat()
     .some((style) => style?.backgroundColor === '#bb9af7');
+  expect(marks().map((mark) => mark.props.style[1].top)).toEqual(['0%', `${100 * (6 / 9)}%`]);
   expect(marks().map(isCurrent)).toEqual([false, true]);
-  act(() => nodes('FlatList')[0].props.onViewableItemsChanged({ viewableItems: [{ index: 1 }], changed: [] }));
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 3 }, { index: 8 }], changed: [] }));
+  expect(marks().map(isCurrent)).toEqual([false, true]);
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 4 }, { index: 8 }], changed: [] }));
+  expect(marks().map(isCurrent)).toEqual([true, false]);
+  act(() => receive({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 15, running: true,
+    items: [{ kind: 'message', text: 'Another reply' }] } }));
+  expect(flat().keyExtractor(flat().data[1], 1)).toBe('1:14');
   expect(marks().map(isCurrent)).toEqual([true, false]);
   act(() => root.render(<>{data.map((item: object, index: number) =>
     <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
@@ -745,12 +798,38 @@ test('the chat sits on the pairing sky and the editor card is bordered and sligh
 
 test('while the agent runs the transcript ends with the working row and the stop button pulses; idle shows neither', () => {
   renderAgent();
-  const footer = () => nodes('FlatList')[0].props.ListFooterComponent;
-  expect(footer()?.props).toMatchObject({ kind: 'thinking' });
+  const flat = () => nodes('FlatList')[0].props;
+  expect(flat().ListHeaderComponent?.props).toMatchObject({ kind: 'thinking' });
+  expect(flat().ListFooterComponent).toBeUndefined();
+  expect(flat().ListEmptyComponent.props.children).toBe(strings.transcriptLoading);
   expect(nodes('View').some((node) => node.props.style?.alignItems === 'center' &&
     node.queryAll((child) => child.props.accessibilityLabel === strings.stop).length > 0 &&
     node.props.style?.justifyContent === 'center')).toBe(true);
   renderAgent({ ...other, running: false });
-  expect(footer()).toBeUndefined();
+  expect(flat().ListHeaderComponent).toBeUndefined();
   expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.stop)).toBe(false);
+});
+
+test('the inverted list leaves streaming position to native anchoring and returns smoothly to newest on send', async () => {
+  renderAgent();
+  const flat = () => nodes('FlatList')[0].props;
+  expect(flat().inverted).toBe(true);
+  expect(flat().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1, autoscrollToTopThreshold: 0 });
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0,
+    items: [{ kind: 'user', text: 'Earlier prompt' }] } }));
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 0 }], changed: [] }));
+  act(() => receive({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 1, running: true,
+    items: [{ kind: 'message', text: 'New answer' }] } }));
+  act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 1 }], changed: [] }));
+  act(() => receive({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 1, running: true,
+    items: [{ kind: 'message', text: 'New answer grows' }] } }));
+  act(() => flat().onContentSizeChange?.(400, 2100));
+  await advance(20);
+  expect(mockScrollToEnd).not.toHaveBeenCalled();
+  expect(mockScrollToOffset).not.toHaveBeenCalled();
+  typePrompt('hola');
+  press(strings.steer);
+  await act(async () => {});
+  expect(mockScrollToOffset.mock.calls).toEqual([[{ offset: 0, animated: true }]]);
 });

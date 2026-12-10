@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
-  type FlatListProps, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { RddToggle } from '../features/account';
@@ -19,11 +18,12 @@ import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
 import { colors, font, spacing, typeSize } from '../ui/theme';
 import { PairingSky, PulseRing } from '../ui/brand/PairingArt';
+import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentPanel } from './AgentPanel';
 import { WorkingIndicator, workingKind } from './WorkingIndicator';
-import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
+import { promptPlaceholder, randomPlaceholderIndex } from './promptPlaceholders';
 import { isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
 import type { DrawerOpener } from './WorkspaceDrawer';
@@ -61,7 +61,8 @@ export function AgentScreen({
   const [commandProblem, setCommandProblem] = useState<
     'promptTooLong' | 'frameTooLarge' | 'agentGone' | 'agentNotReady' | 'promptFailed' | 'stopFailed'
   >();
-  const [hint, setHint] = useState(0);
+  const [placeholder, setPlaceholder] = useState(() => ({ agentId, index: randomPlaceholderIndex() }));
+  if (placeholder.agentId !== agentId) setPlaceholder({ agentId, index: randomPlaceholderIndex() });
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
   const [activitySource] = useState(createActivitySource);
@@ -69,12 +70,6 @@ export function AgentScreen({
   const composer = useComposerPreview();
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
-  const atBottom = useRef(true);
-  const userScrolling = useRef(false);
-  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<Item>['onViewableItemsChanged']>>(({ viewableItems }) => {
-    const last = viewableItems.at(-1)?.index;
-    if (last != null) setVisibleThrough(last);
-  }).current;
   const generation = connection.generation;
 
   useEffect(() => {
@@ -105,11 +100,6 @@ export function AgentScreen({
     };
   }, [agentId, connection, generation, listen, status]);
 
-  function trackBottom({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
-    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-    atBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 24;
-  }
-
   const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem && strings[problem];
   const available = status === 'connected' && !gone && problem !== 'agentGone';
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
@@ -119,19 +109,15 @@ export function AgentScreen({
   const [runningSince, setRunningSince] = useState<number>();
   if (running && runningSince === undefined) setRunningSince(Date.now());
   if (!running && runningSince !== undefined) setRunningSince(undefined);
-  const promptHints = [strings.promptPlaceholder, ...agentCopy().promptHints];
-  const rotateHint = ready && !running && !draft;
-  useEffect(() => {
-    if (!rotateHint) return;
-    const timer = setInterval(() => setHint((current) => (current + 1) % promptHints.length), 8000);
-    return () => clearInterval(timer);
-  }, [rotateHint, promptHints.length]);
 
   const items = transcript?.items;
+  const newestFirst = useMemo(() => items?.slice().reverse(), [items]);
+  const lastItemIndex = (items?.length ?? 0) - 1;
+  const omitted = transcript?.omitted ?? 0;
+  const absoluteIndex = (reversedIndex: number) => omitted + lastItemIndex - reversedIndex;
   const marks = useMemo(() => items?.flatMap(({ kind }, index) => kind === 'user' ? [index] : []) ?? [], [items]);
-  const nextMark = marks.findIndex((mark) => mark > (visibleThrough ?? Infinity));
+  const nextMark = marks.findIndex((mark) => omitted + mark > (visibleThrough ?? Infinity));
   const currentMark = nextMark < 0 ? marks.at(-1) : marks[Math.max(0, nextMark - 1)];
-  const lastItemIndex = Math.max(1, (items?.length ?? 0) - 1);
 
   async function command(method: 'prompt' | 'stop') {
     if (!available || inFlight.current[method] || (method === 'prompt' ? !ready || !draft : !running)) return;
@@ -146,6 +132,8 @@ export function AgentScreen({
     try {
       if (method === 'prompt') {
         await connection.request('prompt', { agentId, text: draft }, { generation });
+        // Sending a prompt always returns to the end of the conversation.
+        list.current?.scrollToOffset({ offset: 0, animated: true });
         setDraft((current) => current === draft ? '' : current);
       } else {
         await connection.request('stop', { agentId }, { generation });
@@ -161,7 +149,6 @@ export function AgentScreen({
   }
 
   const showConversation = !gone && problem !== 'agentGone';
-  const promptHint = running ? strings.steerPlaceholder : promptHints[hint];
   const commandNotice = commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>;
   const actions = (
     <View style={consoleStyles.actions}>
@@ -210,31 +197,32 @@ export function AgentScreen({
           <View collapsable={false} style={consoleStyles.transcript}>
             <FlatList
               ref={list}
-              data={items}
-              onViewableItemsChanged={onViewableItemsChanged}
+              inverted
+              data={newestFirst}
+              // FlatList skips the working header; index 1 also skips the growing newest row so
+              // history stays anchored. Only readers already at offset zero are returned there.
+              maintainVisibleContentPosition={{ minIndexForVisible: 1, autoscrollToTopThreshold: 0 }}
+              onViewableItemsChanged={({ viewableItems }) => {
+                // The smallest list index is the newest visible item, at the bottom of the viewport.
+                let newest = Infinity;
+                for (const { index } of viewableItems) if (index != null) newest = Math.min(newest, index);
+                if (newest !== Infinity) setVisibleThrough(absoluteIndex(newest));
+              }}
               contentContainerStyle={consoleStyles.transcriptContent}
-              keyExtractor={(_, index) => `${transcript?.epoch}:${(transcript?.omitted ?? 0) + index}`}
+              keyExtractor={(_, index) => `${transcript?.epoch}:${absoluteIndex(index)}`}
               renderItem={({ item }) => <ItemRow item={item} />}
-              ListFooterComponent={running && runningSince !== undefined ? (
+              ListHeaderComponent={running && runningSince !== undefined ? (
                 <WorkingIndicator kind={workingKind(items)} since={runningSince} />
               ) : undefined}
+              // VirtualizedList counter-inverts the empty element, just like its header and rows.
               ListEmptyComponent={!notice ? (
                 <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
               ) : undefined}
-              scrollEventThrottle={16}
-              onScroll={(event) => { if (userScrolling.current) trackBottom(event); }}
-              onScrollBeginDrag={() => { userScrolling.current = true; }}
-              onMomentumScrollBegin={() => { userScrolling.current = true; }}
-              onScrollEndDrag={(event) => { trackBottom(event); userScrolling.current = false; }}
-              onMomentumScrollEnd={(event) => { trackBottom(event); userScrolling.current = false; }}
-              onContentSizeChange={() => {
-                if (atBottom.current && !userScrolling.current) list.current?.scrollToEnd({ animated: false });
-              }}
             />
             {marks.length > 0 && <View pointerEvents="none" accessible={false}
               importantForAccessibility="no-hide-descendants" style={consoleStyles.rail}>
               {marks.map((mark) => <View key={mark} testID="message-rail-mark" style={[
-                consoleStyles.railMark, { top: `${100 * (mark / lastItemIndex)}%` },
+                consoleStyles.railMark, { top: `${100 * (mark / Math.max(1, lastItemIndex))}%` },
                 mark === currentMark && consoleStyles.currentMark,
               ]} />)}
             </View>}
@@ -250,12 +238,8 @@ export function AgentScreen({
           <Glass style={consoleStyles.composer}>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
-              <TextInput
-                accessibilityLabel={strings.promptPlaceholder}
-                placeholder={promptHint}
-                style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
-                value={draft} editable={ready && !sending} onChangeText={setDraft}
-              />
+              <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
+                value={draft} editable={ready && !sending} onChangeText={setDraft} />
             </View>
             <ComposerBar {...composerControls} context={composer.context}
               onContextPress={() => composer.setSheet('context')} send={actions} />
@@ -274,6 +258,27 @@ export function AgentScreen({
       {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );
+}
+
+function PromptInput({ line, value, editable, onChangeText }: {
+  line: string; value: string; editable: boolean; onChangeText: (text: string) => void;
+}) {
+  const reducedMotion = useReducedMotion();
+  const animate = !value && !reducedMotion;
+  const [dots, setDots] = useState(1);
+  useEffect(() => {
+    if (!animate) {
+      setDots(1);
+      return;
+    }
+    const timer = setInterval(() => setDots((current) => current % 3 + 1), 400);
+    return () => clearInterval(timer);
+  }, [animate]);
+
+  return <TextInput accessibilityLabel={strings.promptPlaceholder}
+    placeholder={value ? undefined : animate ? `${line.slice(0, -1)}${'.'.repeat(dots)}` : line}
+    style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
+    value={value} editable={editable} onChangeText={onChangeText} />;
 }
 
 const teal = '#7dcfff';
@@ -418,8 +423,8 @@ const consoleStyles = StyleSheet.create({
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
   todoOverlay: { position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 },
-  // Reserve the resting island's 38 dp only; the expanded list floats over the transcript.
-  transcriptContent: { paddingTop: 54, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
+  // Inverted: reserve the resting island at the visual top (the logical bottom).
+  transcriptContent: { paddingTop: 16, paddingBottom: 54, paddingLeft: 16, paddingRight: 20, gap: 14 },
   rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
   railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },

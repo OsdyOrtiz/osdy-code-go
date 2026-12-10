@@ -34,6 +34,11 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S22** (L22, L23): "al boton de enviar ponele una animacion mientras el agente esta respondiendo, y qusiera tener las animaciones de trabajando... exporlando..  que tenemos en OSdy Code desktop" + "ponele animacion sutil al fondo" — while the agent runs: a pulse ring on the stop button; the desktop working row below the last item (hopping pixel paw, word with a 2 s shimmer band, elapsed m:ss in faint mono; desktop `session/view.rs` `working_indicator`, `ui::shimmer`); words Pensando/Explorando/Editando/Ejecutando/Trabajando chosen from the newest wire item; the chat sky breathes slowly (opacity, 9 s cycle).
 
+- **S23** (L27): "mejorate tambien el scroll del chat, ya que se comporta raro cuando el agente va respondiendo deberia de deslizar smooth y siempre estar al final de todo" — while the agent responds, the conversation stays anchored at the end (newest content, including the working row, always visible) and moves smoothly; sending a prompt returns to the end; a reader who scrolls up is not yanked back until they return to the end. Device finding (L28): following by animated scrollToEnd lags behind fast streaming and never reaches the end; the robust fix is an inverted list anchored at the bottom.
+- **S24** (L29): "en el osdy code destop tenemos mensajes graciosos en el placeholder del input del chat, los podemos traer, estos se muestran al azar" — the 36 desktop placeholder lines (es/en verbatim, `src/screens/promptPlaceholders.ts`); like the desktop, one random line per agent view (picked on mount, not on a timer), shown whenever the input is empty (also while the agent runs); the trailing dots animate (cycle every 400 ms; static with reduced motion). Replaces the 8 s rotation of `agentCopy().promptHints` and the steer placeholder.
+
+- **S25** (L30): "quiero que quites el logo del boton para abrir los workspace, y lo pongas al centro con animacion, y hacete los botones de panel derecho y el del workspace mas grandes" — agent header: the workspace button shows only its menu icon (no raccoon); the raccoon logo sits centered in the header and is animated; the workspace and right-panel buttons are larger.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -49,6 +54,9 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
+| T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | |
+| T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | |
+| T17 | S24 | worker — desktop placeholders at random with animated dots | |
 | T15 | S22 | inline — working row, stop pulse, breathing sky | 9e90484 |
 | T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | 677ec8d |
 | T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
@@ -82,3 +90,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L24** (agent): T15 (9e90484): explorer hit quota; desktop mapped inline (view.rs working_indicator, ui.rs shimmer). 227/227 tests; on device: paw + shimmering 'Trabajando…' + 0:14 and the stop button ring. The older 'Generando respuesta…' streaming line still shows above the row.
 - **L25** (user): "me gusta la animacion, pero como el boton es circular deberia ser animacion circular." — (agent) ring radius 22 for the 44 dp round button (0ac65dd); seen round on device; not unit-testable (ring renders null under the tests' reduced motion).
 - **L26** (user): "tambien las animaciones de trbajando.. exploerando.. etc  tienen la huellita y esta se transforma en diferentes cosas segun la accion" — (agent) PawMorph port (df19f47), 228/228 tests. Device: gray paw + 'Trabajando…' seen while Maestro tools run (kind other). NOT yet observed on device: the morph into other sprites; screen captures taken during a running bash showed no working row (row below the visible area or not rendered) — open.
+- **L27** (user): "mejorate tambien el scroll del chat, ya que se comporta raro cuando el agente va respondiendo deberia de deslizar smooth y siempre estar al final de todo"
+- **L28** (agent): inline follow fix (uncommitted): `follow()` after layout via requestAnimationFrame, animated after the first load, footer `onLayout`, return to end after sending; 229/229 tests. On device the list now scrolls smoothly but chases the streaming content and does not reach the end (captures /tmp/scroll2-*). Explore diagnosis: VirtualizedList scrollToEnd uses estimated frames (`@react-native/virtualized-lists/Lists/VirtualizedList.js:135-151`).
+- **L29** (user): "en el osdy code destop tenemos mensajes graciosos en el placeholder del input del chat, los podemos traer, estos se muestran al azar .. tambien ya tenemos cuota para los sub agentes" — desktop: 36 lines in `crates/core/src/composer_placeholder.rs:6-43` / `i18n/es/agent_session.rs:532-590`; one per session view (random hash of entity id); shown even while running; dots animate every 400 ms.
+- **L30** (user): "ok vamos a hacer otra cosa quiero que quites el logo del boton para abrir los workspace, y lo pongas al centro con animacion, y hacete los botones de panel derecho y el del workspace mas grandes"
