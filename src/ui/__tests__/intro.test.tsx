@@ -1,6 +1,6 @@
 import { hideAsync, preventAutoHideAsync } from 'expo-splash-screen';
 import { act } from 'react';
-import { Animated, processColor } from 'react-native';
+import { Animated, processColor, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { Badge, Wordmark } from '../Brand';
 import { Intro } from '../Intro';
@@ -61,6 +61,11 @@ function openIntro(language?: 'es' | 'en') {
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
 const labels = () => find('Text').map((node) => node.children.join(''));
 const paths = () => find('RNSVGPath').map((node) => node.props.d);
+const sky = () => root.container.queryAll((node) => node.props.testID === 'intro-sky')[0];
+const petals = () => sky()?.queryAll((node) => node.type === 'RNSVGPath') ?? [];
+const sparks = () => sky()?.queryAll((node) => node.type === 'AnimatedView' &&
+  StyleSheet.flatten(node.props.style)?.backgroundColor);
+const orbs = () => sky()?.queryAll((node) => node.type === 'RNSVGSvgViewAndroid' && node.props.testID === 'intro-sky-orb');
 const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
 const layout = () => act(() => find('Pressable')[0].props.onLayout());
 const press = () => act(() => find('Pressable')[0].props.onPress());
@@ -105,6 +110,58 @@ test('the intro holds the Spanish finale after 4.6 seconds until tapped', () => 
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Tocá para empezar' });
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
+});
+
+test('the sky adds 28 twinkling lights, five glow orbs and 16 petals with only neon pink ink', () => {
+  openIntro();
+  expect(sparks()).toHaveLength(28);
+  expect(orbs()).toHaveLength(5);
+  expect(petals()).toHaveLength(16);
+  for (const { props } of petals()) {
+    expect(props.d).toBe('M9 3C11 -1 17 1 17 6c0 6-8 11-15 11 0-6 1-14 5-15l2 1Z');
+    expect(props.fill.payload).toBe(processColor('#f7768e'));
+    expect(props.stroke.payload).toBe(processColor('#f7768e'));
+  }
+  expect(Animated.loop).toHaveBeenCalled();
+});
+
+test('the sky ignores taps and keeps animating until the stage fade unmounts it', () => {
+  const onDone = openIntro('en');
+  layout();
+  expect(sky()?.props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants' });
+  const timing = jest.mocked(Animated.timing);
+  // The long cycles belong to the falling petals and the drifting orbs.
+  const longCycles = timing.mock.calls.flatMap(([, config], i) => {
+    if ((config.duration ?? 0) < 12000) return [];
+    expect(config).toMatchObject({ useNativeDriver: true, isInteraction: false });
+    return [timing.mock.results[i].value];
+  });
+  expect(longCycles.length).toBeGreaterThan(0);
+  const loops = jest.mocked(Animated.loop);
+  const skyLoops = loops.mock.calls.flatMap(([animation], i) =>
+    longCycles.includes(animation) ? [loops.mock.results[i].value] : []);
+  expect(skyLoops).toHaveLength(longCycles.length);
+  for (const loop of skyLoops) expect(loop.start).toHaveBeenCalledTimes(1);
+  pressBadge('en');
+  advance(120);
+  expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
+  expect(labels()).not.toContain('Tap to start');
+  expect(onDone).not.toHaveBeenCalled();
+
+  press();
+  expect(labels()).toContain('Tap to start');
+  press();
+  press();
+  advance(599);
+  expect(sky()).toBeDefined();
+  for (const loop of skyLoops) expect(loop.stop).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  advance(1);
+  expect(sky()).toBeUndefined();
+  for (const loop of skyLoops) expect(loop.stop).toHaveBeenCalledTimes(1);
+  expect(onDone).toHaveBeenCalledTimes(1);
+  advance(5000);
+  expect(onDone).toHaveBeenCalledTimes(1);
 });
 
 test('the first tap composes the finale and the second fades for 600 ms before completing once', () => {
@@ -221,6 +278,9 @@ test('reduced motion shows the static finale and hint until one tap completes it
   expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
+  expect(petals()).toHaveLength(16);
+  expect(sparks()).toHaveLength(28);
+  expect(orbs()).toHaveLength(5);
   expect(Animated.timing).not.toHaveBeenCalled();
   expect(Animated.loop).not.toHaveBeenCalled();
   pressBadge('es');

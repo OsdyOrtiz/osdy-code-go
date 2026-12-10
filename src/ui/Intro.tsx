@@ -1,10 +1,11 @@
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { Badge, badgeLift } from './brand/Badge';
 import { BrandParticle } from './brand/BrandParticle';
 import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWordmark';
+import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
 import { colors } from './theme';
 import { useReducedMotion } from './useReducedMotion';
@@ -36,23 +37,6 @@ const burstSize = 6;
 const decorative = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 const glyphCount = (keys: number) => keys - Number(keys > spaceKey);
 const cursorAt = (keys: number) => glyphCursorX(glyphCount(keys)) + (keys === spaceKey + 1 ? 60 : 0);
-const stars = Array.from({ length: 46 }, (_, i) => ({
-  x: (i * 127 + 31) % 390, y: (i * i * 41 + 19) % 591, opacity: .15 + (i % 7) / 15,
-}));
-
-function Sky() {
-  return (
-    <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none" style={StyleSheet.absoluteFill}
-      pointerEvents="none" accessible={false}>
-      <Defs><RadialGradient id="intro-sky" gradientUnits="userSpaceOnUse" cx={195} cy={928} rx={468} ry={591}>
-        <Stop offset={0} stopColor="#45206a" /><Stop offset="35%" stopColor="#2a1a52" />
-        <Stop offset="60%" stopColor="#1a1240" /><Stop offset="85%" stopColor={colors.bg} />
-      </RadialGradient></Defs>
-      <Rect width={390} height={844} fill="url(#intro-sky)" opacity={.55} />
-      {stars.map(({ x, y, opacity }) => <Circle key={x} cx={x} cy={y} r={1} fill={colors.fg} opacity={opacity} />)}
-    </Svg>
-  );
-}
 
 function RiseLine({ text, delay, play, composed, fontSize, lineHeight }: {
   text: string; delay: number; play: boolean; composed: boolean; fontSize: number; lineHeight: number;
@@ -235,7 +219,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   const landed = play && key === keyTimes.length;
   return (
     <Animated.View style={[styles.overlay, { opacity }]} accessibilityViewIsModal>
-      <Sky />
+      <IntroSky height={height} reduced={reduced} />
       {/* Sibling buttons keep the badge independently reachable and prevent a badge press from starting the app. */}
       <Pressable accessible accessibilityRole="button" accessibilityLabel={composed ? hint : skip}
         onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />
