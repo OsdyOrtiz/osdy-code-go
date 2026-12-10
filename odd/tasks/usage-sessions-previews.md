@@ -14,6 +14,9 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **S7** (AGENTS.md, both repos): phone checks before commit `npm run typecheck`, `npm test`, `npx expo-doctor`, plus `npx expo lint`; desktop `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test`. Unknown events/fields ignored. Touch targets ≥ 44 dp; Spanish default copy with English (`strings.ts` / feature `copy.ts`).
 - **S8** (user, L5 + L6 choice "Contar y listar los subagentes reales"): "estoy viendo que tengo sub agentes activos pero no se ven reflejados en esta pantalla" — Home subscribes to the agents in progress: the Subagentes and jobs counters show the real number of running subagents/jobs from `activity`, each in-progress card lists its subagents (name, status, last step, elapsed), and the jobs counter is labelled "Procesos" (en: Jobs) instead of "Tareas".
 - **S9** (user, L7): "el boton de volver no lo veo tan claro y pasa desapercivido" — the "Volver" control in the activity detail (Panel del agente › Subagentes/Tareas detail, `src/features/activity/Activity.tsx:121`, a centered ghost button) becomes clearly visible: left-aligned, back chevron + accent label on a visible pressable surface, ≥ 44 dp.
+- **S10** (user, L8): "esta pregunta deberianser un modal porque se pierde hasta arriba, esto es para cambiar cuenta" — on the Cuenta screen, the pending dialog (e.g. the extension's "Cambiar de perfil" confirmation after "Usar esta cuenta") shows as a modal over the screen instead of an inline card at the top; answering, cancelling or Android back closes it as the inline card did.
+- **S11** (user, L9): "estos no funcionan en el app en la parte de chat que son los que marcan lo que yo le envio al agente y al presionarlos debe moverme a esa seccion en el chat" — the marks on the chat's right edge (one per user message) are pressable: pressing one scrolls the transcript to that user message.
+- **S12** (user, L11): "quisiera que cuando esta en fold y yo abra uno de los paneles en el chat se quede abierto y se acomode el chat y si abro el otro se cierra el que estaba abierto y se mantiene abierto pero esto solo cuando el celular este desplegado" — in the wide layout only (unfolded, `useWideLayout` ≥ 600 dp), the chat's panels (left workspace drawer, right "Panel del agente") open docked: they stay open beside the chat and the chat column resizes instead of being covered; opening the other panel closes the open one, which stays docked until closed. The cover screen (< 600 dp) keeps today's overlay behavior.
 
 ## Tasks
 
@@ -22,7 +25,10 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 | T1 | S3 S5 S7 | worker (desktop repo) — `remote-protocol.md` + `crates/core/src/remote/**` + app wiring: `usage_stats` and `new_session` methods; Risk item 2 → independent verify | pending |
 | T2 | S1 S4 S6 S7 | worker (phone) — composer: context row above input, usage-button slot, model abbreviation, attachment previews | 0318ff7 |
 | T4 | S8 S9 S7 | inline (phone) — `HomeScreen.tsx` subscriptions to working agents, real counts, subagent rows, label | 67f7d81 |
-| T3 | S2 S3 S5 S7 | phone — `src/protocol.ts` mirror, usage modal, drawer new-session, after T1's doc | pending |
+| T5 | S10 S7 | worker (phone) — account dialog as modal | 31106bb |
+| T6 | S11 S7 | worker (phone) — chat prompt marks scroll to their message | fd70bdb |
+| T7 | S12 S7 | worker (phone) — docked panels in wide chat, after T6 (shares AgentScreen) | pending |
+| T3 | S2 S3 S5 S7 | phone — `src/protocol.ts` mirror, usage modal, drawer new-session, after T1's doc | 0990d2b |
 
 ## Log
 
@@ -33,3 +39,7 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **L5** (user, screenshot of Inicio: "1 Subagentes", "0 Tareas", card "Mover contexto y agregar consumo · Subagentes"): "estoy viendo que tengo sub agentes activos pero no se ven reflejados en esta pantalla". Cause: `HomeScreen.tsx:43-49` counts agents whose `light` is `subagents`/`jobs`, not subagents; Home never subscribes, so it has no `activity`; "Tareas" is the jobs count.
 - **L6** (user choice): "Contar y listar los subagentes reales".
 - **L7** (user, screenshot of Panel del agente › Subagentes detail with a centered "Volver"): "el boton de volver no lo veo tan claro y pasa desapercivido". Added to T4's running worker (same `src/features/activity/**` surface).
+- **L8** (user, screenshot of Cuenta with the inline "REQUIERE TU ATENCIÓN / Cambiar de perfil ¿Cambiar a la cuenta Lisha? … Sí / No / Cancelar" card at the top, and below it the red line "La extensión Osdy Gentle no está disponible."): "esta pregunta deberianser un modal porque se pierde hasta arriba, esto es para cambiar cuenta".
+- **L9** (user, screenshot of the chat's right edge: small horizontal marks down the edge, the latest highlighted in accent): "estos no funcionan en el app en la parte de chat que son los que marcan lo que yo le envio al agente y al presionarlos debe moverme a esa seccion en el chat".
+- **L10** (T5 evidence): the red "La extensión Osdy Gentle no está disponible." came from `switch_account` returning `not_ready` "The desktop did not answer in time" after the desktop's 2 s `INVENTORY_WAIT` (`osdy-code-desktop/crates/app/src/features/remote/server.rs:45,182,1019-1022`) while `/osdy-profile` waits for the user's confirmation; the phone mapped every `not_ready` to the missing-extension text. Phone fixed in 31106bb; desktop wait still open (follow-up with T1's verify findings).
+- **L11** (user): "fijate que quisiera hacer otro cambio pero es mas de diseño quisiera que cuando esta en fold y yo abra uno de los paneles en el chat se quede abierto y se acomode el chat y si abro el otro se cierra el que estaba abierto y se mantiene abierto pero esto solo cuando el celular este desplegado"
