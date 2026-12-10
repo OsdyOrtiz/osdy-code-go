@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react';
-import { useRef, useState, type ComponentRef } from 'react';
+import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent,
 } from 'react-native';
@@ -40,8 +39,20 @@ function ModelChoices({ composer, modelPending, error, onSelectModel, onClose, c
   const scrolled = useRef(false);
   const models = composer?.models ?? [];
   const wanted = searchable(query);
-  const shown = wanted ? models.filter(({ name, provider }) =>
-    searchable(name).includes(wanted) || (provider !== undefined && searchable(provider).includes(wanted))) : models;
+  // Group before filtering so search doesn't reorder companies when their first model is hidden.
+  const byCompany = new Map<string | undefined, Model[]>();
+  for (const model of models) {
+    const company = model.provider === 'openai-codex' ? 'openai' : model.provider;
+    const group = byCompany.get(company);
+    if (group) group.push(model);
+    else byCompany.set(company, [model]);
+  }
+  const sections = Array.from(byCompany, ([company, group]) => {
+    const title = company === 'openai' ? 'OpenAI' : company === 'anthropic' ? 'Anthropic' : company ?? t.otherModels;
+    const shown = !wanted || searchable(title).includes(wanted) ? group : group.filter(({ name, provider }) =>
+      searchable(name).includes(wanted) || (provider !== undefined && searchable(provider).includes(wanted)));
+    return { company, title, shown };
+  }).filter(({ shown }) => shown.length > 0);
   // Once per opening: bring the selected model into the box's view.
   const reveal = ({ nativeEvent }: LayoutChangeEvent) => {
     if (scrolled.current) return;
@@ -64,13 +75,19 @@ function ModelChoices({ composer, modelPending, error, onSelectModel, onClose, c
         {/* The models scroll inside their own box so the sections after them stay close. */}
         <ScrollView ref={list} testID="model-list" nestedScrollEnabled keyboardShouldPersistTaps="handled"
           style={[styles.list, { maxHeight: Math.max(240, Math.round(height * 0.45)) }]} contentContainerStyle={styles.listContent}>
-          {shown.map((model) => {
-            const selected = model.id === composer?.model?.id && model.provider === composer?.model?.provider;
-            return <Choice key={`${model.provider ?? ''}\u0000${model.id}`} label={model.name} meta={model.provider}
-              disabled={modelPending} selected={selected} onLayout={selected ? reveal : undefined}
-              onPress={() => { onSelectModel(model); }} />;
-          })}
-          {!shown.length && <Text accessibilityLiveRegion="polite" style={textStyles.meta}>{t.noResults}</Text>}
+          {sections.map(({ company, title, shown }) => (
+            // Keep rows direct scroll children so reveal gets the offset from the start of the list.
+            <Fragment key={company === undefined ? 'missing' : `provider:${company}`}>
+              <Text accessibilityRole="header" style={styles.modelHeading}>{title}</Text>
+              {shown.map((model) => {
+                const selected = model.id === composer?.model?.id && model.provider === composer?.model?.provider;
+                return <Choice key={`${model.provider ?? ''}\u0000${model.id}`} label={model.name} meta={model.provider}
+                  disabled={modelPending} selected={selected} onLayout={selected ? reveal : undefined}
+                  onPress={() => { onSelectModel(model); }} />;
+              })}
+            </Fragment>
+          ))}
+          {!sections.length && <Text accessibilityLiveRegion="polite" style={textStyles.meta}>{t.noResults}</Text>}
         </ScrollView>
       </>}
       {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
@@ -224,5 +241,6 @@ const styles = StyleSheet.create({
   list: { flexGrow: 0, backgroundColor: colors.well, borderRadius: radii.well,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   listContent: { gap: spacing.xs, padding: spacing.xs },
+  modelHeading: { ...textStyles.label, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   quota: { padding: spacing.lg, gap: spacing.lg, borderRadius: radii.card, backgroundColor: colors.well },
 });

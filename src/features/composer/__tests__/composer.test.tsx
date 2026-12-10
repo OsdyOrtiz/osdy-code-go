@@ -128,7 +128,10 @@ const radioStates = () => root.container.queryAll((node) => node.props.accessibi
   .map(({ props }) => [props.accessibilityLabel, props.accessibilityState.checked]);
 const adjustables = () => root.container.queryAll((node) => node.props.accessibilityRole === 'adjustable');
 const sheetTitle = () => root.container.queryAll((node) => node.type === 'Modal')
-  .flatMap((modal) => modal.queryAll((node) => node.type === 'Text' && node.props.accessibilityRole === 'header'))
+  .flatMap((modal) => modal.queryAll((node) => node.type === 'Text' && node.props.accessibilityRole === 'header').slice(0, 1))
+  .map((node) => node.children.join(''));
+const modelList = () => root.container.queryAll((node) => node.props.testID === 'model-list')[0];
+const modelHeaders = () => modelList().queryAll((node) => node.props.accessibilityRole === 'header')
   .map((node) => node.children.join(''));
 
 test('the pill splits into a model button that opens the model sheet and an effort button that opens its own sheet', async () => {
@@ -179,9 +182,47 @@ test('a model without effort shows only the model part', () => {
   expect(labels()).not.toContain('·');
 });
 
-test('the model search filters by name and provider, ignoring case, accents and spaces', () => {
+test('model sections follow desktop provider metadata and preserve the exact selection route', async () => {
+  const direct = { ...gpt, provider: 'openai' };
+  const local = { id: 'local-id', name: 'Claude local', provider: 'My Provider' };
+  const missing = { id: 'no-provider', name: 'GPT offline' };
+  const later = { id: 'later', name: 'Claude alternate', provider: 'openai-codex' };
+  const mixed = { ...desktop, models: [gpt, opus, local, direct, missing, later] };
+  render(mixed);
+  press('Modelo: gpt-5.5');
+  expect(modelList().children.flatMap((node) => {
+    if (typeof node === 'string') return [];
+    if (node.props.accessibilityRole === 'header') return [node.children.join('')];
+    return node.props.accessibilityRole === 'radio' ? [node.props.accessibilityLabel] : [];
+  })).toEqual([
+    'OpenAI', 'gpt-5.5 · openai-codex', 'gpt-5.5 · openai', 'Claude alternate · openai-codex',
+    'Anthropic', 'claude-opus-4.7 · anthropic', 'My Provider', 'Claude local · My Provider',
+    'Otros modelos', 'GPT offline',
+  ]);
+  expect(radioStates().filter(([, checked]) => checked)).toEqual([['gpt-5.5 · openai-codex', true]]);
+  press('gpt-5.5 · openai');
+  expect(request.mock.calls).toEqual([['set_model',
+    { agentId: 'a1', model: 'gpt-5.5', provider: 'openai' }, { generation: 1 }]]);
+  await settle();
+
+  const search = root.container.queryAll((node) => node.type === 'TextInput')[0];
+  act(() => search.props.onChangeText('claude'));
+  expect(modelHeaders()).toEqual(['OpenAI', 'Anthropic', 'My Provider']);
+  expect(radioStates()).toEqual([
+    ['Claude alternate · openai-codex', false], ['claude-opus-4.7 · anthropic', false], ['Claude local · My Provider', false],
+  ]);
+  press('Borrar búsqueda');
+  press('GPT offline');
+  expect(request.mock.calls[1]).toEqual(['set_model', { agentId: 'a1', model: 'no-provider' }, { generation: 1 }]);
+  await settle();
+});
+
+test('the model search filters by name, raw provider and section name, ignoring case, accents and spaces', () => {
   const nandu = { id: 'nandu', name: 'Ñandú Rápido', provider: 'Local' };
-  render({ ...desktop, models: [gpt, mini, opus, nandu] });
+  const missing = { id: 'offline', name: 'Offline' };
+  const direct = { id: 'direct', name: 'Direct', provider: 'openai' };
+  const models = [gpt, mini, opus, nandu, missing, direct];
+  render({ ...desktop, models });
   press('Modelo: gpt-5.5');
   const search = () => root.container.queryAll((node) => node.type === 'TextInput')[0];
   expect(search().props).toMatchObject({ placeholder: 'Buscar modelo', accessibilityLabel: 'Buscar modelo' });
@@ -191,46 +232,62 @@ test('the model search filters by name and provider, ignoring case, accents and 
   const type = (text: string) => act(() => search().props.onChangeText(text));
   type('OPUS');
   expect(radioStates()).toEqual([['claude-opus-4.7 · anthropic', false]]);
-  type('openai');
+  type('  ÓPENAI ');
+  expect(radioStates()).toEqual([
+    ['gpt-5.5 · openai-codex', true], ['gpt-5.4-mini · openai-codex', false], ['Direct · openai', false],
+  ]);
+  type('openai-codex');
   expect(radioStates()).toEqual([['gpt-5.5 · openai-codex', true], ['gpt-5.4-mini · openai-codex', false]]);
   type('  nandu rapido ');
   expect(radioStates()).toEqual([['Ñandú Rápido · Local', false]]);
   type('LÓCAL');
   expect(radioStates()).toEqual([['Ñandú Rápido · Local', false]]);
   expect(labels()).not.toContain('Sin resultados');
+  type('  ÓTROS MODELOS ');
+  expect(radioStates()).toEqual([['Offline', false]]);
+  expect(modelHeaders()).toEqual(['Otros modelos']);
   type('xyz');
   expect(radioStates()).toEqual([]);
+  expect(modelHeaders()).toEqual([]);
   expect(labels()).toContain('Sin resultados');
   press('Borrar búsqueda');
   expect(search().props.value).toBe('');
-  expect(radioStates()).toHaveLength(4);
+  expect(radioStates()).toHaveLength(6);
   expect(labels()).not.toContain('Sin resultados');
   // Without a query there is nothing to clear.
   expect(root.container.queryAll((node) => node.props.accessibilityLabel === 'Borrar búsqueda')).toHaveLength(0);
   press('Cerrar');
   setLanguage('en');
-  render({ ...desktop, models: [gpt, mini, opus, nandu] });
+  render({ ...desktop, models });
   press('Model: gpt-5.5');
   expect(search().props.placeholder).toBe('Search models');
+  type('Other models');
+  expect(radioStates()).toEqual([['Offline', false]]);
+  expect(modelHeaders()).toEqual(['Other models']);
   type('nothing');
   expect(labels()).toContain('No results');
   press('Clear search');
-  expect(radioStates()).toHaveLength(4);
+  expect(radioStates()).toHaveLength(6);
 });
 
 test('the model list scrolls in its own bounded box and brings the selected model into view', () => {
-  const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `model-${i}`, provider: 'p' }));
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    id: `m${i}`, name: `model-${i}`, provider: i < 15 ? 'openai' : 'anthropic',
+  }));
   render({ ...desktop, models: many, model: many[20] });
   press('Modelo: model-20');
-  const box = root.container.queryAll((node) => node.props.testID === 'model-list')[0];
+  const box = modelList();
   expect(box.type).toBe('ScrollView');
   expect(flat(box.props.style)).toMatchObject({ maxHeight: 360 });
   expect(flat(box.props.style).minHeight).toBeUndefined();
   expect(box.props).toMatchObject({ nestedScrollEnabled: true, keyboardShouldPersistTaps: 'handled' });
   // Every model lives in the box, under the search field; the selected one stays marked.
   expect(box.queryAll((node) => node.props.accessibilityRole === 'radio')).toHaveLength(30);
-  expect(radioStates().filter(([, checked]) => checked)).toEqual([['model-20 · p', true]]);
+  expect(radioStates().filter(([, checked]) => checked)).toEqual([['model-20 · anthropic', true]]);
+  expect(modelHeaders()).toEqual(['OpenAI', 'Anthropic']);
   const selected = box.queryAll((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityState.checked)[0];
+  // Its layout offset must be relative to the whole scroll content, not a section wrapper.
+  expect(selected.parent).toBe(box);
   act(() => selected.props.onLayout({ nativeEvent: { layout: { x: 0, y: 1000, width: 300, height: 44 } } }));
   expect(mockScrollTo).toHaveBeenCalledTimes(1);
   expect(mockScrollTo.mock.calls[0][0].testID).toBe('model-list');
