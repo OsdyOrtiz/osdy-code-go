@@ -1,18 +1,23 @@
-import { useEffect, useState } from 'react';
-import { Animated, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, LayoutAnimation, Pressable, ScrollView, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { formatElapsed, subagentStatusLabel } from '../features/activity';
-import type { Agent, Subagent, Workspace } from '../protocol';
+import type { Agent, Session, Subagent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
-import { colors, font } from '../ui/theme';
+import { colors, font, themedStyles } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
-import type { Listen } from './remoteEvents';
+import { homeCopy } from './homeCopy';
+import { isSessionPage, type Listen } from './remoteEvents';
+import { byNewest, resumeSession } from './SessionsScreen';
 import { useHomeActivity } from './useHomeActivity';
+
+const recentLimit = 5;
+type RecentSession = { workspaceId: string; session: Session; date: Date };
 
 type Props = {
   name: string;
@@ -27,7 +32,8 @@ type Props = {
   dialogGeneration?: number;
   onDropDialog: (agentId: string, requestId: string, generation: number) => void;
   onOpenDrawer?: () => void;
-  onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
+  /** `resumedGeneration`: opened from a resume reply, which can precede `agents_changed`. */
+  onOpen: (agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number }) => void;
 };
 
 export function HomeScreen({ name, status, workspaces, workspace, loadFailed, notice, connection, listen,
@@ -43,7 +49,8 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   });
   const greetings = strings.homeGreetings[dayPart];
   const entries = (workspaces ?? []).flatMap((group) => group.tabs.flatMap((tab) =>
-    tab.agents.map((agent) => ({ agent, workspaceName: group.name }))));
+    tab.agents.map((agent) => ({ agent, workspaceName: group.name, started: tab.started }))));
+  const openEntries = entries.filter(({ started }) => started);
   const active = entries.filter(({ agent }) => agent.light !== 'idle');
   const inProgress = active.filter(({ agent }) => agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs');
   const working = inProgress.length;
@@ -66,6 +73,63 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const workspaceNotice = !connected ? undefined : loadFailed ? strings.workspacesFailed :
     !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : undefined;
   const showInventory = connected && !workspaceNotice;
+  const copy = homeCopy();
+  const generation = connection.generation;
+
+  // Recent sessions reload on (re)connect and when workspaces or their started tabs change, not on every light.
+  const recentKey = connected && workspaces ? JSON.stringify(workspaces.map(({ id, tabs }) =>
+    [id, ...tabs.filter(({ started }) => started).map((tab) => tab.id)])) : undefined;
+  const [recent, setRecent] = useState<{ generation: number; sessions: RecentSession[]; failed: boolean }>();
+  useEffect(() => {
+    if (recentKey === undefined) return;
+    let active = true;
+    const ids = (JSON.parse(recentKey) as string[][]).map(([id]) => id);
+    void Promise.allSettled(ids.map(async (workspaceId) => {
+      const result = await connection.request('list_sessions', { workspaceId }, { generation });
+      if (!isSessionPage(result)) throw new Error('Invalid list_sessions result');
+      return result.sessions.map((session) => ({ workspaceId, session, date: new Date(session.modified) }));
+    })).then((results) => {
+      if (!active || generation !== connection.generation) return;
+      setRecent({ generation, sessions: results.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
+        .sort(byNewest), failed: results.length > 0 && results.every(({ status }) => status === 'rejected') });
+    });
+    return () => { active = false; };
+  }, [connection, generation, recentKey]);
+  const loadedRecent = recent?.generation === generation ? recent : undefined;
+  const recentRows = (loadedRecent?.sessions ?? []).flatMap((entry) => {
+    const group = workspaces?.find(({ id }) => id === entry.workspaceId);
+    return group ? [{ ...entry, workspaceName: group.name }] : [];
+  }).slice(0, recentLimit);
+  const recentNote = !loadedRecent ? copy.recentLoading : loadedRecent.failed ? copy.recentFailed :
+    !recentRows.length ? copy.recentEmpty : undefined;
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const resuming = useRef(false);
+  const [resumeNote, setResumeNote] = useState<string>();
+  async function resume({ workspaceId, session }: RecentSession) {
+    if (resuming.current) return;
+    resuming.current = true;
+    setResumeNote(undefined);
+    try {
+      const outcome = await resumeSession(connection, generation, workspaceId, session);
+      if (!mounted.current || connection.generation !== generation) return;
+      // Like history: open the resumed agent, else the desktop opens it without one ready yet.
+      if ('problem' in outcome) setResumeNote(strings[outcome.problem]);
+      else if (outcome.agent) onOpen({ ...outcome.agent, resumedGeneration: generation });
+      else setResumeNote(strings.openingOnDesktop);
+    } finally {
+      resuming.current = false;
+    }
+  }
+  const now = Date.now();
+  const when = (date: Date) => {
+    const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60000));
+    return minutes < 7 * 1440 ? copy.ago(minutes) : strings.historyDay(date);
+  };
   const desktopStatus = strings.status[status];
   const toggleSubagents = (agentId: string) => {
     if (!reducedMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -197,6 +261,35 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
               </View>
             );
           })}
+          <Text accessibilityRole="header" style={styles.section}>{copy.openSessions}</Text>
+          {openEntries.length === 0 && <Text style={styles.notice}>{copy.noOpenSessions}</Text>}
+          {openEntries.map(({ agent, workspaceName }) => (
+            <Pressable key={agent.id} accessibilityRole="button" style={[styles.agent, styles.row]}
+              onPress={() => onOpen({ id: agent.id, title: agent.title })}>
+              <View style={styles.tile}>
+                <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
+              </View>
+              <View style={styles.body}>
+                <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
+                <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
+              </View>
+            </Pressable>
+          ))}
+          <Text accessibilityRole="header" style={styles.section}>{copy.recentSessions}</Text>
+          {recentNote && <Text accessibilityLiveRegion="polite" style={styles.notice}>{recentNote}</Text>}
+          {recentRows.map((entry) => (
+            <Pressable key={JSON.stringify([entry.workspaceId, entry.session.id])} accessibilityRole="button"
+              style={[styles.agent, styles.row]} onPress={() => void resume(entry)}>
+              <View style={styles.tile}>
+                <Icon name="paw" color={colors.muted} size={17} />
+              </View>
+              <View style={styles.body}>
+                <Text numberOfLines={1} style={styles.agentTitle}>{entry.session.title}</Text>
+                <Text numberOfLines={1} style={styles.meta}>{entry.workspaceName} · {when(entry.date)}</Text>
+              </View>
+            </Pressable>
+          ))}
+          {resumeNote && <Text accessibilityLiveRegion="polite" style={styles.notice}>{resumeNote}</Text>}
         </>
       )}
     </ScrollView>
@@ -236,7 +329,7 @@ function SubagentRows({ subagents }: { subagents: Subagent[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   content: { alignSelf: 'center', width: '100%', maxWidth: 680, paddingBottom: 28 },
   top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8, flexDirection: 'row' },
   workspaceChip: { minHeight: 44, maxWidth: '60%', paddingHorizontal: 10, gap: 6,
@@ -265,6 +358,7 @@ const styles = StyleSheet.create({
   attentionAgent: { flex: 1, color: colors.warn, ...font.bold, fontSize: 12 },
   agent: { marginHorizontal: 16, marginBottom: 8, borderRadius: 16, borderWidth: 1,
     borderColor: colors.border, backgroundColor: colors.surface },
+  row: { minHeight: 44, paddingVertical: 9, paddingHorizontal: 14, gap: 12, flexDirection: 'row', alignItems: 'center' },
   agentHead: { paddingTop: 9, paddingHorizontal: 14, gap: 12, flexDirection: 'row', alignItems: 'flex-start' },
   // Indented under the title: card padding (14) + tile (34) + gap (12).
   accordion: { minHeight: 44, marginLeft: 60, paddingRight: 14, gap: 6, flexDirection: 'row', alignItems: 'center' },
@@ -280,4 +374,4 @@ const styles = StyleSheet.create({
   subagentTime: { color: colors.faint, ...font.regular, fontSize: 12 },
   track: { marginTop: 10, height: 3, borderRadius: 2, backgroundColor: colors.border },
   progress: { height: 3, width: '40%', borderRadius: 2, backgroundColor: colors.wordmarkOsdy },
-});
+}));
