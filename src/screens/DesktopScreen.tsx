@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
@@ -7,8 +7,10 @@ import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
+import { PairingSky } from '../ui/brand/PairingArt';
 import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
+import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentScreen } from './AgentScreen';
 import { HomeScreen } from './HomeScreen';
 import { isInventory, type Listen } from './remoteEvents';
@@ -110,6 +112,14 @@ export function DesktopScreen({
   const currentWorkspace = agentWorkspace ?? workspaces?.find(({ id }) => id === workspaceId) ?? workspaces?.[0];
   const activeTab = currentWorkspace?.id === workspaceId ? activeTabId : undefined;
   const shellTab = showAccount ? 'account' : showDesktops ? 'desktops' : selectedHistory ? 'history' : 'home';
+  const page = selectedAgent ? `agent:${selectedAgent.id}` : shellTab;
+  const [shown, setShown] = useState({ page, from: 1 as -1 | 1 });
+  if (shown.page !== page) {
+    const previous = tabOrder.indexOf(shown.page as ShellTab);
+    const next = tabOrder.indexOf(page as ShellTab);
+    // An agent opens from the right and closes back to the left; tabs follow their order in the menu.
+    setShown({ page, from: next === -1 ? 1 : previous === -1 ? -1 : next > previous ? 1 : -1 });
+  }
 
   function selectWorkspace(id: string) {
     if (id !== workspaceId) {
@@ -151,7 +161,7 @@ export function DesktopScreen({
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
         desktopName={name} workspace={agentWorkspace} onOpen={openAgent}
-        pendingDialogCount={dialogGeneration === generation ? dialogs.get(selectedAgent.id)?.length ?? 0 : 0}
+        onHistory={onHistory && (() => onHistory(currentWorkspace && { id: currentWorkspace.id, name: currentWorkspace.name }, generation))}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
         status={status} connection={connection} listen={listen} onBack={onBack}
@@ -191,9 +201,12 @@ export function DesktopScreen({
 
   return (
     <View style={desktopStyles.frame}>
+      {page === 'home' && <PairingSky />}
       <View style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}
         importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
-        <View style={desktopStyles.frame}>{content}</View>
+        <View style={[desktopStyles.frame, desktopStyles.clip]}>
+          <SlideIn key={page} from={shown.page === page ? shown.from : 1}>{content}</SlideIn>
+        </View>
         {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
       </View>
       {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
@@ -205,8 +218,31 @@ export function DesktopScreen({
   );
 }
 
+const tabOrder: ShellTab[] = ['home', 'history', 'desktops', 'account'];
+
+/** Slides a newly shown page in from the side it was picked on: menu tabs to the right enter from the right. */
+function SlideIn({ from, children }: { from: -1 | 1; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const { width } = useWindowDimensions();
+  const [progress] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  useEffect(() => {
+    if (reduced) return;
+    const animation = Animated.timing(progress, {
+      toValue: 1, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, reduced]);
+  const style = reduced ? undefined : {
+    opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
+    transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [from * width, 0] }) }],
+  };
+  return <Animated.View style={[desktopStyles.frame, style]}>{children}</Animated.View>;
+}
+
 const desktopStyles = StyleSheet.create({
   frame: { flex: 1 },
+  clip: { overflow: 'hidden' },
   content: { alignSelf: 'center', width: '100%', maxWidth: 520, padding: spacing.md },
   card: { padding: spacing.lg, gap: spacing.md },
 });

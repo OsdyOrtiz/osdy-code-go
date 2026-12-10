@@ -148,19 +148,6 @@ export function ActivityPanel({ activity, embedded = false }: { activity: Activi
   );
 }
 
-export function ActivityPill({ activity, onPress }: { activity: ActivitySnapshot; onPress: () => void }) {
-  const copy = activityCopy();
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress}
-      style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
-      <Text style={styles.rowTitle}>
-        {`${copy.subagents(activity.subagents.length)} · ${copy.jobCount(activity.jobs.length)}`}
-      </Text>
-      <SimulatedChip />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   panel: { flex: 1, minHeight: 0 },
   panelContent: { gap: spacing.lg },
@@ -186,9 +173,4 @@ const styles = StyleSheet.create({
   value: { color: colors.fg, ...font.regular, fontSize: typeSize.label },
   mono: font.monoBold,
   code: { backgroundColor: colors.well, ...font.mono, borderRadius: radii.well, padding: spacing.md },
-  pill: {
-    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignSelf: 'flex-start',
-    justifyContent: 'center', gap: spacing.md, minWidth: 44, minHeight: 44, maxWidth: '100%',
-    backgroundColor: colors.surface, borderRadius: radii.pill, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs,
-  },
 });

@@ -142,21 +142,6 @@ test('cover preview sheets and attachments stay local; steer and stop still send
   await advance(250);
   expect(texts()).toContain('Compactación simulada. No se modificó el escritorio.');
   closeSheet();
-  press('2 subagentes · 1 tarea');
-  expect(texts()).toContain('Actividad');
-  press('Tareas');
-  expect(texts()).toContain('npm test');
-  closeSheet();
-
-  press('Cambiar de perfil: Osdy-Personal, Simulado');
-  expect(texts()).toEqual(expect.arrayContaining(['Osdy Gentle', 'Cuentas Osdy', 'Modo de revisión (RDD)']));
-  press('Cambiar a Osdy-Work');
-  await advance(550);
-  press('Modo de revisión (RDD)');
-  press('Desactivar');
-  expect(texts()).toContain('Revisión desactivada');
-  closeSheet();
-  expect(texts()).toContain('Osdy-Work');
   expect(request).toHaveBeenCalledTimes(1);
 
   typePrompt('sigue con esto');
@@ -176,42 +161,44 @@ test('cover preview sheets and attachments stay local; steer and stop still send
   expect(jest.getTimerCount()).toBe(0);
 });
 
-test('unfolding at 600 dp keeps the same live activity and shows sessions alongside it', async () => {
-  renderAgent();
-  press('2 subagentes · 1 tarea');
+const closePanel = () => act(() => nodes('Pressable')
+  .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
+
+test('the chat has no activity pill or account switcher; the header opens the agent panel', async () => {
+  const onHistory = jest.fn();
+  act(() => root.render(<AgentScreen onOpenDrawer={onOpenDrawer} agentId={agent.id} title={agent.title} agent={agent}
+    desktopName="Desktop" workspace={workspace} inventoryGeneration={generation} gone={false}
+    status="connected" connection={connection} listen={listen} onBack={onBack}
+    onDropDialog={onDropDialog} onOpen={onOpen} onHistory={onHistory} />));
+  expect(texts()).not.toContain('2 subagentes · 1 tarea');
+  expect(nodes('Pressable').some((node) => String(node.props.accessibilityLabel).startsWith('Cambiar de perfil'))).toBe(false);
+  expect(texts()).not.toContain(strings.agentPanel);
+
+  press(strings.openAgentPanel);
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, strings.sessionHistory, 'Subagentes · 2', 'Tareas · 1',
+    strings.projectFolders, 'src', `${strings.gitChanges} · 3`, 'src/screens/AgentScreen.tsx']));
   await advance(1000);
   expect(texts()).toContain('1:03');
-  closeSheet();
-  mockWidth = 600;
-  renderAgent();
-  expect(texts()).toEqual(expect.arrayContaining([strings.workspaceSessions, other.title,
-    'Subagentes · 2', 'Tareas · 1', 'npm test', '1:03']));
   press('explore · src/screens');
-  expect(texts()).toEqual(expect.arrayContaining(['Último paso', other.title]));
-  press('Segunda');
-  expect(onOpen).toHaveBeenCalledWith({ id: other.id, title: other.title });
-  press(`${other.title} · ${strings.light[other.light]}`);
-  expect(onOpen).toHaveBeenCalledTimes(2);
-  press('Osdy Gentle · RDD');
-  expect(texts()).toContain('Modo de revisión (RDD)');
-  closeSheet();
+  expect(texts()).toContain('Último paso');
+  closePanel();
+  expect(texts()).not.toContain(strings.agentPanel);
+
+  press(strings.openAgentPanel);
+  press(strings.sessionHistory);
+  expect(onHistory).toHaveBeenCalledTimes(1);
+  expect(texts()).not.toContain(strings.agentPanel);
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test('unfolding with the activity sheet open dismisses it and shows the side panel', () => {
-  renderAgent();
-  press('2 subagentes · 1 tarea');
-  expect(nodes('Modal')).toHaveLength(1);
-
+test('unfolded at 600 dp the conversation keeps the full width and the panel stays hidden until opened', () => {
   mockWidth = 600;
   renderAgent();
-  expect(nodes('Modal')).toHaveLength(0);
-  expect(texts()).toEqual(expect.arrayContaining([strings.workspaceSessions, 'Subagentes · 2', 'npm test']));
-
-  mockWidth = 392;
-  renderAgent();
-  expect(nodes('Modal')).toHaveLength(0);
-  expect(texts()).not.toContain(strings.workspaceSessions);
+  expect(texts()).not.toContain('Subagentes · 2');
+  press(strings.openAgentPanel);
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'npm test', strings.projectFolders]));
+  closePanel();
+  expect(texts()).not.toContain('Subagentes · 2');
 });
 
 test('the phone session shows the workspace tabs, opens the drawer, and cannot create tabs', () => {

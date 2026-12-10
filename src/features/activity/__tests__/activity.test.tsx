@@ -1,9 +1,9 @@
-import { act, useState } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { createActivitySource } from '../../../preview/activity';
 import { setLanguage } from '../../../strings';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
-import { ActivityPanel, ActivityPill, ActivitySheet, useActivity } from '..';
+import { ActivityPanel, useActivity } from '..';
 
 jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -105,57 +105,29 @@ test('opens the current subagent detail from the wide panel and returns to its g
   expect(labels()).toContain('Tareas · 1');
 });
 
-test('opens the cover sheet from the pill, switches to jobs, and shows live job detail with local back behavior', () => {
+test('the panel shows live job detail with local back behavior', () => {
   const source = createActivitySource();
-  const onClose = jest.fn();
-  function Cover() {
-    const activity = useActivity(source);
-    const [visible, setVisible] = useState(false);
-    return <>
-      <ActivityPill activity={activity} onPress={() => setVisible(true)} />
-      <ActivitySheet activity={activity} visible={visible} onClose={() => { onClose(); setVisible(false); }} />
-    </>;
+  function Live() {
+    return <ActivityPanel activity={useActivity(source)} />;
   }
 
-  act(() => root.render(<Cover />));
-  expect(labels()).toEqual(['2 subagentes · 1 tarea', 'Simulado']);
-  press('2 subagentes · 1 tarea');
-  expect(nodes('Modal')[0].props.animationType).toBe('none');
-  expect(labels().filter((label) => label === 'Simulado')).toHaveLength(2);
-  expect(labels()).toContain('explore · src/screens');
-  press('Tareas');
-  expect(labels()).not.toContain('explore · src/screens');
+  act(() => root.render(<Live />));
+  expect(labels()).toEqual(expect.arrayContaining(['Simulado', 'explore · src/screens', 'Tareas · 1']));
   press('npm test');
   expect(labels()).toEqual(expect.arrayContaining(['Comando', 'Directorio de trabajo',
     '/workspace/OsdyCodeGo', 'Salida', 'RUN  src/screens/AgentScreen.test.tsx', 'Código de salida', '—']));
   advance(12000);
   expect(labels()).toEqual(expect.arrayContaining(['FAIL src/screens/AgentScreen.test.tsx', '1', 'Falló']));
-  act(() => nodes('Modal')[0].props.onRequestClose());
-  expect(onClose).not.toHaveBeenCalled();
-  expect(labels()).toContain('Tareas');
+  press('Volver');
+  expect(labels()).toContain('Tareas · 1');
   expect(labels()).not.toContain('Código de salida');
-  act(() => nodes('Modal')[0].props.onRequestClose());
-  expect(onClose).toHaveBeenCalledTimes(1);
-  expect(labels()).toEqual(['2 subagentes · 1 tarea', 'Simulado']);
 });
 
-test('the Spanish sheet and pill use Tareas, including the empty state and plural count', () => {
+test('the Spanish panel uses Tareas, including the empty state', () => {
   const activity = createActivitySource().getSnapshot();
-  const empty = { ...activity, jobs: [] };
-  act(() => root.render(<>
-    <ActivityPill activity={activity} onPress={jest.fn()} />
-    <ActivitySheet activity={empty} visible onClose={jest.fn()} />
-  </>));
-  expect(labels()).toContain('Tareas');
-  expect(labels()).not.toContain('Jobs');
-  expect(labels()).toContain('2 subagentes · 1 tarea');
-  press('Tareas');
-  expect(labels()).toContain('No hay tareas.');
-  expect(labels()).not.toContain('No hay jobs.');
-
-  const twoJobs = { ...activity, jobs: [...activity.jobs, ...activity.jobs] };
-  act(() => root.render(<ActivityPill activity={twoJobs} onPress={jest.fn()} />));
-  expect(labels()).toContain('2 subagentes · 2 tareas');
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} />));
+  expect(labels()).toEqual(expect.arrayContaining(['Tareas · 0', 'No hay tareas.']));
+  expect(labels().join(' ')).not.toMatch(/jobs/i);
 });
 
 test('iOS camera permission explains desktop QR pairing in Spanish by default', () => {
@@ -167,11 +139,8 @@ test('iOS camera permission explains desktop QR pairing in Spanish by default', 
 test('uses the app language for English headings, status and simulated copy', () => {
   setLanguage('en');
   const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<>
-    <ActivityPanel activity={activity} />
-    <ActivityPill activity={activity} onPress={jest.fn()} />
-  </>));
+  act(() => root.render(<ActivityPanel activity={activity} />));
   expect(labels()).toEqual(expect.arrayContaining([
-    'Subagents · 2', 'Jobs · 1', '2 subagents · 1 job', 'Simulated', 'Running', 'Done',
+    'Subagents · 2', 'Jobs · 1', 'Simulated', 'Running', 'Done',
   ]));
 });

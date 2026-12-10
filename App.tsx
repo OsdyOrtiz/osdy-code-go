@@ -491,18 +491,20 @@ export default function App() {
                   onResume: (agent) => setStack((current) => {
                     if (current[current.length - 1] !== screen || connection.generation !== screen.generation) return current;
                     const previous = current[current.length - 2];
-                    if (previous.kind !== 'desktop') return current;
+                    // History opens from the shell tab (desktop below it) or from an agent's side panel.
+                    const home = current.findIndex((route) => route.kind === 'desktop');
+                    if ((previous.kind !== 'desktop' && previous.kind !== 'agent') || home === -1) return current;
                     return agent
                       ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
-                      : [...current.slice(0, -2), { ...previous, notice: 'openingOnDesktop' }];
+                      : [...current.slice(0, home), { kind: 'desktop', id: desktop.id, notice: 'openingOnDesktop' }];
                   }),
                 } : undefined}
                 onHistory={(workspace, generation) => setStack((current) => {
                   const last = current[current.length - 1];
+                  if (generation !== connection.generation) return current;
+                  if (last.kind === 'agent') return [...current, { kind: 'sessions', workspace, generation }];
                   if (last.kind !== 'desktop' && last.kind !== 'desktopPicker' && last.kind !== 'account') return current;
-                  return generation === connection.generation
-                    ? [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }]
-                    : current;
+                  return [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }];
                 })}
                 onOpen={(agent) => setStack((current) => {
                   const last = current[current.length - 1];

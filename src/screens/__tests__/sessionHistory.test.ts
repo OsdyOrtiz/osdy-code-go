@@ -317,6 +317,64 @@ test('back closes the workspace drawer before leaving the selected desktop', asy
   if (typeof disconnect === 'function') (disconnect as () => void)();
 });
 
+const originalAgent = { id: 'current', title: 'Current session' };
+
+async function openHistoryFromAgent() {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  jest.mocked(listDesktops).mockResolvedValue([{ id: 'd', name: 'Desktop', host: '100.64.0.1', port: 47615 }]);
+  const render = () => { slot = 0; return App(); };
+  render();
+  const disconnect = effect[0]!();
+  await flush();
+  Socket.last.open();
+  const desktops = find(render(), (node) => node.type === DesktopsScreen)!.props as Parameters<typeof DesktopsScreen>[0];
+  const desktop = () => find(render(), (node) => node.type === DesktopScreen)!.props as Parameters<typeof DesktopScreen>[0];
+  desktops.onOpen('d');
+  desktop().onOpen(originalAgent);
+  expect(desktop().selectedAgent).toEqual(originalAgent);
+  desktop().onHistory!(workspace, 1);
+  return { desktop, disconnect: disconnect as (() => void) | undefined };
+}
+
+test('history from an agent opens for its workspace and Back returns to that agent', async () => {
+  const { desktop, disconnect } = await openHistoryFromAgent();
+  try {
+    expect(desktop().selectedHistory).toMatchObject({ workspace, generation: 1 });
+    expect(desktop().selectedAgent).toBeUndefined();
+    desktop().onBack();
+    expect(desktop().selectedHistory).toBeUndefined();
+    expect(desktop().selectedAgent).toEqual(originalAgent);
+  } finally {
+    if (typeof disconnect === 'function') disconnect();
+  }
+});
+
+test('resuming from agent history opens the resumed agent above history', async () => {
+  const { desktop, disconnect } = await openHistoryFromAgent();
+  try {
+    const resumedAgent = { id: 'resumed', title: session.title };
+    desktop().selectedHistory!.onResume(resumedAgent);
+    expect(desktop().selectedAgent).toEqual({ ...resumedAgent, resumedGeneration: 1 });
+    expect(desktop().selectedHistory).toBeUndefined();
+    desktop().onBack();
+    expect(desktop().selectedHistory).toMatchObject({ workspace, generation: 1 });
+  } finally {
+    if (typeof disconnect === 'function') disconnect();
+  }
+});
+
+test('resuming from agent history without a ready agent returns to Desktop with a notice', async () => {
+  const { desktop, disconnect } = await openHistoryFromAgent();
+  try {
+    desktop().selectedHistory!.onResume();
+    expect(desktop().selectedHistory).toBeUndefined();
+    expect(desktop().selectedAgent).toBeUndefined();
+    expect(desktop().notice).toBe(strings.openingOnDesktop);
+  } finally {
+    if (typeof disconnect === 'function') disconnect();
+  }
+});
+
 test('opening another session from an agent replaces only the agent route', async () => {
   globalThis.WebSocket = Socket as unknown as typeof WebSocket;
   jest.mocked(listDesktops).mockResolvedValue([{ id: 'd', name: 'Desktop', host: '100.64.0.1', port: 47615 }]);

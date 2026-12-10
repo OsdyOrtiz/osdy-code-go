@@ -5,8 +5,7 @@ import {
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
-import { AccountSettingsEntry, AccountSwitcher } from '../features/account';
-import { ActivityPanel, ActivityPill, ActivitySheet, useActivity } from '../features/activity';
+import { useActivity } from '../features/activity';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
 import { createActivitySource } from '../preview/activity';
 import type { Agent, Dialog, Item, ItemStatus, Workspace } from '../protocol';
@@ -18,7 +17,7 @@ import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../ui/theme';
-import { useWideLayout } from '../ui/useWideLayout';
+import { AgentPanel } from './AgentPanel';
 import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
@@ -31,7 +30,7 @@ type Props = DrawerOpener & {
   title: string;
   desktopName?: string;
   workspace?: Pick<Workspace, 'name' | 'tabs'>;
-  pendingDialogCount?: number;
+  onHistory?: () => void;
   onOpen?: (agent: Pick<Agent, 'id' | 'title'>) => void;
   gone: boolean;
   agent?: Agent;
@@ -54,7 +53,7 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 }
 
 export function AgentScreen({
-  agentId, title, desktopName, workspace, pendingDialogCount, onOpen, gone, agent, inventoryGeneration,
+  agentId, title, desktopName, workspace, onHistory, onOpen, gone, agent, inventoryGeneration,
   dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack, onOpenDrawer,
 }: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
@@ -67,7 +66,7 @@ export function AgentScreen({
   >();
   const [hint, setHint] = useState(0);
   const [visibleThrough, setVisibleThrough] = useState<number>();
-  const [activityOpen, setActivityOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [activitySource] = useState(createActivitySource);
   const activity = useActivity(activitySource);
   const composer = useComposerPreview();
@@ -80,9 +79,6 @@ export function AgentScreen({
     if (last != null) setVisibleThrough(last);
   }).current;
   const generation = connection.generation;
-  const wide = useWideLayout();
-
-  if (wide && activityOpen) setActivityOpen(false);
 
   useEffect(() => {
     if (status !== 'connected') return;
@@ -242,6 +238,10 @@ export function AgentScreen({
             style={[consoleStyles.iconButton, consoleStyles.add]}>
             <Icon name="plus" size={20} />
           </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
+            accessibilityState={{ expanded: panelOpen }} onPress={() => setPanelOpen(true)} style={consoleStyles.iconButton}>
+            <Icon name="grid" size={20} />
+          </Pressable>
         </View>
         <View style={consoleStyles.subbar}>
           {ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
@@ -249,7 +249,7 @@ export function AgentScreen({
         </View>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       </View>
-      <View style={[consoleStyles.columns, wide && consoleStyles.wideColumns]}>
+      <View style={consoleStyles.columns}>
         <View style={consoleStyles.conversation}>
           {showConversation && (
             <View style={consoleStyles.transcript}>
@@ -289,10 +289,6 @@ export function AgentScreen({
           />}
           {showConversation && (
             <>
-              <View style={consoleStyles.utility}>
-                {!wide && <ActivityPill activity={activity} onPress={() => setActivityOpen(true)} />}
-                <AccountSwitcher showRdd />
-              </View>
               <Glass style={consoleStyles.composer}>
                 <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
                 <TextInput
@@ -321,53 +317,13 @@ export function AgentScreen({
             </>
           )}
         </View>
-        {wide && (
-          <Glass style={consoleStyles.side}>
-            <ScrollView contentContainerStyle={consoleStyles.sideContent} keyboardShouldPersistTaps="handled">
-              {workspace && <View style={consoleStyles.sideSection}>
-                <Text accessibilityRole="header" style={consoleStyles.label}>{strings.workspaceSessions}</Text>
-                {workspace.tabs.map((tab) => tab.agents.length === 0 ? (
-                  <View key={tab.id} style={consoleStyles.sessionRow}>
-                    <Text style={[styles.text, consoleStyles.flex]}>{tab.title}</Text>
-                    {!tab.started && <Chip label={strings.notStarted} tone="idle" />}
-                  </View>
-                ) : (
-                  <View key={tab.id} style={consoleStyles.sessionGroup}>
-                    <Text style={consoleStyles.meta}>{tab.title}</Text>
-                    {tab.agents.map((entry) => (
-                      <Pressable key={entry.id} accessibilityRole="button"
-                        accessibilityLabel={`${entry.title} · ${strings.light[entry.light]}`}
-                        accessibilityState={{ selected: entry.id === agentId, disabled: !available || !onOpen || !tab.started }}
-                        disabled={!available || !onOpen || !tab.started} onPress={() => openSession(entry)}
-                        style={[consoleStyles.sessionRow, entry.id === agentId && consoleStyles.selectedRow]}>
-                        <Text numberOfLines={2} style={[styles.text, consoleStyles.flex]}>{entry.title}</Text>
-                        <AgentLightChip light={entry.light} />
-                      </Pressable>
-                    ))}
-                  </View>
-                ))}
-              </View>}
-              <View style={consoleStyles.sideSection}>
-                <ActivityPanel activity={activity} embedded />
-              </View>
-              <AccountSettingsEntry />
-              {currentAgent && <>
-                <Text accessibilityRole="header" style={consoleStyles.label}>{strings.agentState}</Text>
-                <Text style={styles.text}>{currentAgent.mode ? strings.currentMode(strings.mode[currentAgent.mode]) :
-                  strings.currentMode(strings.modeUnknown)}</Text>
-                <Chip tone={running ? 'work' : 'idle'} label={running ? strings.running : strings.notRunning} />
-                {pendingDialogCount !== undefined &&
-                  <Text style={styles.text}>{strings.pendingDialogs(pendingDialogCount)}</Text>}
-              </>}
-            </ScrollView>
-          </Glass>
-        )}
       </View>
       <ModelEffortSheet visible={composer.sheet === 'model'} models={composer.models} efforts={composer.efforts}
         selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)} />
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
-      <ActivitySheet visible={!wide && activityOpen} activity={activity} onClose={() => setActivityOpen(false)} />
+      {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)}
+        onHistory={onHistory && (() => { setPanelOpen(false); onHistory(); })} />}
     </KeyboardAvoidingView>
   );
 }
@@ -525,25 +481,13 @@ const consoleStyles = StyleSheet.create({
   stateText: { color: colors.accent, ...font.regular, fontSize: typeSize.caption, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
   flex: { flex: 1, minWidth: 0 },
-  selectedRow: { backgroundColor: colors.raised, borderRadius: radii.card },
   columns: { flex: 1, minHeight: 0, flexDirection: 'row' },
-  wideColumns: { gap: spacing.sm, padding: spacing.md },
-  conversation: { flex: 1, minWidth: 0, maxWidth: 640, gap: spacing.sm },
+  conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
   transcriptContent: { paddingTop: 8, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
   railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
-  side: { width: '34%', maxWidth: 290, minWidth: 0 },
-  sideContent: { gap: spacing.lg, padding: spacing.lg },
-  sideSection: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingBottom: spacing.lg, gap: spacing.sm },
-  sessionGroup: { gap: spacing.xs },
-  sessionRow: {
-    minWidth: 44, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md,
-    backgroundColor: colors.surface, borderRadius: radii.well,
-  },
-  utility: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end',
-    gap: spacing.sm, paddingHorizontal: 12 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
     backgroundColor: colors.popover, boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
