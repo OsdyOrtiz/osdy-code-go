@@ -26,7 +26,7 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S3 S5 S7 | worker (desktop repo) — `remote-protocol.md` + `crates/core/src/remote/**` + app wiring: `usage_stats` and `new_session` methods; Risk item 2 → independent verify | desktop f5a1c828, 49901c2a, fix 7982e89a |
+| T1 | S3 S5 S7 | worker (desktop repo) — `remote-protocol.md` + `crates/core/src/remote/**` + app wiring: `usage_stats` and `new_session` methods; Risk item 2 → independent verify | desktop f5a1c828, 49901c2a, 7982e89a, 58562764, 69394e4d |
 | T2 | S1 S4 S6 S7 | worker (phone) — composer: context row above input, usage-button slot, model abbreviation, attachment previews | 0318ff7 |
 | T4 | S8 S9 S7 | inline (phone) — `HomeScreen.tsx` subscriptions to working agents, real counts, subagent rows, label | 67f7d81 |
 | T5 | S10 S7 | worker (phone) — account dialog as modal | 31106bb |
@@ -52,3 +52,4 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **L12** (user, screenshot of the "Modelo y esfuerzo" sheet listing Claude models with provider, Claude Opus 5.5 checked; composer pill "Claude Opus 5.5 · ⚡ Medio" and a 17% ring still in the bar, i.e. the device runs a bundle from before T2): "aqui  quiero un buscador para buscar los modelos, quiero llevarme el effort a un modal aparte que aparezca cuando presione el effort que tenemos en el chat"
 - **L13** (user): "la seccion de modelos en seleccionar modelo podemos hacerlo en un box con su propio scroll porque para seleccionar las demas cosas tengo que bajar mucho" — added to T8's running worker.
 - **L14** (user, screenshot of Inicio card "Mover contexto y agregar consu…" with four subagent rows — gentle-ai-verify En ejecución 10:18, three gentle-ai-worker Completado — and "+9 más"): "esa tarjeta me gusta la idea que tuviste solo quisiera que fuera de acordeon"
+- **L15** (T1 closure): three independent verifications. Final: params:null, u1 example, legacy mid-poll fallback and typed HttpStatus confirmed by inspection; fetchedAt wording fixed in 69394e4d with regression test. Gates run in the repo at 69394e4d: cargo fmt --check OK, clippy -D warnings OK, cargo test all passed (core 960, app 1314 + 4 ignored, others 1/4/47/140/4). Disk ran out mid-session (116 MB free): removed target/debug/incremental (15 GB) and verifier scratch (9.3 GB). Slice note: phone branch ~3.1k authored lines in 13 commits, desktop ~2.3k in 5 commits — delivery shape (one PR or stacked) is the user's choice. Device smoke test pending: dev build installed on the Fold (release uninstalled; user re-paired), waiting for the phone to be free.
