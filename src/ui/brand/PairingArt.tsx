@@ -1,8 +1,8 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { Animated, AppState, Easing, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import { Animated, Easing, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { colors } from '../theme';
+import { colors, themedStyles } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 
 export const pixelPaw = 'M2 0h2v2H2zM5 0h2v2H5zM0 2h2v2H0zM7 2h2v2H7zM3 4h3v1h1v2H6v1H3V7H2V5h1z';
@@ -41,48 +41,8 @@ export function PairingSky({ breathing = false }: { breathing?: boolean } = {}) 
         </Defs>
         <Rect width="100%" height="100%" fill="url(#pairing-sky)" />
       </Svg>
-      {!reduced && <SkyParticles />}
     </Animated.View>
   );
-}
-
-// Fixed positions (percent), sizes and phases keep the field calm and deterministic.
-const particles = [
-  [12, 78, 3, 0], [27, 62, 2, 0.35], [41, 86, 4, 0.7], [58, 70, 2, 0.15], [73, 82, 3, 0.55],
-  [86, 58, 2, 0.85], [19, 40, 2, 0.6], [64, 34, 3, 0.25], [90, 26, 2, 0.45], [36, 18, 2, 0.9],
-] as const;
-const particleColors = [colors.accent, colors.teal, colors.wordmarkOsdy];
-const steps = [0, 0.25, 0.5, 0.75, 1];
-const wave = (phase: number, amplitude: number, base = 0) =>
-  steps.map((t) => base + amplitude * Math.sin(2 * Math.PI * (t + phase)));
-
-/** Faint energy motes rising and pulsing slowly; one native-driver loop, paused in the background. */
-function SkyParticles() {
-  const [drift] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    const loop = Animated.loop(Animated.timing(drift, {
-      toValue: 1, duration: 16000, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
-    }));
-    // Stop and rewind together so a resumed loop runs a full 0 → 1 cycle instead of jumping at the wrap.
-    const sync = (state?: string | null) => {
-      if (state === 'active') loop.start();
-      else { loop.stop(); drift.setValue(0); }
-    };
-    sync(AppState.currentState);
-    const subscription = AppState.addEventListener('change', sync);
-    return () => { subscription.remove(); loop.stop(); };
-  }, [drift]);
-  return particles.map(([left, top, size, phase], index) => (
-    <Animated.View key={index} testID="sky-particle" pointerEvents="none" style={[styles.particle, {
-      left: `${left}%`, top: `${top}%`, width: size, height: size, borderRadius: size,
-      backgroundColor: particleColors[index % particleColors.length], shadowColor: particleColors[index % particleColors.length],
-      opacity: drift.interpolate({ inputRange: steps, outputRange: wave(phase, 0.22, 0.3) }),
-      transform: [
-        { translateY: drift.interpolate({ inputRange: steps, outputRange: wave(phase + 0.25, 14) }) },
-        { translateX: drift.interpolate({ inputRange: steps, outputRange: wave(phase, 8) }) },
-      ],
-    }]} />
-  ));
 }
 
 function Sprite({ path, size, color }: { path: string; size: number; color: string }) {
@@ -175,11 +135,10 @@ export function Breathe({ children }: { children: React.ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   track: { height: 6, borderRadius: 999, overflow: 'hidden', backgroundColor: colors.raised },
   segment: { height: '100%', borderRadius: 999, overflow: 'hidden' },
   ring: { position: 'absolute', borderWidth: 2 },
   row: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 12 },
   heart: { alignSelf: 'flex-start' },
-  particle: { position: 'absolute', shadowOpacity: 0.9, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } },
-});
+}));

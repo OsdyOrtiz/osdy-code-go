@@ -34,6 +34,8 @@ test.each([
   if (name === 'Backdrop') {
     expect(StyleSheet.flatten(frame.props.style).backgroundColor).toBe(colors.bg);
   }
+  // Reduced motion: the global backdrop keeps its glow without drifting motes.
+  expect(root.container.queryAll((node) => node.props.testID === 'sky-particle')).toHaveLength(0);
 
   for (const layout of [{ width: 344, height: 882 }, { width: 673, height: 841 }]) {
     // Simulate the native layout events from the cover and inner viewport.

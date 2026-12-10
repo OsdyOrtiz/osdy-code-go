@@ -1,6 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
+import { Backdrop } from '../Backdrop';
 import { PairingSky } from '../brand/PairingArt';
+import { colors } from '../theme';
 
 const mockMotion = { reduced: false, appState: 'active', listener: undefined as undefined | ((state: string) => void) };
 let mockPhase = 0;
@@ -43,8 +45,25 @@ afterEach(() => act(() => root.unmount()));
 
 const particles = () => root.container.queryAll((node) => node.props.testID === 'sky-particle');
 
-test('drifts subtle particles behind content while the app is active', () => {
+const flat = (style: unknown): Record<string, unknown> =>
+  Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as Record<string, unknown>) ?? {};
+
+test('drifts many motes in several theme colors behind every screen', () => {
+  act(() => root.render(<Backdrop />));
+  expect(particles().length).toBeGreaterThanOrEqual(24);
+  const palette = new Set(Object.values(colors).flat());
+  const used = particles().map((particle) => flat(particle.props.style).backgroundColor);
+  expect(new Set(used).size).toBeGreaterThan(3);
+  for (const color of used) expect(palette).toContain(color);
+});
+
+test('leaves the motes to the global backdrop so PairingSky does not draw them twice', () => {
   act(() => root.render(<PairingSky />));
+  expect(particles()).toHaveLength(0);
+});
+
+test('drifts subtle particles behind content while the app is active', () => {
+  act(() => root.render(<Backdrop />));
   expect(particles().length).toBeGreaterThan(0);
   expect(mockLoop.start).toHaveBeenCalledTimes(1);
   for (const particle of particles()) expect(particle.props.pointerEvents).toBe('none');
@@ -56,7 +75,7 @@ test('drifts subtle particles behind content while the app is active', () => {
 });
 
 test('restarts a full particle cycle after backgrounding mid-cycle', () => {
-  act(() => root.render(<PairingSky />));
+  act(() => root.render(<Backdrop />));
   mockPhase = 0.75;
   act(() => mockMotion.listener?.('background'));
   act(() => mockMotion.listener?.('active'));
@@ -65,7 +84,7 @@ test('restarts a full particle cycle after backgrounding mid-cycle', () => {
 
 test('keeps the sky still and particle-free when reduce motion is on', () => {
   mockMotion.reduced = true;
-  act(() => root.render(<PairingSky />));
+  act(() => root.render(<Backdrop />));
   expect(particles()).toHaveLength(0);
   expect(mockLoop.start).not.toHaveBeenCalled();
 });

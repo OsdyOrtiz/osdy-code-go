@@ -113,7 +113,7 @@ test('the decorative backdrop uses the canvas base and bottom violet glow withou
     importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none',
   });
   expect(backdrop.props.style[1]).toEqual({ backgroundColor: '#15112b' });
-  const [defs] = backdrop.props.children.props.children;
+  const [defs] = backdrop.props.children[0].props.children;
   expect(defs.props.children.props).toMatchObject({ cx: '50%', cy: '115%', rx: '120%', ry: '55%' });
   expect(sceneText(backdrop)).toEqual([]);
 });
