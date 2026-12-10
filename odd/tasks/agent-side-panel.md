@@ -15,8 +15,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S1 S2 | inline — `DesktopScreen.tsx` SlideIn + PairingSky on home | |
-| T2 | S3 S4 S5 | inline — `AgentScreen.tsx` right panel, remove pill/account row/wide column, history from agent; `AccountScreen` hosts the switcher; tests | |
+| T1 | S1 S2 | inline — `DesktopScreen.tsx` SlideIn + PairingSky on home | 4f14e0a |
+| T2 | S3 S4 S5 | inline — `AgentScreen.tsx` right panel, remove pill/account row/wide column, history from agent; Cuenta already lists accounts; tests (205/205) | 4f14e0a |
 | T3 | S1–S5 | device — on-device check via Metro | |
 
 ## Log
@@ -26,3 +26,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L3** (user): "no lo veo tanto el cambio a como estaba, ahora en el chat no me gusta las dos capsulas que tenemos del simulado de los 2 subagentes 1 tarea yo quitaria eso , y lo de la cuenta de codex tal vez se pueda resolver mejor, porque cuando el celular no esta plegado todo el contenido del editor de texto se ve amontanado. fijate que yo dejaria la parte de los subagentes como un boton o otro panel oculto como el workspace a la derecha, alli tambien pondria las carpetas del proyecto, los cambios de git y el boton para ver el historico de sesiones."
 - **L5** (agent): T2 implemented inline: `src/screens/AgentPanel.tsx` (right drawer, Android back closes it), `src/preview/project.ts` (simulated folders/git), AgentScreen without pill/account row/wide column (conversation centered, max 720), history from agent via App `onHistory`/`onResume` accepting an agent route; `ActivityPill`, `ActivitySheet` and their unused copy/strings removed. Cuenta already lists the accounts (`AccountList` + `RddToggle`), so S4 needs no new UI there. typecheck ok, 202/202. App-level history-from-agent tests delegated to a worker.
 - **L4** (user answers): folders/git → "Placeholder simulado por ahora"; Codex account → "creo que ese lo dejaria en la pantalla de cuentas"; wide screen → "Oculto siempre, con botón".
+- **L6** (agent): committed 4f14e0a (T1+T2, one slice). Worker added 3 App-level history-from-agent tests. `expo-doctor`: 1 pre-existing failure (react-native 0.88.1 vs expected 0.88.2, unrelated). Branch feat/desktop-parity-ui is ~13k lines past main: delivery shape (split PRs) is decided at publish time.
