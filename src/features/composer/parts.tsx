@@ -36,7 +36,7 @@ export function ComposerSheet({ title, onClose, closingDisabled, actions, childr
               {actions}
               <Button title={close} variant="ghost" disabled={closingDisabled} onPress={onClose} />
             </View>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
           </Glass>

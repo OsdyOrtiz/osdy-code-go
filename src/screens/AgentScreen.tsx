@@ -5,7 +5,7 @@ import {
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { activityCopy } from '../features/activity/copy';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, useAttachments, useLiveComposer,
 } from '../features/composer';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -231,6 +231,7 @@ export function AgentScreen({
     attaching: attachments.picking, attachDisabled: !available || attachments.unsupported,
     onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
+    onEffortPress: () => composer.setSheet('effort'),
     onUsagePress: () => composer.setSheet('usage'),
   };
 
@@ -341,14 +342,16 @@ export function AgentScreen({
         {dockedPanel === 'agent' && onToggleAgentPanel && <AgentPanel docked activity={activity} git={git} listDir={listDir}
           loadJobOutput={loadJobOutput} reducedMotion={reducedMotion} onClose={onToggleAgentPanel} />}
       </View>
-      <ModelEffortSheet visible={composer.sheet === 'model'} composer={composerState} level={composer.level}
+      <ModelSheet visible={composer.sheet === 'model'} composer={composerState}
         modelPending={composer.modelPending} error={composer.errorFor('model')}
-        onSelectModel={composer.selectModel} onSelectLevel={composer.selectLevel} onClose={() => composer.setSheet(null)}>
+        onSelectModel={composer.selectModel} onClose={() => composer.setSheet(null)}>
         {ready && <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
           connection={connection} generation={generation} inline />}
         {review && <ReviewSection key={generation} review={review} agentId={agentId} connection={connection}
           generation={generation} />}
-      </ModelEffortSheet>
+      </ModelSheet>
+      <EffortSheet visible={composer.sheet === 'effort'} levels={composerState?.thinkingLevels} level={composer.level}
+        error={composer.errorFor('effort')} onSelectLevel={composer.selectLevel} onClose={() => composer.setSheet(null)} />
       <AttachSheet visible={attachMenu} onClose={() => setAttachMenu(false)} onPick={(source) => {
         setAttachMenu(false);
         void attachments.attach(source);

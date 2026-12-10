@@ -21,8 +21,10 @@ type ModelEffortProps = {
   model?: string;
   /** Only when the model thinks. */
   effort?: string;
-  /** Opens the shared model and effort sheet. */
+  /** Opens the model sheet. */
   onModelPress: () => void;
+  /** Opens the effort sheet. */
+  onEffortPress: () => void;
 };
 
 type ContextUsage = { percent?: number; estimated?: boolean };
@@ -37,7 +39,7 @@ export type ComposerBarProps = AttachProps & ModelEffortProps & {
   send?: ReactNode;
 };
 
-export function ComposerBar({ model, effort, onAttach, attaching, attachDisabled, onModelPress,
+export function ComposerBar({ model, effort, onAttach, attaching, attachDisabled, onModelPress, onEffortPress,
   onUsagePress, permission, send }: ComposerBarProps) {
   const t = composerCopy();
   return (
@@ -45,7 +47,7 @@ export function ComposerBar({ model, effort, onAttach, attaching, attachDisabled
       {/* One line: the model name shrinks (ellipsis) before anything wraps. */}
       <View style={[styles.strip, styles.controls]}>
         <AttachControl onAttach={onAttach} attaching={attaching} attachDisabled={attachDisabled} />
-        <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
+        <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} onEffortPress={onEffortPress} />
         {onUsagePress && <Control label={t.usage} onPress={onUsagePress}>
           {/* The same ring as the context meter, as an icon. */}
           <Ring percent={65} size={32} />
@@ -67,21 +69,25 @@ function AttachControl({ onAttach, attaching, attachDisabled }: AttachProps) {
   );
 }
 
-function ModelEffortControl({ model, effort, onModelPress }: ModelEffortProps) {
+/** One pill, two buttons: the model name opens the model sheet, the effort its own sheet. */
+function ModelEffortControl({ model, effort, onModelPress, onEffortPress }: ModelEffortProps) {
   const t = composerCopy();
   const effortLabel = model && effort ? effortName(effort) : undefined;
   return (
-    <Control label={model ? [`${t.model}: ${model}`, effortLabel].filter(Boolean).join(' · ') : t.model}
-      onPress={onModelPress}>
-      <View style={styles.pill}>
-        <Text style={[styles.pillText, styles.modelName]} numberOfLines={1} ellipsizeMode="tail">{model ?? t.model}</Text>
-        {effortLabel && <>
+    <View style={styles.pillRow}>
+      <Control label={model ? `${t.model}: ${model}` : t.model} onPress={onModelPress}>
+        <View style={[styles.pill, effortLabel && styles.pillStart]}>
+          <Text style={[styles.pillText, styles.modelName]} numberOfLines={1} ellipsizeMode="tail">{model ?? t.model}</Text>
+        </View>
+      </Control>
+      {effortLabel && <Control label={`${t.effort}: ${effortLabel}`} onPress={onEffortPress} fixed>
+        <View style={[styles.pill, styles.pillEnd]}>
           <Text style={styles.pillText} accessible={false}>·</Text>
           <Icon name="bolt" size={12} color={colors.muted} />
           <Text style={styles.pillText}>{effortLabel}</Text>
-        </>}
-      </View>
-    </Control>
+        </View>
+      </Control>}
+    </View>
   );
 }
 
@@ -203,12 +209,15 @@ export function AttachSheet({ visible, onPick, onClose }: {
   );
 }
 
-function Control({ label, onPress, disabled, children }: {
-  label: string; onPress: () => void; disabled?: boolean; children: ReactNode;
+function Control({ label, onPress, disabled, fixed, children }: {
+  label: string; onPress: () => void; disabled?: boolean;
+  /** Never shrinks (the effort part of the model pill). */
+  fixed?: boolean;
+  children: ReactNode;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
-      disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.target, (pressed || disabled) && styles.dim]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
+      onPress={onPress} style={({ pressed }) => [styles.target, fixed && styles.fixed, (pressed || disabled) && styles.dim]}>
       {children}
     </Pressable>
   );
@@ -224,6 +233,11 @@ const styles = StyleSheet.create({
   pill: { maxWidth: '100%', flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 2,
     borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  pillRow: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0 },
+  fixed: { flexShrink: 0 },
+  // The model half drops its right edge and the effort half its left, so both read as one pill.
+  pillStart: { borderTopRightRadius: 0, borderBottomRightRadius: 0, borderRightWidth: 0, paddingRight: 2 },
+  pillEnd: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeftWidth: 0, paddingLeft: 0 },
   pillText: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, flexShrink: 0 },
   modelName: { flexShrink: 1, minWidth: 24 },
   label: { ...font.regular, fontSize: typeSize.caption, color: colors.fg },

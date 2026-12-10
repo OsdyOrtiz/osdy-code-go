@@ -64,7 +64,7 @@ jest.mock('react-native', () => ({
     return React.createElement('FlatList', props);
   }), Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
-  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
+  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
     timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
@@ -270,14 +270,14 @@ test('model, effort, compact, steer and stop send only protocol parameters', asy
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
   composerSnapshot();
 
-  press('Modelo: GPT-5.5 · Medio');
-  expect(texts()).toContain('Modelo y esfuerzo');
+  press('Modelo: GPT-5.5');
+  expect(texts()).toContain('Modelo');
   press('Claude Opus 4.7 · anthropic');
   await act(async () => {});
   composerPatch({ ...liveComposer, model: opus });
   closeSheet();
-  press('Modelo: Claude Opus 4.7 · Medio');
-  expect(texts()).toContain('Modelo y esfuerzo');
+  press('Esfuerzo: Medio');
+  expect(texts()).toContain('Esfuerzo');
   press('alto');
   await act(async () => {});
   closeSheet();
@@ -447,9 +447,9 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo', 'Modelo: GPT-5.5 · Medio', 'Consumo', strings.send,
+    'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo', strings.send,
   ]);
-  press('Modelo: GPT-5.5 · Medio');
+  press('Modelo: GPT-5.5');
   composerPatch({ ...liveComposer, model: opus }, idle.id, false);
   closeSheet();
   for (const label of ['Claude Opus 4.7', 'Medio']) {
@@ -461,9 +461,9 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   renderAgent({ ...idle, running: true });
   // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
   expect(controls('composer-input-row')).toEqual([]);
-  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop]);
+  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop]);
   typePrompt('borrador');
-  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop, strings.steer]);
+  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop, strings.steer]);
 });
 
 test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
@@ -616,11 +616,11 @@ test('an idle agent still sends the prompt', async () => {
   ]);
 });
 
-test('the model and effort sheet holds the real permission modes and the desktop RDD switch', async () => {
+test('the model sheet holds the real permission modes and the desktop RDD switch', async () => {
   renderAgent();
   emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], composer: liveComposer,
     review: { state: 'enabled', scope: 'default' } } });
-  press('Modelo: GPT-5.5 · Medio');
+  press('Modelo: GPT-5.5');
   expect(texts()).toEqual(expect.arrayContaining([strings.permissionMode, 'Modo de revisión (RDD)']));
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
   press(strings.mode.auto);

@@ -18,7 +18,7 @@ jest.mock('react-native', () => {
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
     FlatList: 'FlatList', Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
     Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
-    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }),
     PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
     Animated: { View: 'AnimatedView', Value, timing: jest.fn(animation), spring: jest.fn(animation), loop: jest.fn(animation) },
     Easing: { linear: (n: number) => n },
@@ -136,18 +136,25 @@ const sentAfterSubscribe = () => socket.sent.slice(2);
 const beats = () => ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch']
   .filter((id) => all((node) => node.props.testID === id).length > 0);
 const openSlider = () => {
-  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('Esfuerzo: Medio');
   act(() => sliders()[0].props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
 };
 
 test('a snapshot composer shows the real model, level, context meter and plan windows', () => {
   snapshot({ composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo', 'Enviar']);
   expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
     .toEqual(['Claude Sonnet 4.5', '·', 'Medio']);
 
-  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('Modelo: Claude Sonnet 4.5');
   expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', true], ['GPT-5 · openai-codex', false], ['Local', false]]);
+  // The model sheet holds no effort: that has its own sheet.
+  expect(sheetTexts()).toContain('Modelo');
+  expect(sheetTexts()).not.toContain('Esfuerzo');
+  expect(sliders()).toHaveLength(0);
+  closeSheet();
+  press('Esfuerzo: Medio');
+  expect(radios()).toEqual([]);
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Esfuerzo', 'no', 'mín', 'bajo', 'med', 'alto']));
   expect(sheetTexts()).not.toContain('m.alto');
@@ -183,7 +190,7 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
 test('a patch with composer replaces it whole; a patch without it keeps it', () => {
   snapshot({ composer: realComposer });
   patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo', 'Enviar']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
   patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
   expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
@@ -198,22 +205,22 @@ test('a patch with composer replaces it whole; a patch without it keeps it', () 
 
 test('choosing a model sends its id and provider; the button follows the next patch', async () => {
   snapshot({ composer: realComposer });
-  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('Modelo: Claude Sonnet 4.5');
   press('GPT-5 · openai-codex');
   expect(sentAfterSubscribe()).toEqual([
     { id: '3', method: 'set_model', params: { agentId, model: 'gpt-5', provider: 'openai-codex' } },
   ]);
   await reply('3', { result: { model: gpt } });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Medio');
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5');
   patch({ composer: { ...realComposer, model: gpt, thinkingLevels: ['low', 'medium', 'high'], thinkingLevel: 'low' } });
-  expect(barButtons()).toContain('Modelo: GPT-5 · Bajo');
+  expect(barButtons()).toEqual(expect.arrayContaining(['Modelo: GPT-5', 'Esfuerzo: Bajo']));
   expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', false], ['GPT-5 · openai-codex', true], ['Local', false]]);
 
   press('Local');
   expect(sentAfterSubscribe()[1]).toEqual({ id: '4', method: 'set_model', params: { agentId, model: 'local' } });
   await reply('4', { error: { code: 'not_ready', message: 'refused' } });
   expect(sheetTexts()).toContain('El escritorio no cambió el modelo.');
-  expect(barButtons()).toContain('Modelo: GPT-5 · Bajo');
+  expect(barButtons()).toEqual(expect.arrayContaining(['Modelo: GPT-5', 'Esfuerzo: Bajo']));
 });
 
 test('a level moves at once, is sent, and its surge plays only after the desktop accepts it', async () => {
@@ -223,13 +230,13 @@ test('a level moves at once, is sent, and its surge plays only after the desktop
   press('alto');
   expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'set_thinking_level', params: { agentId, level: 'high' } }]);
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Alto' });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
   expect(beats()).toEqual([]);
   await reply('3', { result: { level: 'high' } });
   expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch']);
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
   patch({ composer: { ...realComposer, thinkingLevel: 'high' } });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
 });
 
 test('a rejected level reverts the slider and the button with a short error and no surge', async () => {
@@ -237,10 +244,10 @@ test('a rejected level reverts the slider and the button with a short error and 
   snapshot({ composer: realComposer });
   openSlider();
   press('alto');
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
   await reply('3', { error: { code: 'not_ready', message: 'refused' } });
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Medio');
+  expect(barButtons()).toContain('Esfuerzo: Medio');
   expect(sheetTexts()).toContain('El escritorio no aceptó el esfuerzo.');
   expect(beats()).toEqual([]);
 });
@@ -248,15 +255,15 @@ test('a rejected level reverts the slider and the button with a short error and 
 test('the levels follow the model, and a model that does not think has no effort section', () => {
   snapshot({ composer: realComposer });
   patch({ composer: { ...realComposer, thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'], thinkingLevel: 'max' } });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Máximo');
-  press('Modelo: Claude Sonnet 4.5 · Máximo');
+  expect(barButtons()).toContain('Esfuerzo: Máximo');
+  press('Esfuerzo: Máximo');
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Máximo' });
   expect(sheetTexts()).toEqual(expect.arrayContaining(['bajo', 'med', 'alto', 'm.alto', 'máx', 'A fondo']));
   expect(sheetTexts()).not.toContain('no');
   patch({ composer: { ...realComposer, model: local, thinkingLevels: undefined, thinkingLevel: undefined } });
   expect(sliders()).toHaveLength(0);
   expect(sheetTexts()).not.toContain('Esfuerzo');
-  expect(barButtons()).toContain('Modelo: Local');
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Local', 'Consumo', 'Enviar']);
 });
 
 test('compact asks first, sends the request and shows compacting while the desktop runs it', async () => {
