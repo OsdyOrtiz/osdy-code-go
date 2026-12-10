@@ -16,11 +16,11 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S5 | inline — theme catalog (`src/ui/themeCatalog.ts`, generated), `src/ui/palette.ts`, runtime `colors` getters + `themed`/`themedStyles` in `src/ui/theme.ts`, 30 style sheets wrapped; remaining: App remount on change (in T2) | |
-| T2 | S4 S5 | worker A (context backstop) — Settings screen + App remount/StatusBar | |
-| T3 | S3 | worker B — particles in global Backdrop | |
-| T4 | S2 | worker C — persist selected workspace per desktop | |
-| T5 | S1 | worker C — Home: open and recent sessions | |
+| T1 | S5 | inline — theme catalog (`src/ui/themeCatalog.ts`, generated), `src/ui/palette.ts`, runtime `colors` getters + `themed`/`themedStyles` in `src/ui/theme.ts`, 30 style sheets wrapped; remaining: App remount on change (in T2) || acfc27b |
+| T2 | S4 S5 | worker A (context backstop) — Settings screen + App remount/StatusBar || 7254b52 |
+| T3 | S3 | worker B — particles in global Backdrop || 428cb6f |
+| T4 | S2 | worker C — persist selected workspace per desktop || 3127d7e |
+| T5 | S1 | worker C — Home: open and recent sessions || 3127d7e |
 
 ## Log
 
@@ -28,3 +28,5 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L2** (user choices): Abiertas = "Todas las pestañas abiertas en el desktop"; Alcance = "De todos los espacios"; Temas = "Todos, sólo su paleta de colores"; Partículas = "Sí, salen de la paleta del tema".
 - **L3** (user): "te conecte el celular tambien para que podas hacer tus pruebas que necesites" — device RFGL72F8N6B on adb.
 - **L4** (parent): T1 core done inline (typecheck OK, 432/432 tests). `npx expo lint` is not configured in this repo (running it scaffolds eslint.config.js and edits package.json), so lint is reported as unavailable instead of set up. Context backstop → T2–T5 delegated to three writers with disjoint surfaces.
+- **L5** (parent): workers A/B/C done; parent integrated (`desktopId` in App, console/profiles/sessionHistory tests). typecheck OK, 454/454 tests; expo-doctor 2 checks fail identically on main. 4 commits (~1.5k changed lines, past the ~400-line slice; delivery shape decided when publishing). Phone had a release APK (other signing key) that ignores Metro; user approved uninstall + dev build (L6 choice "Desinstalar e instalar el build de desarrollo"). Build needs JDK 17 (`/opt/homebrew/opt/openjdk@17`): the shell's JAVA_HOME pointed to a JRE without javac.
+- **L6** (user): "o sea las naimaciones" — asked what porting the desktop scene animations takes; explorer: scenes are JS (`themes/scenes/*.js` + `kit.js`, run in QuickJS), no image assets; proposed follow-up: Skia painter + reuse kit.js, POC Aurora + Mapache Neon Tokyo. Not started.
