@@ -20,6 +20,7 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **S13** (user, L12): "aqui  quiero un buscador para buscar los modelos" — the model sheet ("Modelo y esfuerzo", now model only) gets a search field at the top that filters the model list as you type (name and provider, case- and accent-insensitive); the selected model stays marked; empty result shows a "Sin resultados" line.
 - **S14** (user, L12): "quiero llevarme el effort a un modal aparte que aparezca cuando presione el effort que tenemos en el chat" — the effort choice leaves the model sheet: the composer pill's effort part ("⚡ Medio") is its own button that opens a separate effort modal; pressing the model name opens the model sheet only.
 - **S15** (user, L13): "la seccion de modelos en seleccionar modelo podemos hacerlo en un box con su propio scroll porque para seleccionar las demas cosas tengo que bajar mucho" — in the model sheet the model list sits in a bounded box with its own scroll, so the rest of the sheet stays reachable; the selected model is scrolled into view on open.
+- **S16** (user, L14): "esa tarjeta me gusta la idea que tuviste solo quisiera que fuera de acordeon" — on Inicio, each in-progress card's subagent list becomes an accordion: collapsed by default it shows one summary row (count and how many are running, with a chevron); pressing it expands the full list (no "+N más" cap) and pressing again collapses it; the rest of the card still opens the agent.
 
 ## Tasks
 
@@ -32,6 +33,7 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 | T6 | S11 S7 | worker (phone) — chat prompt marks scroll to their message | fd70bdb |
 | T7 | S12 S7 | worker (phone) — docked panels in wide chat, after T6 (shares AgentScreen) | 00d5b22 |
 | T8 | S13 S14 S15 S7 | worker (phone) — model search + separate effort modal, after T7 (shares AgentScreen) | 669d365 |
+| T9 | S16 S7 | worker (phone) — Inicio subagent accordion | 9d039ec |
 | T3 | S2 S3 S5 S7 | phone — `src/protocol.ts` mirror, usage modal, drawer new-session, after T1's doc | 0990d2b |
 
 ## Log
@@ -49,3 +51,4 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **L11** (user): "fijate que quisiera hacer otro cambio pero es mas de diseño quisiera que cuando esta en fold y yo abra uno de los paneles en el chat se quede abierto y se acomode el chat y si abro el otro se cierra el que estaba abierto y se mantiene abierto pero esto solo cuando el celular este desplegado"
 - **L12** (user, screenshot of the "Modelo y esfuerzo" sheet listing Claude models with provider, Claude Opus 5.5 checked; composer pill "Claude Opus 5.5 · ⚡ Medio" and a 17% ring still in the bar, i.e. the device runs a bundle from before T2): "aqui  quiero un buscador para buscar los modelos, quiero llevarme el effort a un modal aparte que aparezca cuando presione el effort que tenemos en el chat"
 - **L13** (user): "la seccion de modelos en seleccionar modelo podemos hacerlo en un box con su propio scroll porque para seleccionar las demas cosas tengo que bajar mucho" — added to T8's running worker.
+- **L14** (user, screenshot of Inicio card "Mover contexto y agregar consu…" with four subagent rows — gentle-ai-verify En ejecución 10:18, three gentle-ai-worker Completado — and "+9 más"): "esa tarjeta me gusta la idea que tuviste solo quisiera que fuera de acordeon"
