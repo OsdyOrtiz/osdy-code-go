@@ -5,6 +5,7 @@ import type { ComposerEffort, ComposerModel, ComposerSelection, ContextUsage, Qu
 import { Button } from '../../ui/Button';
 import { colors, font, radii, spacing } from '../../ui/theme';
 import { composerCopy } from './copy';
+import { EffortSlider } from './EffortSlider';
 import { ComposerSheet, SimulatedChip, UsageBar, textStyles } from './parts';
 
 export type ModelEffortSheetProps = {
@@ -29,12 +30,8 @@ export function ModelEffortSheet({ visible, models, efforts, selection, onChange
           onPress={() => onChange({ ...selection, model: id })} />
       ))}
       <Text accessibilityRole="header" style={textStyles.label}>{t.effort}</Text>
-      <View style={styles.actions}>
-        {efforts.map((effort) => (
-          <Choice key={effort} label={t.efforts[effort]} selected={effort === selection.effort}
-            onPress={() => onChange({ ...selection, effort })} />
-        ))}
-      </View>
+      <EffortSlider levels={efforts} value={selection.effort}
+        onChange={(effort) => onChange({ ...selection, effort })} />
       {children}
     </ComposerSheet>
   );

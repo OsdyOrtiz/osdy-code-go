@@ -1,15 +1,27 @@
 import { act } from 'react';
-import { Text } from 'react-native';
+import { Animated, Text } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { language, setLanguage } from '../../../strings';
 import { composerCapabilities } from '../../../preview/composer';
+import { useReducedMotion } from '../../../ui/useReducedMotion';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
   StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+  PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+  Animated: {
+    View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
+    timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })),
+    loop: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })),
+  },
+  Easing: { linear: (n: number) => n },
 }));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg',
+  Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop' }));
+jest.mock('../../../ui/Icon', () => ({ Icon: 'Icon' }));
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
 }));
@@ -35,6 +47,8 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   root = createRoot({ textComponentTypes: ['Text'] });
   jest.useFakeTimers();
+  jest.clearAllMocks();
+  jest.mocked(useReducedMotion).mockReturnValue(true);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -64,12 +78,115 @@ test('one merged button opens the model and effort sheet and reflects both selec
   press('Modelo: gpt-5.5 · Medio');
   expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini · Simulado', 'claude-opus-4.7 · Simulado']));
   press('gpt-5.4-mini · Simulado');
-  press('Alto');
+  press('alto');
   press('Cerrar');
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
   expect(labels()).not.toContain('gpt-5.5');
   press('Modelo: gpt-5.4-mini · Alto');
   expect(labels()).toContain('Modelo y esfuerzo');
+});
+
+const slider = () => {
+  const matches = root.container.queryAll((node) => node.props.accessibilityRole === 'adjustable');
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const openSlider = () => {
+  render();
+  press('Modelo: gpt-5.5 · Medio');
+};
+const layoutTrack = (width: number) => act(() => slider().props.onLayout({ nativeEvent: { layout: { width } } }));
+const expectEffort = (label: string) => {
+  expect(slider().props.accessibilityValue).toEqual({ text: label });
+  expect(buttonLabels()).toContain(`Modelo: gpt-5.5 · ${label}`);
+};
+
+test('the sheet has six ordered slider stops and only models remain radio chips', () => {
+  setLanguage('en');
+  render();
+  press('Model: gpt-5.5 · Medium');
+  expect(slider().props).toMatchObject({ accessibilityLabel: 'Effort', accessibilityValue: { text: 'Medium' } });
+  const stops = ['off', 'min', 'low', 'med', 'high', 'xhigh'];
+  expect(labels().filter((label) => stops.includes(label))).toEqual(stops);
+  expect(root.container.queryAll((node) => node.props.accessibilityRole === 'radio')
+    .map(({ props }) => props.accessibilityLabel)).toEqual([
+    'gpt-5.5 · Simulated', 'gpt-5.4-mini · Simulated', 'claude-opus-4.7 · Simulated',
+  ]);
+});
+
+test('a label and adjustable actions update the selected effort and the composer button', () => {
+  openSlider();
+  press('mín');
+  expectEffort('Mínimo');
+  const adjust = (actionName: string) => act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName } }));
+  expect(slider().props.accessibilityActions).toEqual([{ name: 'increment' }, { name: 'decrement' }]);
+  adjust('increment');
+  expectEffort('Bajo');
+  adjust('decrement');
+  expectEffort('Mínimo');
+  adjust('decrement');
+  expectEffort('Desactivado');
+  adjust('decrement');
+  expectEffort('Desactivado');
+  press('m.alto');
+  adjust('increment');
+  expectEffort('Muy alto');
+});
+
+test('touching a stop and dragging through the track zones selects the effort under the finger', () => {
+  openSlider();
+  layoutTrack(300);
+  const tapX = 41;
+  expect(slider().props.onStartShouldSetPanResponder()).toBe(true);
+  act(() => slider().props.onPanResponderGrant({ nativeEvent: { locationX: tapX } }));
+  expectEffort('Desactivado');
+  for (const [x, label] of [[72, 'Mínimo'], [124, 'Bajo'], [176, 'Medio'], [228, 'Alto'], [280, 'Muy alto'], [123, 'Bajo']] as const) {
+    act(() => slider().props.onPanResponderMove({}, { dx: x - tapX }));
+    expectEffort(label);
+  }
+});
+
+test('the headline, detail and header icon follow the selected effort', () => {
+  openSlider();
+  const header = () => root.container.queryAll((node) => node.props.testID === 'effort-header')[0];
+  const icon = () => header()?.queryAll((node) => node.type === 'Icon').map(({ props }) => props.name);
+  expect(labels()).toEqual(expect.arrayContaining(['Equilibrado', 'Razona sin demorarse']));
+  expect(icon()).toEqual(['brain']);
+  press('no');
+  expect(labels()).toEqual(expect.arrayContaining(['Sin razonamiento', 'Responde al instante: la opción más rápida y la que menos consume']));
+  expect(labels()).not.toContain('Equilibrado');
+  expect(icon()).toEqual(['moon']);
+});
+
+test('reduced motion applies effort changes without spring or sparkle animations', () => {
+  openSlider();
+  layoutTrack(300);
+  const position = () => slider().queryAll((node) => node.type === 'AnimatedView' &&
+    (node.props.style[1]?.transform || node.props.style[0].overflow === 'hidden'))
+    .map(({ props }) => props.style[1].width ?? props.style[1].transform[0].translateX);
+  expect(position()).toEqual([196, 156]);
+  press('alto');
+  expectEffort('Alto');
+  expect(position()).toEqual([248, 208]);
+  expect(Animated.timing).not.toHaveBeenCalled();
+  expect(Animated.loop).not.toHaveBeenCalled();
+});
+
+test('motion uses staggered native sparkle loops and separates the fill and knob animations', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  expect(Animated.loop).toHaveBeenCalledTimes(16);
+  const sparkleTimings = jest.mocked(Animated.timing).mock.calls.map(([, config]) => config);
+  expect([...new Set(sparkleTimings.map(({ duration }) => duration))].sort())
+    .toEqual([1400, 1660, 1920, 2180, 2440]);
+  expect(sparkleTimings.every(({ useNativeDriver }) => useNativeDriver)).toBe(true);
+  press('alto');
+  expect(jest.mocked(Animated.timing).mock.calls.slice(-2).map(([, config]) => config)).toEqual([
+    expect.objectContaining({ useNativeDriver: false, duration: 420 }),
+    expect.objectContaining({ useNativeDriver: true, duration: 420 }),
+  ]);
+  expect(Animated.loop).toHaveBeenCalledTimes(16);
 });
 
 const buttonLabels = () => root.container.queryAll((node) => node.type === 'Pressable')

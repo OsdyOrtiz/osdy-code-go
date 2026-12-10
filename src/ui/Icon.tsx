@@ -1,6 +1,8 @@
 import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { colors } from './theme';
 
+const lightning = <Path d="M13 3L5 13.5h6L10 21l8-10.5h-6z" />;
+
 const shapes = {
   paw: (
     <>
@@ -81,7 +83,8 @@ const shapes = {
   ),
   'eye-off': <Path d="M3 3l18 18M10 6.2a10 10 0 012-.2c6.4 0 10 6 10 6a15 15 0 01-3 3.2M6.2 7.7A16 16 0 002 12s3.6 6 10 6c1.3 0 2.5-.3 3.6-.7" />,
   flame: <Path d="M12 22a7 7 0 007-7c0-3-1.5-5-3-6.5 0 2-1 3-2 3.5C14 7 11 4 9 2c1 5-4 8-4 13a7 7 0 007 7Zm0 0a3 3 0 003-3c0-2-1.5-3.5-3-5-1.5 1.5-3 3-3 5a3 3 0 003 3Z" />,
-  bolt: <Path d="M13 3L5 13.5h6L10 21l8-10.5h-6z" />,
+  bolt: lightning,
+  zap: lightning,
   shield: <Path d="M12 3l7 3v5.5c0 4.4-3 8-7 9.5-4-1.5-7-5.1-7-9.5V6z" />,
   grid: (
     <>
@@ -92,6 +95,17 @@ const shapes = {
     </>
   ),
   brain: <Path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 0V5a2 2 0 00-3-1zM15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 0" />,
+  moon: <Path d="M20.9 13.4A9 9 0 0110.6 3.1a9 9 0 1010.3 10.3z" />,
+  feather: <Path d="M20 4a5.5 5.5 0 010 7.8L12 20H4v-8l8.2-8A5.5 5.5 0 0120 4ZM3 21l13-13M8 16h8" />,
+  leaf: <Path d="M19.5 4c-3.2 2.2-7.7.6-11.6 3.5A6 6 0 0011.5 18c6.4 0 8-5.9 8-14ZM4 21c0-4 2.6-7 8-9" />,
+  'brain-circuit': (
+    <>
+      <Path d="M12 6a3 3 0 00-6 1 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 0V6ZM12 7h4m-4 5h7m-7 5h4" />
+      <Circle cx="17.5" cy="7" r="1.5" />
+      <Circle cx="20.5" cy="12" r="1.5" />
+      <Circle cx="17.5" cy="17" r="1.5" />
+    </>
+  ),
   dots: (
     <>
       <Circle cx="6" cy="12" r="1.3" fill="currentColor" />
