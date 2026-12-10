@@ -32,6 +32,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S21** (L19, L20): "el boton de enviar lo vas a colocar a la derecha inferior de la tarjeta, vas a colocar un borde a la tarjeta del editor.. y el fondo podriamso colocarle algo para que no se vea tan plano? que me recomendas?" + "me referia al fondo como tal o sea al fondo del chat no de la tarjeta, este que tenga cierta transparencia nada mas" — send/steer/stop at the bottom-right of the editor card (end of the bar row); the card has a border and is slightly see-through; the chat background gets the pairing sky (recommended, consistent with Inicio).
 
+- **S22** (L22, L23): "al boton de enviar ponele una animacion mientras el agente esta respondiendo, y qusiera tener las animaciones de trabajando... exporlando..  que tenemos en OSdy Code desktop" + "ponele animacion sutil al fondo" — while the agent runs: a pulse ring on the stop button; the desktop working row below the last item (hopping pixel paw, word with a 2 s shimmer band, elapsed m:ss in faint mono; desktop `session/view.rs` `working_indicator`, `ui::shimmer`); words Pensando/Explorando/Editando/Ejecutando/Trabajando chosen from the newest wire item; the chat sky breathes slowly (opacity, 9 s cycle).
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -47,6 +49,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
+| T15 | S22 | inline — working row, stop pulse, breathing sky | |
 | T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | 677ec8d |
 | T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
 | T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
@@ -74,3 +77,5 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L19** (user): "ok mejoremos el diseno de donde escribimos los prompts, lo que vas a hacer es que el boton de enviar lo vas a colocar a la derecha inferior de la tarjeta, vas a colocar un borde a la tarjeta del editor.. y el fondo podriamso colocarle algo para que no se vea tan plano? que me recomendas?"
 - **L20** (user answer): "me referia al fondo como tal o sea al fondo del chat no de la tarjeta, este que tenga cierta transparencia nada mas"
 - **L21** (agent): T14 (677ec8d): 225/225 tests; on device the sky glows behind the chat, the card is bordered and translucent, send/stop at its bottom-right.
+- **L22** (user): "al boton de enviar ponele una animacion mientras el agente esta respondiendo, y qusiera tener las animaciones de trabajando... exporlando..  que tenemos en OSdy Code desktop"
+- **L23** (user): "ponele animacion sutil al fondo"

@@ -742,3 +742,15 @@ test('the chat sits on the pairing sky and the editor card is bordered and sligh
   expect(Object.assign({}, ...[card?.props.style].flat(Infinity).filter(Boolean)))
     .toMatchObject({ borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)', backgroundColor: 'rgba(32,27,56,0.78)' });
 });
+
+test('while the agent runs the transcript ends with the working row and the stop button pulses; idle shows neither', () => {
+  renderAgent();
+  const footer = () => nodes('FlatList')[0].props.ListFooterComponent;
+  expect(footer()?.props).toMatchObject({ kind: 'thinking' });
+  expect(nodes('View').some((node) => node.props.style?.alignItems === 'center' &&
+    node.queryAll((child) => child.props.accessibilityLabel === strings.stop).length > 0 &&
+    node.props.style?.justifyContent === 'center')).toBe(true);
+  renderAgent({ ...other, running: false });
+  expect(footer()).toBeUndefined();
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.stop)).toBe(false);
+});

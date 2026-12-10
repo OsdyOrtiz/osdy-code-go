@@ -5,14 +5,29 @@ import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'rea
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 
-const pixelPaw = 'M2 0h2v2H2zM5 0h2v2H5zM0 2h2v2H0zM7 2h2v2H7zM3 4h3v1h1v2H6v1H3V7H2V5h1z';
+export const pixelPaw = 'M2 0h2v2H2zM5 0h2v2H5zM0 2h2v2H0zM7 2h2v2H7zM3 4h3v1h1v2H6v1H3V7H2V5h1z';
 const pixelHeart = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
 const hidden = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 
 /** design/go-pairing `.phone`: radial-gradient(ellipse at 50% 125%, sky3, sky2 33%, bg 68%). */
-export function PairingSky() {
+export function PairingSky({ breathing = false }: { breathing?: boolean } = {}) {
+  const reduced = useReducedMotion();
+  const [breath] = useState(() => new Animated.Value(0));
+  const animate = breathing && !reduced;
+  useEffect(() => {
+    if (!animate) return;
+    // A slow, subtle swell of the violet glow (opacity only, on the native driver).
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(breath, { toValue: 1, duration: 4500, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }),
+      Animated.timing(breath, { toValue: 0, duration: 4500, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }),
+    ]));
+    loop.start();
+    return () => { loop.stop(); breath.setValue(0); };
+  }, [animate, breath]);
   return (
-    <View pointerEvents="none" {...hidden} style={StyleSheet.absoluteFill}>
+    <Animated.View pointerEvents="none" {...hidden} style={[StyleSheet.absoluteFill, animate && {
+      opacity: breath.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] }),
+    }]}>
       <Svg width="100%" height="100%">
         <Defs>
           <RadialGradient id="pairing-sky" cx="50%" cy="125%" rx="71%" ry="177%">
@@ -23,7 +38,7 @@ export function PairingSky() {
         </Defs>
         <Rect width="100%" height="100%" fill="url(#pairing-sky)" />
       </Svg>
-    </View>
+    </Animated.View>
   );
 }
 

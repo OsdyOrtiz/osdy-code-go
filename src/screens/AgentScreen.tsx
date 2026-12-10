@@ -17,9 +17,10 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { colors, font, spacing, typeSize } from '../ui/theme';
-import { PairingSky } from '../ui/brand/PairingArt';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { PairingSky, PulseRing } from '../ui/brand/PairingArt';
 import { AgentPanel } from './AgentPanel';
+import { WorkingIndicator, workingKind } from './WorkingIndicator';
 import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
@@ -114,6 +115,10 @@ export function AgentScreen({
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
   const ready = available && currentAgent?.state === 'ready';
   const running = currentAgent?.running ?? false;
+  // When the current run started, for the working row's elapsed time.
+  const [runningSince, setRunningSince] = useState<number>();
+  if (running && runningSince === undefined) setRunningSince(Date.now());
+  if (!running && runningSince !== undefined) setRunningSince(undefined);
   const promptHints = [strings.promptPlaceholder, ...agentCopy().promptHints];
   const rotateHint = ready && !running && !draft;
   useEffect(() => {
@@ -160,9 +165,13 @@ export function AgentScreen({
   const commandNotice = commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>;
   const actions = (
     <View style={consoleStyles.actions}>
-      {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
-        icon={(color) => <Icon name="stop" size={21} color={color} />}
-        onPress={() => void command('stop')} />}
+      {running && <View style={consoleStyles.pulsing}>
+        {/* While the agent answers, a soft ring keeps pinging from the stop button. */}
+        <PulseRing size={44} radius={radii.card} color={colors.accent} />
+        <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
+          icon={(color) => <Icon name="stop" size={21} color={color} />}
+          onPress={() => void command('stop')} />
+      </View>}
       {(!running || !!draft) &&
         <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
           icon={(color) => <Icon name="up" size={21} color={color} />}
@@ -178,7 +187,7 @@ export function AgentScreen({
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
-      <PairingSky />
+      <PairingSky breathing />
       <View style={consoleStyles.header}>
         <View style={consoleStyles.headerRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
@@ -206,6 +215,9 @@ export function AgentScreen({
               contentContainerStyle={consoleStyles.transcriptContent}
               keyExtractor={(_, index) => `${transcript?.epoch}:${(transcript?.omitted ?? 0) + index}`}
               renderItem={({ item }) => <ItemRow item={item} />}
+              ListFooterComponent={running && runningSince !== undefined ? (
+                <WorkingIndicator kind={workingKind(items)} since={runningSince} />
+              ) : undefined}
               ListEmptyComponent={!notice ? (
                 <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
               ) : undefined}
@@ -418,6 +430,7 @@ const consoleStyles = StyleSheet.create({
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
+  pulsing: { alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   prose: { color: colors.fg, ...font.regular, fontSize: 14, lineHeight: 21 },
   userBubble: {
