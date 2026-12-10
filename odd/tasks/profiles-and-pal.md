@@ -22,7 +22,7 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 | T2 | S1 S2 S6 | worker (desktop) — `remote-protocol.md` + desktop methods for model profiles (`get_profiles`, `profile_action`) | desktop 0114bf2e, 1b5910f9, 5271c84b |
 | T3 | S1 S2 S6 | worker (phone) — `src/protocol.ts` mirror, Cuenta with Cuentas / Perfiles de modelo tabs | f2baa54, c0d653b |
 | T4 | S3 S4 S6 | worker (desktop) — `pal` event + `pal_sprite` chunks | desktop 22b25080 |
-| T5 | S3 S4 S6 | phone — Pal in the chat header with raccoon fallback, after T4 | |
+| T5 | S3 S4 S6 | worker (phone) — Pal in the chat header with raccoon fallback | 82cdfc3 |
 | T6 | S7 S6 | worker (desktop) — `close_session {tabId}` through the close-tab path | desktop c502b780 |
 | T8 | S8 S6 | inline (phone) — jump-to-end button in `AgentScreen.tsx` | 77f2001 |
 | T7 | S7 S6 | phone — close action on each session in the Workspace drawer, with confirmation, after T6 | |
@@ -48,3 +48,4 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 - **L12** (evidence, T3): worker RED 16/16 failed, GREEN 16/16; parent rerun typecheck clean, 410/410 tests. expo-doctor 18/20: network timeout and react-native 0.88.1 vs 0.88.2, both pre-existing. Not tried on a device; export shares text via the Share sheet (no expo-sharing).
 - **L13** (evidence, T4): worker RED core 4 failed / app 3 failed, GREEN; cargo fmt, clippy 0 warnings, cargo test green. Protocol: event `pal {pal: Pal|null}`, request `pal_sprite {sprite, offset}` → `{data base64 ≤512 KiB, offset, total, mime}`; see desktop docs/remote-protocol.md `### Pal`.
 - **L14** (evidence, T6): `close_session {tabId}` → `{}`; `not_found` "No tab <id>"; `not_ready` for unsaved desktop edits ("This tab has unsaved changes on the desktop; close it there"); running agents close at once; last tab leaves an empty workspace, no dialog. Tests failed to compile first, then green; fmt, clippy, cargo test green.
+- **L15** (evidence, T5): worker RED 7 failed / 2 passed (raccoon-stays already held), GREEN 10/10; parent rerun typecheck clean, 420/420. Not tried on a device (extensionless cached WebP relies on the image loader sniffing bytes).
