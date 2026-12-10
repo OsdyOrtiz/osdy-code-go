@@ -55,6 +55,15 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **S37** (L37, L38): "el icono de las notificaciones queda super perqueno" + "me gustaria que estas salieran el icono tambien en la barra de notificaciones" — Android notifications use a dedicated 96×96 white-on-transparent notification icon (tight padding) with the brand accent color, shown in the status bar and the notification; configured through the expo-notifications plugin (native rebuild).
 - **S38** (L37, L39): "las notificaciones deberian caer en el idioma seleccionado" + "si toca los dos repos pero creale una rama primero en base al main" — register_push carries an optional `language` ("es" | "en", English fallback); the phone sends its selected language and re-registers when it changes; the desktop stores it per device and localizes the push body. Desktop work on branch `feat/push-language` from `main` (osdy-code-desktop); protocol doc first.
 
+- **S39** (L41): "faltaria tambein el chat un indicador de que un subagente o un job se esta ejecutando, podria ser algo asi: [Image 1]  que indique tarea, cambios en git, lo de lisha obvialo, 2/20 son los subagentes, el ojo es el estado de rdd y la flamita es el modo cuando esta en super yolo, asi como en osdy code desktop" (Image 1: "⌁ 1 en curso · ± 9 · [key] Lisha · [people] 1/20 · [eye-off] · [flame]") — the chat shows a desktop-style status strip: running jobs ("N en curso", activity icon), git changes count (± N), subagents running/limit (people icon, "1/20"), RDD state (eye on / eye-off), and a flame when the permission mode is Super YOLO; no account item. Jobs/subagents/git/RDD come from the existing simulated sources (marked simulated); the mode is real.
+
+- **S40** (L42): "en la pantalla de Inicio faltaria lo de Sub Agentes que tambien lo tenemos en Osdy Code Desktop" — Inicio summary adds a "Subagentes" / "Subagents" count (desktop badge "{n} subagentes", L36) = agents with light subagents; the four cards must fit at ~330 dp (e.g. 2×2 grid or compact cards).
+
+- **S41** (L43): "hay algo que no me gusta donde colocaste la info de la rama.. lo podriamos dejar en la parte inferior del panel derecho" — the branch pill leaves the composer and sits at the bottom of the right AgentPanel (always visible there, below the tab content).
+- **S42** (L43): "tambien agregales animacion mas smoth cuando se abren esos paneles en el chat" — the right AgentPanel and the left WorkspaceDrawer open and close smoothly: eased slide (e.g. ~300 ms ease-out cubic or a soft spring) with the dim scrim fading in/out, and an animated close before unmounting (scrim tap, close button, Android back). Native driver only for transform/opacity; reduced motion keeps instant show/hide.
+
+- **S43** (L44, L45): "ok si todo esta bien, creo que lo que hariamos seria hacer un listado de todas las cosas que estan simuladas y hacerlas ya reales" + phases chosen "Por fases, empezando por la 1" + desktop branch "Seguir sobre feat/push-language". Inventory and desktop sources in L46. Phase 1 (read-only, live state): subagents (status, model, last step, bounded output; limit only if the desktop has one), background jobs (label/command, status, timestamps, exit code, bounded output tail on request), and the agent todo list (TodoIsland tasks with status and note) become real over the remote protocol (protocol doc first, desktop on feat/push-language, then the app), replacing src/preview/activity.ts and src/preview/todos.ts and removing their "Simulado" marks.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -73,6 +82,10 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
+| T28 | S43 | F1 desktop worker (feat/push-language) → app worker — live subagents, jobs, todos | |
+| T27 | S43 | inventory + plan | |
+| T26 | S41 S42 | worker — branch pill to the panel bottom, smooth panel/drawer open-close | |
+| T25 | S39 S40 | worker after T24 app worker — chat status strip like the desktop + Subagentes card on Inicio | |
 | T24 | S37 S38 | worker (mobile) + worker (desktop repo, branch feat/push-language) | |
 | T23 | S31 S32 S33 S34 S35 S36 | explore → worker — Inicio cards/labels, folder chip, greetings, no streaming line, branch indicator | b9d0a92 |
 | T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | a46157d |
@@ -125,3 +138,9 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L38** (user): "me gustaria que estas salieran el icono tambien en la barra de notificaciones ? o no salen porque no tenemos el apk de verdad verdar?"
 - **L39** (user): "si toca los dos repos pero creale una rama primero en base al main" — desktop branch feat/push-language created from main (7c00dd4d). Explore: no notification icon configured (app.json:39-42; launcher artwork fallback); desktop push text hard-coded English in crates/core/src/remote/push.rs:15-32; register_push params only { expoToken } (mobile src/push.ts:3-5, protocol.ts:33).
 - **L40** (agent): T23 b9d0a92, 254/254; device: folder chip, 'Buenas, llegó el pijama.', En curso/En espera/Tareas, desktop card above EN CURSO; chat branch pill 'feat/desktop-parity-ui · Simulado', no streaming line.
+- **L41** (user): "faltaria tambein el chat un indicador de que un subagente o un job se esta ejecutando, podria ser algo asi: [Image 1]  que indique tarea, cambios en git, lo de lisha obvialo, 2/20 son los subagentes, el ojo es el estado de rdd y la flamita es el modo cuando esta en super yolo, asi como en osdy code desktop"
+- **L42** (user): "en la pantalla de Inicio faltaria lo de Sub Agentes que tambien lo tenemos en Osdy Code Desktop"
+- **L43** (user): "hay algo que no me gusta donde colocaste la info de la rama.. lo podriamos dejar en la parte inferior del panel derecho.. tambien agregales animacion mas smoth cuando se abren esos paneles en el chat"
+- **L44** (user): "ok si todo esta bien, creo que lo que hariamos seria hacer un listado de todas las cosas que estan simuladas y hacerlas ya reales"
+- **L45** (user answers): order "Por fases, empezando por la 1 (recomendado)"; desktop branch "Seguir sobre feat/push-language".
+- **L46** (explore): F1 subagents `crates/pi-rpc/src/desktop_rpc.rs:1822` DesktopAgent (status/model/last_step; no start time or limit), output `desktop_rpc/output.rs:73`; jobs `desktop_rpc.rs:1874` DesktopJob (status, timestamps, exit code), `get_job_output` `output.rs:27`; todos `crates/app/src/features/session/state.rs:378` TodoIsland.tasks / `crates/core/src/tools.rs:131` TodoTask. F2 git `crates/core/src/git/status.rs:7` + `features/git/snapshot.rs:30`; folders `features/files/listing.rs:9,25`. F3 composer `session/state.rs:138,172`, `view/plan_limits.rs:75`, `session/rpc.rs:1087,1215`, `session/attachments.rs:1`. F4 accounts `features/osdy_gentle/package/src/account-store.ts:255,272,398`, `codex-usage.ts:150`; RDD `crates/pi-rpc/src/desktop_rpc/review.rs:1`. Remote protocol today exposes only aggregate lights (`docs/remote-protocol.md:116`).
