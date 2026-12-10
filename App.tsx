@@ -12,6 +12,7 @@ import { forgetWithPush, pushRegistrations } from './src/push';
 import type { PairingQr } from './src/qr';
 import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
+import { PairedScreen } from './src/screens/PairedScreen';
 import { PairingScreen } from './src/screens/PairingScreen';
 import { isDialogEvent, type Listen, type RemoteFrame } from './src/screens/remoteEvents';
 import { ScanScreen } from './src/screens/ScanScreen';
@@ -23,6 +24,8 @@ import { Intro } from './src/ui/Intro';
 type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
+  | { kind: 'paired'; name: string; id: string }
+  | { kind: 'pairingError'; name: string; error: 'saveFailed' | Extract<ConnectionStatus, `closed:${string}`> }
   | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
   | { kind: 'desktopPicker' | 'account' }
   | { kind: 'sessions'; workspace?: Pick<Workspace, 'id' | 'name'>; generation: number }
@@ -40,7 +43,7 @@ export default function App() {
   const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<'loadFailed' | 'saveFailed' | 'forgetFailed'>();
+  const [message, setMessage] = useState<'loadFailed' | 'forgetFailed'>();
   const [notificationsOff, setNotificationsOff] = useState(false);
   const [language, setAppLanguage] = useState<Language>(currentLanguage);
   const languageChosen = useRef(false);
@@ -180,7 +183,7 @@ export default function App() {
       const responseListener = Notifications.addNotificationResponseReceivedListener(({ actionIdentifier, notification }) => {
         const kind = notification.request.content.data?.kind;
         if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || (kind !== 'needs_you' && kind !== 'finished')) return;
-        if (pairing.current && writing.current) return; // Completing the save already returns to Desktops.
+        if (pairing.current && writing.current) return; // Let the save reach its outcome screen.
         closePairing();
         setDrawerOpen(false);
         setStack([root]);
@@ -297,7 +300,14 @@ export default function App() {
       onStatus: (status) => {
         state = { ...state, status };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
-        else if (pairing.current === connection) setStack([root, { kind: 'pairing', name, status }]);
+        else if (pairing.current === connection && !writing.current) {
+          if (status === 'closed:pairing_failed' || status === 'closed:revoked' || status === 'closed:unsupported_protocol') {
+            pairing.current = null;
+            setStack([root, { kind: 'pairingError', name, error: status }]);
+          } else {
+            setStack([root, { kind: 'pairing', name, status }]);
+          }
+        }
         updateConnection(connection, status);
       },
       onEvent: (frame) => dispatch(connection, frame),
@@ -320,14 +330,14 @@ export default function App() {
             savedId = id;
             showState(id, state);
             setDesktops(saved);
+            setStack([root, { kind: 'paired', name, id }]);
           } catch {
             if (pairing.current !== connection) return;
             connection.close();
-            setMessage('saveFailed');
+            setStack([root, { kind: 'pairingError', name, error: 'saveFailed' }]);
           } finally {
             if (pairing.current === connection) {
               pairing.current = null;
-              setStack([root]);
               setBusy(false);
             }
             writing.current = false;
@@ -430,6 +440,12 @@ export default function App() {
         {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
           screen.kind === 'pairing' ? (
             <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
+          ) : screen.kind === 'paired' ? (
+            <PairedScreen name={screen.name} status={states.get(screen.id)?.status ?? 'closed'}
+              onOpen={() => setStack([root, { kind: 'desktop', id: screen.id }])} />
+          ) : screen.kind === 'pairingError' ? (
+            <PairedScreen name={screen.name} error={screen.error === 'saveFailed' ? strings.saveFailed : strings.status[screen.error]}
+              onRetry={() => setStack([root, { kind: 'scan' }])} onCancel={back} />
           ) : desktop && connection && state ? (
             <DesktopScreen
               key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}

@@ -1,3 +1,4 @@
+import { PermissionStatus, useCameraPermissions } from 'expo-camera';
 import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import type { Connection } from '../../connection';
@@ -7,6 +8,11 @@ import { strings } from '../../strings';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
+import { PairingScreen } from '../PairingScreen';
+import { ScanScreen } from '../ScanScreen';
+
+jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions: jest.fn(),
+  PermissionStatus: { GRANTED: 'granted', DENIED: 'denied' } }));
 
 let mockWidth = 392;
 jest.mock('react-native', () => ({
@@ -352,6 +358,79 @@ test('Escritorios shows the hero and known status without changing open, forget,
   expect(onForget.mock.calls).toEqual([['p']]);
   expect(onPair).toHaveBeenCalledTimes(1);
   expect(request).not.toHaveBeenCalled();
+});
+
+test('empty Escritorios guides the first pairing and opens the scanner', () => {
+  const onPair = jest.fn();
+  act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+    notificationsOff={false} language="es" onLanguageChange={jest.fn()} onPair={onPair}
+    onForget={jest.fn()} onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Prepará', 'Escaneá', 'Confirmá', 'Aún no hay escritorios vinculados', 'Osdy Code Desktop → Acceso remoto',
+  ]));
+  press('Vincular un escritorio');
+  expect(onPair).toHaveBeenCalledTimes(1);
+});
+
+function cameraPermission(granted: boolean, canAskAgain = true) {
+  const request = jest.fn();
+  jest.mocked(useCameraPermissions).mockReturnValue([
+    { granted, canAskAgain, expires: 'never', status: granted ? PermissionStatus.GRANTED : PermissionStatus.DENIED }, request, jest.fn(),
+  ]);
+  return request;
+}
+
+test('scan asks for camera access and still lets the user cancel without opening the camera', () => {
+  const request = cameraPermission(false);
+  const onCancel = jest.fn();
+  const onPair = jest.fn();
+  act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Activá la cámara', strings.cameraPermission]));
+  expect(nodes('CameraView')).toHaveLength(0);
+  press(strings.allowCamera);
+  press(strings.cancel);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onPair).not.toHaveBeenCalled();
+
+  const denied = cameraPermission(false, false);
+  act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Cámara sin permiso', strings.cameraDenied]));
+  expect(texts()).not.toContain(strings.allowCamera);
+  expect(nodes('CameraView')).toHaveLength(0);
+  expect(denied).not.toHaveBeenCalled();
+});
+
+test('a rejected QR shows what went wrong; retry re-arms scanning with duplicate suppression', () => {
+  cameraPermission(true);
+  const onPair = jest.fn();
+  act(() => root.render(<ScanScreen onPair={onPair} onCancel={onBack} />));
+  expect(texts()).toEqual(expect.arrayContaining([strings.scanAim, strings.scanHint]));
+  const scan = () => nodes('CameraView')[0].props.onBarcodeScanned;
+  const qr = { host: '100.64.0.1', port: 47615, name: 'Mac', code: 'a'.repeat(43) };
+  const valid = { data: `osdy-remote://pair?v=1&host=${qr.host}&port=${qr.port}&name=${qr.name}&code=${qr.code}` };
+  act(() => { const read = scan(); read({ data: 'https://example.com/' }); read(valid); });
+  expect(onPair).not.toHaveBeenCalled();
+  expect(nodes('CameraView')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining(['Este no es un QR de vinculación', strings.qrError.not_osdy]));
+  press(strings.scanAgain);
+  expect(texts()).not.toContain(strings.qrError.not_osdy);
+  act(() => { const read = scan(); read(valid); read(valid); });
+  expect(onPair.mock.calls).toEqual([[qr]]);
+});
+
+test('pairing names the desktop, reports confirmation progress and still allows cancel before saving', () => {
+  const show = (saving: boolean) => act(() => root.render(
+    <PairingScreen name="Mac" status="connecting" saving={saving} onCancel={onBack} />));
+  show(false);
+  expect(texts()).toEqual(expect.arrayContaining(['Mac', 'Esperando confirmación', strings.confirm('Mac'), strings.status.connecting]));
+  expect(root.container.queryAll((node) => node.props.accessibilityRole === 'progressbar')).toHaveLength(1);
+  press(strings.cancel);
+  expect(onBack).toHaveBeenCalledTimes(1);
+  show(true);
+  expect(texts()).toContain(strings.saving);
+  const cancel = nodes('Pressable').find((node) => node.queryAll((child) => child.type === 'Text' && child.children.join('') === strings.cancel).length > 0);
+  expect(cancel?.props.disabled).toBe(true);
 });
 
 test('Inicio derives its summary from lights across the desktop, not running flags', async () => {

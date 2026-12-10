@@ -5,7 +5,9 @@ import App from '../../App';
 import { Connection, fitsUtf8, RemoteError } from '../connection';
 import type { Agent, Dialog, PermissionMode } from '../protocol';
 import { MAX_FRAME_BYTES } from '../protocol';
-import { listDesktops, readToken } from '../desktops';
+import { listDesktops, readToken, saveDesktop } from '../desktops';
+import { PairedScreen } from '../screens/PairedScreen';
+import { ScanScreen } from '../screens/ScanScreen';
 import { DesktopScreen } from '../screens/DesktopScreen';
 import { DesktopsScreen } from '../screens/DesktopsScreen';
 import { AgentScreen } from '../screens/AgentScreen';
@@ -20,7 +22,7 @@ jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(),
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }));
 jest.mock('react-native', () => ({ Button: 'Button', Pressable: 'Pressable', FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
-  ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android' }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
+  ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', Platform: { OS: 'android', constants: {} }, StatusBar: {}, SafeAreaView: 'SafeAreaView',
   AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: (s: unknown) => s, hairlineWidth: 0.5 }, useWindowDimensions: jest.fn() }));
 jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));
@@ -29,7 +31,7 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeArea
 jest.mock('../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));
-jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
+jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture'), saveDesktop: jest.fn() }));
 jest.mock('../screens/DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
 jest.mock('../screens/PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));
 jest.mock('../screens/ScanScreen', () => ({ ScanScreen: 'ScanScreen' }));
@@ -306,25 +308,7 @@ test('App clears only the reconnecting desktop queue and rebuilds it from replay
   ];
   jest.mocked(listDesktops).mockResolvedValue(saved);
   jest.mocked(readToken).mockResolvedValue('fixture');
-  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
-  let slot = 0;
-  const hooks: unknown[] = [];
-  type Change = unknown | ((previous: unknown) => unknown);
-  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
-    const i = slot++;
-    if (!(i in hooks)) hooks[i] = initial;
-    return [hooks[i], (update: Change) => { hooks[i] = typeof update === 'function' ? update(hooks[i]) : update; }];
-  }) as typeof useState);
-  jest.mocked(useRef).mockImplementation(((initial: unknown) => {
-    const i = slot++;
-    if (!(i in hooks)) hooks[i] = { current: initial };
-    return hooks[i];
-  }) as typeof useRef);
-  const mounted: ReturnType<Parameters<typeof useEffect>[0]>[] = [];
-  jest.mocked(useEffect).mockImplementation((effect) => { mounted.push(effect()); });
-  const render = () => { slot = 0; return App(); };
-  render();
-  jest.mocked(useEffect).mockImplementation(() => {});
+  const { render, mounted } = mountApp();
   await flush();
   const [a, b] = Socket.all;
   a.opened();
@@ -349,6 +333,71 @@ test('App clears only the reconnecting desktop queue and rebuilds it from replay
   desktops().onOpen('B');
   expect(title()).toBe('Only on Two');
   for (const cleanup of mounted) cleanup?.();
+});
+
+function mountApp() {
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  let slot = 0;
+  const hooks: unknown[] = [];
+  type Change = unknown | ((previous: unknown) => unknown);
+  jest.mocked(useState).mockImplementation(((initial?: unknown) => {
+    const i = slot++;
+    if (!(i in hooks)) hooks[i] = initial;
+    return [hooks[i], (update: Change) => { hooks[i] = typeof update === 'function' ? update(hooks[i]) : update; }];
+  }) as typeof useState);
+  jest.mocked(useRef).mockImplementation(((initial: unknown) => {
+    const i = slot++;
+    if (!(i in hooks)) hooks[i] = { current: initial };
+    return hooks[i];
+  }) as typeof useRef);
+  const mounted: ReturnType<Parameters<typeof useEffect>[0]>[] = [];
+  jest.mocked(useEffect).mockImplementation((effect) => { mounted.push(effect()); });
+  const render = () => { slot = 0; return App(); };
+  render();
+  jest.mocked(useEffect).mockImplementation(() => {});
+  return { render, mounted };
+}
+
+test.each(['linked', 'rejected', 'save failed'] as const)('App pairing outcome: %s', async (result) => {
+  jest.mocked(listDesktops).mockResolvedValue([]);
+  const desktop = { id: 'd', name: 'Mac', host: '100.64.0.1', port: 47615 };
+  const { render, mounted } = mountApp();
+  const screen = (type: unknown) => find(render(), (node) => node.type === type);
+  const scan = () => screen(ScanScreen)?.props as unknown as Parameters<typeof ScanScreen>[0];
+  try {
+    await flush();
+    const select = screen(DesktopsScreen)?.props as unknown as Parameters<typeof DesktopsScreen>[0];
+    select.onPair();
+    scan().onPair({ name: desktop.name, host: desktop.host, port: desktop.port, code: 'fixture' });
+    const socket = Socket.last;
+    socket.onopen!();
+    if (result === 'rejected') socket.onclose!({ code: 1006 });
+    else {
+      if (result === 'save failed') jest.mocked(saveDesktop).mockRejectedValueOnce(new Error('storage unavailable'));
+      else jest.mocked(listDesktops).mockResolvedValue([desktop]);
+      socket.receive({ id: '1', result: { token: 'token', device: { id: 'd' }, desktop: { name: 'Mac', version: '1' } } });
+    }
+    await flush();
+    expect(screen(DesktopScreen)).toBeUndefined();
+    expect(jest.mocked(saveDesktop).mock.calls).toEqual(result === 'rejected' ? [] : [[desktop, 'token']]);
+    const welcome = screen(PairedScreen);
+    expect(welcome).toBeDefined();
+    const content = PairedScreen(welcome!.props as unknown as Parameters<typeof PairedScreen>[0]);
+    if (result === 'linked') {
+      press(content, 'Abrir escritorio');
+      expect(screen(DesktopScreen)?.props).toMatchObject({ name: 'Mac', status: 'connected', selectedAgent: undefined, showDesktops: false });
+    } else {
+      const error = result === 'rejected' ? strings.status['closed:pairing_failed'] : strings.saveFailed;
+      expect(find(content, (node) => node.type === 'Text' && node.props?.children === error)).toBeDefined();
+      press(content, 'Volver a escanear');
+      expect(screen(ScanScreen)).toBeDefined();
+      expect(Socket.all).toHaveLength(1);
+      scan().onPair({ name: desktop.name, host: desktop.host, port: desktop.port, code: 'new-fixture' });
+      expect(Socket.all).toHaveLength(2);
+    }
+  } finally {
+    for (const cleanup of mounted) cleanup?.();
+  }
 });
 
 test('prompt rejects JSON escaping growth despite passing the raw text cap', () => {

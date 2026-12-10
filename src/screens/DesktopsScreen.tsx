@@ -11,7 +11,7 @@ import { GlyphWordmark } from '../ui/brand/GlyphWordmark';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, radii, spacing, typeSize } from '../ui/theme';
+import { colors, mono, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 const statusColor: Record<ConnectionStatus, string> = {
@@ -47,16 +47,30 @@ export function DesktopsScreen({
   const empty = !loading && !message && !desktops.length;
   return (
     <ScrollView contentContainerStyle={local.content}>
-      <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>
-      <View style={local.hero}>
+      {empty ? <>
+        <View style={local.top}>
+          <Icon name="monitor" size={20} color={colors.wordmarkOsdy} />
+          <Text accessibilityRole="header" style={local.topTitle}>{strings.desktops}</Text>
+          <Text style={[local.eyebrow, local.topMeta]}>{strings.pairingLabel}</Text>
+        </View>
+        <View style={local.steps}>
+          {strings.pairingSteps.map((step, index) => (
+            <View style={local.step} key={step}>
+              <Text accessible={false} style={[local.stepNumber, index === 0 && local.currentNumber]}>0{index + 1}</Text>
+              <Text style={[local.stepLabel, index === 0 && local.currentStep]}>{step}</Text>
+            </View>
+          ))}
+        </View>
+      </> : <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>}
+      <View style={[local.hero, empty && local.firstHero]}>
         <View accessible accessibilityLabel={strings.title} style={local.brand}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={local.brand}>
-            <Badge size={120} />
-            <GlyphWordmark width={200} visibleGlyphs={wordmarkGlyphs.length} />
+            <Badge size={empty ? 100 : 120} />
+            <GlyphWordmark width={empty ? 210 : 200} visibleGlyphs={wordmarkGlyphs.length} />
           </View>
         </View>
         <View style={local.tagline}>
-          {strings.desktopTagline.map((line) => <Text key={line} style={local.taglineText}>{line}</Text>)}
+          {strings.desktopTagline.map((line) => <Text key={line} style={[local.taglineText, empty && local.amberTagline]}>{line}</Text>)}
         </View>
       </View>
       {message && <Glass style={local.pane}>
@@ -103,7 +117,15 @@ export function DesktopsScreen({
           </View>
         );
       })}
-      {empty && <Text style={local.empty}>{strings.empty}</Text>}
+      {empty && <View style={local.instructions}>
+        <Text style={local.eyebrow}>{strings.pairingFirst}</Text>
+        <Text accessibilityRole="header" style={local.heading}>{strings.empty}</Text>
+        <Text style={styles.text}>{strings.pairingIntro}</Text>
+        <Glass style={local.guide}>
+          <Text style={local.guideTitle}>{strings.pairingGuide}</Text>
+          <Text style={styles.text}>{strings.pairingGuideHint}</Text>
+        </Glass>
+      </View>}
       <Pressable accessibilityRole="button" accessibilityLabel={strings.pair} accessibilityState={{ disabled }}
         disabled={disabled} onPress={onPair}
         style={({ pressed }) => [local.cta, (pressed || disabled) && local.disabled]}>
@@ -167,7 +189,24 @@ const local = StyleSheet.create({
   forgetLabel: { textAlign: 'center', color: colors.muted, fontSize: typeSize.caption, fontWeight: '600' },
   pressed: { backgroundColor: colors.hover },
   disabled: { opacity: 0.6 },
-  empty: { textAlign: 'center', color: colors.muted, fontSize: typeSize.label },
+  top: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
+  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '800' },
+  topMeta: { color: colors.muted, flexShrink: 1 },
+  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: typeSize.caption, fontWeight: '700',
+    letterSpacing: 1, textTransform: 'uppercase' },
+  steps: { flexDirection: 'row', borderBottomColor: colors.border, borderBottomWidth: 1, paddingBottom: spacing.lg },
+  step: { flex: 1, alignItems: 'center', gap: spacing.xs },
+  stepNumber: { overflow: 'hidden', minWidth: 26, padding: spacing.xs, borderRadius: radii.pill, textAlign: 'center',
+    color: colors.fg, backgroundColor: colors.raised, fontFamily: mono, fontSize: typeSize.small, fontWeight: '700' },
+  currentNumber: { backgroundColor: colors.accent, color: colors.onAccent },
+  stepLabel: { color: colors.muted, fontSize: typeSize.caption, textAlign: 'center' },
+  currentStep: { color: colors.accent, fontWeight: '700' },
+  firstHero: { gap: spacing.sm },
+  amberTagline: { color: colors.amber, fontSize: typeSize.label },
+  instructions: { gap: spacing.md },
+  guide: { padding: spacing.xl, gap: spacing.sm, borderLeftWidth: 2, borderLeftColor: colors.amber,
+    borderTopLeftRadius: 0, borderBottomLeftRadius: 0, marginTop: spacing.md },
+  guideTitle: { color: colors.amber, fontSize: typeSize.body, fontWeight: '800' },
   cta: { minHeight: 54, marginTop: spacing.lg, padding: spacing.lg, borderRadius: radii.pane, overflow: 'hidden',
     backgroundColor: colors.wordmarkOsdy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
