@@ -17,7 +17,7 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, spacing, typeSize } from '../ui/theme';
 import { PairingSky, PulseRing } from '../ui/brand/PairingArt';
 import { AgentPanel } from './AgentPanel';
 import { WorkingIndicator, workingKind } from './WorkingIndicator';
@@ -167,7 +167,7 @@ export function AgentScreen({
     <View style={consoleStyles.actions}>
       {running && <View style={consoleStyles.pulsing}>
         {/* While the agent answers, a soft ring keeps pinging from the stop button. */}
-        <PulseRing size={44} radius={radii.card} color={colors.accent} />
+        <PulseRing size={44} radius={22} color={colors.accent} />
         <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
           icon={(color) => <Icon name="stop" size={21} color={color} />}
           onPress={() => void command('stop')} />
