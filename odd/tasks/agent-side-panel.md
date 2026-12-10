@@ -19,6 +19,11 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **S11** (L8): "tambien trataria mas el contenido de esta pantalla como que fuera un chat, una conversacion con burbujas de texto" — user and assistant messages render as chat bubbles (user right, assistant left).
 - **S12** (L8, L9): "quiero tambien incluir esta funcionalidad en el chat [Tareas 2/3] que tenemos en osdy code desktop" + "simulado por ahora, pero fijate como es que funciona y como se ve en osdy code desktop" — a simulated todo island like desktop `crates/app/src/features/session/view/todo_island.rs`: floats at the top of the conversation only when tasks exist; collapsed pill (checklist tile, "Tareas", done/total, up to six progress bars, chevron; accent until all done, then success color; popover background, strong border, radius 19); tapping expands a scrolling list (max ~288 px) of one-line titles, optional notes, status badges done / in progress / blocked / dropped / pending, done titles struck through; "Simulado" chip. Protocol v1 does not send the list (L10).
 
+- **S13** (L12): "los modos esos que tienen normal , automatico , YOLO y Super YOLO te dije que lo metieras en el panel donde se selecciona el agente y su esfuerzo y alli tambien mete lo del rdd mejor y lo sacamos de cuenta" — the permission modes (real `set_permission_mode`, same auth for yolo modes) and the RDD toggle live inside the model/effort sheet; no permission chip in the composer bar; the RDD toggle leaves the Cuenta screen. Supersedes the S9 composer chip.
+- **S14** (L12): "podriamos poner que la app sea de pantalla completa osea que no se vea hora ni bateria del celular" — the status bar is hidden app-wide.
+- **S15** (L12): "no me termina de gustar el estilo chat tal vez solo colocarlo explicitamente en las respuestas del agente. y en otro color." — only the agent's text responses get a bubble, in a distinct color; thinking rows, tool rows and notices are not bubbled. Refines S11.
+- **S16** (L12): "el modelo en el estilo capsula lo dejaria  a la par del boton de adjuntar archivos.y dejaria siempre el boton de enviar a la derecha" — capsule order: attach, model·effort, then the tap-to-write area, and the send button at the right; the expanded composer keeps send/stop at the right too.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -30,7 +35,10 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T5 | S7 S8 S9 | worker B — composer capsule, merged model·effort, permission picker in composer (`src/features/composer/**`, `src/screens/PermissionPicker.tsx`) | |
 | T6 | S12 | worker C — simulated todo island component (`src/features/todos/**`, `src/preview/todos.ts`) | |
 | T7 | S9 S10 S11 S12 | integration — AgentScreen header/status line/bubbles, mount composer + island, bottom menu on agent (`AgentScreen.tsx`, `DesktopScreen.tsx`, `App.tsx`, console tests) | |
-| T8 | S6–S12 | device — folded + unfolded check | |
+| T8 | S6–S12 | device — folded + unfolded check (folded done, 6caf053) | |
+| T9 | S14 | inline — hide status bar (`App.tsx`) | |
+| T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
+| T11 | S13–S16 | device check | |
 
 ## Log
 
@@ -45,3 +53,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L9** (user answers): "tareas blah blah" = "La línea de estado de arriba"; header = "Solo mapache y panel"; todo island = "simulado por ahora, pero fijate como es que funciona y como se ve en osdy code desktop".
 - **L10** (explore): desktop todo island `crates/app/src/features/session/view/todo_island.rs:16` (collapsed 200 px wide / 36 px header, expanded up to 420 px, body max 288 px, radius 19, tile 22 px radius 7, centered under 800 px pane); source is the session feed todo section; remote protocol v1 does not send it. Desktop assistant prose is flat markdown; user messages are raised bubbles (rounded 2xl, max 560 px). PermissionPicker (`src/screens/PermissionPicker.tsx:14-20`) requests `set_permission_mode`, expands inline buttons, requires a `summary` prop today.
 - **L11** (agent): T7 commits dccffdc + a56d0b6. Device run (cover screen) found: native-driver crash in TodoIsland (opacity and maxHeight on the same view), island drawn above the panel scrim, capsule not returning after keyboard hide, crowded expanded composer. Fix worker hit quota after writing RED tests; fixed inline (- **L11** (agent): T7 commits dccffdc + a56d0b6. Device run (cover screen) found: native-driver crash in TodoIsland (opacity and maxHeight on the same view), island drawn above the panel scrim, capsule not returning after keyboard hide, crowded expanded composer. Fix worker hit quota after writing RED tests; fixed inline (6caf053), 225/225 tests, all four fixes observed on device. Unfolded check still pending.
+- **L12** (user): "los modos esos que tienen normal , automatico , YOLO y Super YOLO te dije que lo metieras en el panel donde se selecciona el agente y su esfuerzo y alli tambien mete lo del rdd mejor y lo sacamos de cuenta.. las tareas me gusta como quedan, podriamos poner que la app sea de pantalla completa osea que no se vea hora ni bateria del celular, no me termina de gustar el estilo chat tal vez solo colocarlo explicitamente en las respuestas del agente. y en otro color.  el modelo en el estilo capsula lo dejaria  a la par del boton de adjuntar archivos.y dejaria siempre el boton de enviar a la derecha"

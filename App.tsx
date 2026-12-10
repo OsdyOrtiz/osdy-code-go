@@ -460,7 +460,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <Backdrop />
-      <StatusBar style="light" />
+      {/* Full screen: the clock and battery stay out of the way (S14). */}
+      <StatusBar style="light" hidden />
       {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
         <SafeAreaView style={styles.app} edges={hasShell ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
           accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
