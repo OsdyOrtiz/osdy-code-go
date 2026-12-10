@@ -1,14 +1,16 @@
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
 import type { DesktopInfo } from '../protocol';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
+import type { Update } from '../update';
 import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
@@ -31,13 +33,14 @@ type Props = {
   busy: boolean;
   message?: string;
   notificationsOff: boolean;
+  update?: Update;
   onPair: () => void;
   onForget: (id: string) => void;
   onOpen: (id: string) => void;
 };
 
 export function DesktopsScreen({
-  desktops, states, currentDesktop, loading, busy, message, notificationsOff, onPair, onForget, onOpen,
+  desktops, states, currentDesktop, loading, busy, message, notificationsOff, update, onPair, onForget, onOpen,
 }: Props) {
   const { width } = useWindowDimensions();
   const firstTitleSize = Math.max(20, Math.min(26, 26 - (390 - width) / 10));
@@ -79,6 +82,10 @@ export function DesktopsScreen({
       </Glass>}
       {!empty && notificationsOff && <Glass style={local.pane}>
         <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.notificationsOff}</Text>
+      </Glass>}
+      {update && <Glass style={local.pane}>
+        <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.updateAvailable(update.tag)}</Text>
+        <Button variant="primary" title={strings.updateDownload} onPress={() => void Linking.openURL(update.url).catch(() => {})} />
       </Glass>}
       {loading && <Glass style={[local.pane, styles.badges]}>
         <Spinner />

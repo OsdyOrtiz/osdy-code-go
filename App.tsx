@@ -32,6 +32,7 @@ import { language as currentLanguage, setLanguage, strings, type Language } from
 import { Backdrop } from './src/ui/Backdrop';
 import { Intro } from './src/ui/Intro';
 import { font } from './src/ui/theme';
+import { checkForUpdate, type Update } from './src/update';
 
 const fonts = {
   [font.regular.fontFamily]: Inter_400Regular,
@@ -70,6 +71,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<'loadFailed' | 'forgetFailed'>();
   const [notificationsOff, setNotificationsOff] = useState(false);
+  const [update, setUpdate] = useState<Update>();
   const [language, setAppLanguage] = useState<Language>(currentLanguage);
   const languageChosen = useRef(false);
   const updateNotificationChannel = useRef<() => Promise<unknown>>(undefined);
@@ -435,6 +437,18 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return; // Releases ship Android APKs only.
+    let active = true;
+    // Lazy require, as for push: Jest's VM cannot run dynamic import.
+    void Promise.resolve().then(() => {
+      const { default: Constants } = require('expo-constants') as typeof import('expo-constants');
+      // The release workflow sets android.versionCode to the build number in the release tag.
+      return checkForUpdate(Constants.expoConfig?.android?.versionCode);
+    }).then((found) => { if (active) setUpdate(found); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
   const [showIntro, setShowIntro] = useState(true);
   const hasShell = !!(desktop && connection && state && screen.kind !== 'scan' && screen.kind !== 'pairing');
   function showShellTab(kind: 'account' | 'desktopPicker') {
@@ -447,7 +461,7 @@ export default function App() {
   const desktopsContent = (currentDesktop?: { id: string; tabCount?: number }) => (
     <DesktopsScreen
       desktops={desktops} states={states} loading={loading} busy={busy} currentDesktop={currentDesktop}
-      message={message && strings[message]} notificationsOff={notificationsOff}
+      message={message && strings[message]} notificationsOff={notificationsOff} update={update}
       onForget={(id) => void forget(id)}
       onOpen={(id) => {
         if (writing.current || states.get(id)?.status !== 'connected') return;

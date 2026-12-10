@@ -8,6 +8,8 @@ Android companion for [Osdy Code Desktop](https://github.com/OsdyOrtiz/osdy-code
 
 Every push to `main` builds a signed APK and publishes it under [Releases](https://github.com/OsdyOrtiz/osdy-code-go/releases) as `v<version>-build.<N>`. Install it on the phone (allow installs from unknown sources); newer builds install over older ones.
 
+On launch, release builds check the latest GitHub release and show a **New version available** notice on the Desktops screen with a download button when its build number is higher than theirs. Installing the APK is still up to the user; local dev builds skip the check.
+
 ## Development
 
 ```bash
