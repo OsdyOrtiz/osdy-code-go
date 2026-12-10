@@ -1,5 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
 import { AccountSettingsEntry } from '../features/account';
@@ -9,6 +9,7 @@ import { Badge } from '../ui/Brand';
 import { wordmarkGlyphs } from '../ui/brand/artwork';
 import { GlyphWordmark } from '../ui/brand/GlyphWordmark';
 import { InteractiveBadge } from '../ui/brand/InteractiveBadge';
+import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
@@ -136,11 +137,7 @@ export function DesktopsScreen({
         );
       })}
       {empty && <View style={local.instructions}>
-        <View style={local.pixels} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <PixelSprite path={pixelPaw} size={12} color={colors.accent} />
-          <PixelSprite path={pixelHeart} size={16} color={colors.amber} top />
-          <PixelSprite path={pixelPaw} size={12} color={colors.teal} />
-        </View>
+        <PixelTrio />
         <View style={local.firstHeading}>
           <Text style={local.eyebrow}>{strings.pairingEyebrow}</Text>
           <Text accessibilityRole="header" style={[local.firstTitle, { fontSize: firstTitleSize }]}>{strings.pairingWelcomeTitle}</Text>
@@ -153,36 +150,6 @@ export function DesktopsScreen({
       {!empty && !currentDesktop && <AccountSettingsEntry />}
     </ScrollView>
     </>
-  );
-}
-
-const pixelPaw = 'M2 0h2v2H2zM5 0h2v2H5zM0 2h2v2H0zM7 2h2v2H7zM3 4h3v1h1v2H6v1H3V7H2V5h1z';
-const pixelHeart = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
-
-function PixelSprite({ path, size, color, top }: { path: string; size: number; color: string; top?: boolean }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 9 9" style={top ? local.pixelTop : undefined}>
-      <Path d={path} fill={color} />
-    </Svg>
-  );
-}
-
-// design/go-pairing .phone: radial-gradient(ellipse at 50% 125%, sky3, sky2 33%, bg 68%).
-function PairingSky() {
-  return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={StyleSheet.absoluteFill}>
-      <Svg width="100%" height="100%">
-        <Defs>
-          <RadialGradient id="pairing-sky" cx="50%" cy="125%" rx="71%" ry="177%">
-            <Stop offset="0" stopColor={colors.sky[3]} />
-            <Stop offset="0.33" stopColor={colors.sky[2]} />
-            <Stop offset="0.68" stopColor={colors.bg} />
-          </RadialGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#pairing-sky)" />
-      </Svg>
-    </View>
   );
 }
 
@@ -216,8 +183,6 @@ const local = StyleSheet.create({
   firstHero: { gap: spacing.sm, paddingTop: spacing.lg, paddingBottom: 28 },
   firstBrand: { gap: spacing.sm },
   instructions: { flexGrow: 1, gap: 16 },
-  pixels: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  pixelTop: { alignSelf: 'flex-start' },
   firstHeading: { gap: 8, marginHorizontal: -spacing.xxl, paddingHorizontal: spacing.xxl, paddingVertical: 16,
     backgroundColor: colors.glass, borderColor: colors.glassBorder, borderTopWidth: 1, borderBottomWidth: 1 },
   eyebrow: { ...font.monoBold, color: colors.accent, fontSize: 12, lineHeight: 18,

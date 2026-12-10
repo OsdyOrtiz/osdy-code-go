@@ -605,3 +605,12 @@ test('the phone drawer can open a second idle agent in one started tab', async (
   press(idle.title);
   expect(onOpen).toHaveBeenCalledWith({ id: idle.id, title: idle.title });
 });
+
+test('the connected card uses the pairing sky, the interactive raccoon and the pixel trio', () => {
+  act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
+  expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
+  expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).toContain('Mapache: soltar huellitas y notas');
+  expect(nodes('Path').map(({ props }) => props.fill)).toEqual(expect.arrayContaining(['#bb9af7', '#e0af68', '#7dcfff']));
+  press('Abrir escritorio');
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});

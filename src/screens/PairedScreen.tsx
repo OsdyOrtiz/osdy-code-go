@@ -2,7 +2,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import { strings } from '../strings';
-import { Badge } from '../ui/Brand';
+import { InteractiveBadge } from '../ui/brand/InteractiveBadge';
+import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
@@ -13,13 +14,13 @@ type Props = { name: string } & (
   | { status: ConnectionStatus; onOpen: () => void }
   | { error: string; onCancel: () => void; onRetry: () => void }
 );
-const paw = 'M2 0h2v2H2zM5 0h2v2H5zM0 2h2v2H0zM7 2h2v2H7zM3 4h3v1h1v2H6v1H3V7H2V5h1z';
-const heart = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
 
 export function PairedScreen(props: Props) {
   const failed = 'error' in props;
   const action = failed ? strings.scanAgain : strings.pairingOpen;
   return (
+    <>
+    <PairingSky />
     <ScrollView contentContainerStyle={local.content}>
       <View style={local.header}>
         <Icon name="monitor" size={20} color={colors.wordmarkOsdy} />
@@ -27,13 +28,9 @@ export function PairedScreen(props: Props) {
         <Text style={[local.eyebrow, local.topMeta]}>{failed ? strings.pairingLabel : strings.pairingLinked}</Text>
       </View>
       <View style={local.middle}>
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={local.art}>
-          <Badge size={104} />
-          {!failed && <View style={local.pixels}>
-            <Svg width={12} height={12} viewBox="0 0 9 9"><Path fill={colors.accent} d={paw} /></Svg>
-            <Svg width={16} height={16} viewBox="0 0 9 9"><Path fill={colors.amber} d={heart} /></Svg>
-            <Svg width={12} height={12} viewBox="0 0 9 9"><Path fill="#74cbfd" d={paw} /></Svg>
-          </View>}
+        <View style={local.art}>
+          <InteractiveBadge size={104} />
+          {!failed && <PixelTrio align="center" />}
         </View>
         <Glass style={local.card}>
           <View style={local.tail} />
@@ -78,6 +75,7 @@ export function PairedScreen(props: Props) {
         {failed && <Button title={strings.cancel} variant="ghost" style={local.cancel} onPress={props.onCancel} />}
       </View>
     </ScrollView>
+    </>
   );
 }
 
