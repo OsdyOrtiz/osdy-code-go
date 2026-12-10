@@ -5,7 +5,8 @@ import {
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { activityCopy } from '../features/activity/copy';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
+  useLiveComposer,
 } from '../features/composer';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -232,7 +233,7 @@ export function AgentScreen({
     onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
     onEffortPress: () => composer.setSheet('effort'),
-    onUsagePress: () => composer.setSheet('usage'),
+    onUsagePress: () => composer.setSheet('usage'), usagePercent: planPercent(composerState?.plan),
   };
 
   return (
@@ -324,11 +325,14 @@ export function AgentScreen({
               agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
               onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
             />}
-            {showConversation && <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />}
+            {showConversation && <View testID="chat-status-row" style={consoleStyles.statusRow}>
+              {/* The context sits beside the running item, outside the strip's summary so it stays its own button. */}
+              <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
+              <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />
+            </View>}
             {showConversation && (
               <Glass style={consoleStyles.composer}>
                 <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
-                <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
                 <View testID="composer-input-row" style={consoleStyles.inputRow}>
                   <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
                     value={draft} editable={ready && !sending} onChangeText={setDraft} />
@@ -584,8 +588,10 @@ const consoleStyles = StyleSheet.create({
   railMark: { position: 'absolute', right: 6, width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { right: 4, width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   railTarget: { position: 'absolute', right: 0, width: 44, height: 44, marginTop: -21, zIndex: 2 },
-  statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
+  statusRow: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
     minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
+  statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
+    flexShrink: 1, minWidth: 0, gap: spacing.md },
   statusItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   statusJobs: { flexShrink: 1, minWidth: 0 },
   statusText: { ...font.mono, fontSize: 11 },

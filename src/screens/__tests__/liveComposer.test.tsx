@@ -109,6 +109,14 @@ const texts = () => all((node) => node.type === 'Text').map((node) => node.child
 const bar = () => all((node) => node.props.testID === 'composer-bar')[0];
 const barButtons = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
 const meter = () => all((node) => node.props.testID === 'context-meter')[0];
+const statusRow = () => all((node) => node.props.testID === 'chat-status-row')[0];
+const strip = () => all((node) => node.props.testID === 'chat-status-strip')[0];
+const usageButton = () => bar().queryAll((node) => node.type === 'Pressable' &&
+  String(node.props.accessibilityLabel).startsWith('Consumo'))[0];
+const nodeTexts = (node: Root['container']) => node.queryAll((child) => child.type === 'Text').map((child) => child.children.join(''));
+const arc = (node: Root['container']) => node.queryAll((child) => child.type === 'Circle' && child.props.strokeDasharray)[0]
+  ?.props.strokeDasharray;
+const ringArc = (percent: number) => `${2 * Math.PI * 13 * percent / 100} ${2 * Math.PI * 13}`;
 const sheetTexts = () => all((node) => node.type === 'Modal')
   .flatMap((modal) => modal.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')));
 const radios = () => all((node) => node.props.accessibilityRole === 'radio')
@@ -142,9 +150,9 @@ const openSlider = () => {
 
 test('a snapshot composer shows the real model, level, context meter and plan windows', () => {
   snapshot({ composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo: 42%', 'Enviar']);
   expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
-    .toEqual(['Claude Sonnet 4.5', '·', 'Medio']);
+    .toEqual(['Claude Sonnet 4.5', '·', 'Medio', '42%']);
 
   press('Modelo: Claude Sonnet 4.5');
   expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', true], ['GPT-5 · openai-codex', false], ['Local', false]]);
@@ -190,7 +198,7 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
 test('a patch with composer replaces it whole; a patch without it keeps it', () => {
   snapshot({ composer: realComposer });
   patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo: 42%', 'Enviar']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
   patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
   expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
@@ -263,7 +271,7 @@ test('the levels follow the model, and a model that does not think has no effort
   patch({ composer: { ...realComposer, model: local, thinkingLevels: undefined, thinkingLevel: undefined } });
   expect(sliders()).toHaveLength(0);
   expect(sheetTexts()).not.toContain('Esfuerzo');
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Local', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Local', 'Consumo: 42%', 'Enviar']);
 });
 
 test('compact asks first, sends the request and shows compacting while the desktop runs it', async () => {
@@ -314,21 +322,65 @@ test.each([
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
 });
 
-test('the context meter sits small above the input, outside the bar, and opens the context sheet', () => {
-  snapshot({ composer: realComposer });
-  const card = meter().parent!;
-  const inputRow = card.children.find((child) => typeof child !== 'string' && child.props.testID === 'composer-input-row');
-  expect(card.children.indexOf(meter())).toBeLessThan(card.children.indexOf(inputRow!));
-  expect(bar().queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
-  expect(meter().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Contexto', '26%']);
+test('the context sits in the status row beside the running item, as a ring and its percent, and opens the context sheet', () => {
+  snapshot({ composer: realComposer, activity: { subagents: [], todos: [], jobs: [
+    { id: 'job-1', label: 'npm test', status: 'running' },
+  ] } });
+  const row = statusRow();
+  expect(row.queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
+  // Right beside the running item, which leads the status strip.
+  expect(row.children.filter((child) => typeof child !== 'string')).toEqual([meter(), strip()]);
+  expect(nodeTexts(strip())[0]).toBe('1 en curso');
+  // No "Contexto" word: only the ring and the percent.
+  expect(nodeTexts(meter())).toEqual(['26%']);
+  expect(meter().queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+  expect(meter().props.accessibilityLabel).toBe('Contexto: 26%');
   expect(meter().props.hitSlop).toEqual({ top: 10, bottom: 10, left: 8, right: 8 });
+  // Nothing above the input any more.
+  const card = all((node) => node.props.testID === 'composer-input-row')[0].parent!;
+  expect(card.queryAll((node) => node.props.testID === 'composer-bar')).toHaveLength(1);
+  expect(card.queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
+  expect(nodeTexts(card)).not.toContain('Contexto');
   press('Contexto: 26%');
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Compactar conversación']));
 });
 
+test('the context item shows while nothing runs, with ~ for an estimate and – without a percent', () => {
+  snapshot({ composer: realComposer });
+  expect(statusRow().queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
+  expect(nodeTexts(meter())).toEqual(['26%']);
+  patch({ composer: { ...realComposer, context: { tokens: 1200, window: 200000, percent: 1, estimated: true } } });
+  expect(nodeTexts(meter())).toEqual(['~1%']);
+  patch({ composer: { ...realComposer, context: { tokens: 1200 } } });
+  expect(nodeTexts(meter())).toEqual(['–']);
+  expect(meter().props.accessibilityLabel).toBe('Contexto: –');
+});
+
+test('the usage ring shows the most-used plan window inside and fills to it', () => {
+  snapshot({ composer: { ...realComposer, plan: { windows: [{ label: 'A', percent: 9 }, { label: 'B', percent: 68 }] } } });
+  expect(usageButton().props.accessibilityLabel).toBe('Consumo: 68%');
+  expect(nodeTexts(usageButton())).toEqual(['68%']);
+  expect(arc(usageButton())).toBe(ringArc(68));
+  expect(usageButton().props.style({ pressed: false })).toEqual(expect.arrayContaining([
+    expect.objectContaining({ minWidth: 44, minHeight: 44 })]));
+  setLanguage('en');
+  patch({ composer: realComposer });
+  expect(barButtons()).toContain('Usage: 42%');
+});
+
+test('without plan data the usage ring is empty, with no number', () => {
+  snapshot({ composer: { ...realComposer, plan: undefined } });
+  expect(usageButton().props.accessibilityLabel).toBe('Consumo');
+  expect(nodeTexts(usageButton())).toEqual([]);
+  expect(arc(usageButton())).toBeUndefined();
+  patch({ composer: { ...realComposer, plan: { windows: [] } } });
+  expect(usageButton().props.accessibilityLabel).toBe('Consumo');
+  expect(nodeTexts(usageButton())).toEqual([]);
+});
+
 test('the usage button opens the usage sheet and leaves the context meter alone', () => {
   snapshot({ composer: realComposer });
-  press('Consumo');
+  press('Consumo: 42%');
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Consumo', 'Suscripción', 'Estadísticas locales']));
   expect(sentAfterSubscribe().map(({ method }) => method)).toEqual(['usage_stats']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
