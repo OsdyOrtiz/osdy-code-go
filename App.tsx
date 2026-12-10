@@ -430,12 +430,10 @@ export default function App() {
 
   const [showIntro, setShowIntro] = useState(true);
   const hasShell = !!(desktop && connection && state && screen.kind !== 'scan' && screen.kind !== 'pairing');
-  function showShellTab(kind: 'home' | 'account' | 'desktopPicker') {
+  function showShellTab(kind: 'account' | 'desktopPicker') {
     setStack((current) => {
       const index = current.findIndex((route) => route.kind === 'desktop');
-      if (index === -1) return current;
-      const home = current.slice(0, index + 1);
-      return kind === 'home' ? home : [...home, { kind }];
+      return index === -1 ? current : [...current.slice(0, index + 1), { kind }];
     });
   }
 
@@ -460,10 +458,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <Backdrop />
-      {/* Full screen: the clock and battery stay out of the way (S14). */}
-      <StatusBar style="light" hidden />
+      <StatusBar style="light" />
       {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
-        <SafeAreaView style={styles.app} edges={hasShell ? ['left', 'right'] : ['bottom', 'left', 'right']}
+        <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
           accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
           {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
             screen.kind === 'pairing' ? (
@@ -477,7 +474,7 @@ export default function App() {
             ) : desktop && connection && state ? (
               <DesktopScreen
                 key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
-                connection={connection} listen={listen} onBack={(destination) => destination === 'home' ? showShellTab('home') : back()}
+                connection={connection} listen={listen} onBack={back}
                 drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
                 showDesktops={screen.kind === 'desktopPicker'}
                 desktopsContent={(tabCount) => desktopsContent({ id: desktop.id, tabCount })}

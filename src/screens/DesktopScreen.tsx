@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Keyboard, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
@@ -39,7 +39,7 @@ type Props = DrawerOpener & {
   showAccount?: boolean;
   onAccount?: () => void;
   onCloseDrawer?: () => void;
-  onBack: (destination?: 'home') => void;
+  onBack: () => void;
   onDesktops?: () => void;
   onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
   onHistory?: (workspace: Pick<Workspace, 'id' | 'name'> | undefined, generation: number) => void;
@@ -54,7 +54,6 @@ export function DesktopScreen({
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
-  const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
   const generation = connection.generation;
   const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
   const agentWorkspace = selectedAgent && workspaces?.find(({ tabs }) =>
@@ -65,12 +64,6 @@ export function DesktopScreen({
   useLayoutEffect(() => {
     if (agent) seenAgent.current = selectedAgent;
   }, [agent, selectedAgent]);
-
-  useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
 
   useEffect(() => {
     setInventory(undefined);
@@ -149,7 +142,6 @@ export function DesktopScreen({
   }
 
   function selectTab(tab: ShellTab) {
-    if (selectedAgent && tab === 'home') { onBack('home'); return; }
     if (tab === shellTab) return;
     if (tab === 'account') onAccount?.();
     else if (tab === 'desktops') onDesktops?.();
@@ -213,7 +205,8 @@ export function DesktopScreen({
         <View style={[desktopStyles.frame, desktopStyles.clip]}>
           <SlideIn key={page} from={shown.page === page ? shown.from : 1}>{content}</SlideIn>
         </View>
-        {!keyboardVisible && <TabBar active={selectedAgent ? 'home' : shellTab} onSelect={selectTab} />}
+        {/* The chat uses the whole height; the bottom menu belongs to the shell tabs. */}
+        {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
       </View>
       {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
         currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}

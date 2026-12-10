@@ -363,19 +363,6 @@ test('resuming from agent history opens the resumed agent above history', async 
   }
 });
 
-test('Inicio from a resumed agent returns to desktop home instead of the preceding history route', async () => {
-  const { desktop, disconnect } = await openHistoryFromAgent();
-  try {
-    desktop().selectedHistory!.onResume({ id: 'resumed', title: session.title });
-    expect(desktop().selectedAgent?.id).toBe('resumed');
-    desktop().onBack('home');
-    expect(desktop().selectedAgent).toBeUndefined();
-    expect(desktop().selectedHistory).toBeUndefined();
-  } finally {
-    if (typeof disconnect === 'function') disconnect();
-  }
-});
-
 test('resuming from agent history without a ready agent returns to Desktop with a notice', async () => {
   const { desktop, disconnect } = await openHistoryFromAgent();
   try {

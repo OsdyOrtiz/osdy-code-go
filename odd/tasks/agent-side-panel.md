@@ -28,6 +28,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **S18** (L14): "llevate los elementos de la pantalla hasta arriba para aprobechar el espacio de la franja oscura que quedo" — with the status bar hidden, screens start at the top edge (no reserved top inset).
 - **S19** (L14, L15): "no estoy viendo los mensajes que yo te envio en el chat" + "perdon los mensajes si se ven pero diferenciemoslo mas" — the user's messages are visually distinct from the agent's answers (different color and treatment).
 
+- **S20** (L17): "me arrepenti de la pantalla completa, dejalo como antes y en el chat si mejor oculta el menu de abajo" — the status bar is visible again with the original top inset (reverts S14 and S18); the bottom menu is hidden on the agent screen (reverts the S10 bottom-menu part).
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -43,6 +45,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
+| T13 | S20 | inline — status bar back, no bottom menu in the chat | |
 | T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
 
 ## Log
@@ -63,3 +66,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L14** (user): "cambiemos del editor como capsula creo que no me gusto, llevate los elementos de la pantalla hasta arriba para aprobechar el espacio de la franja oscura que quedo,  y no estoy viendo los mensajes que yo te envio en el chat"
 - **L15** (user): "perdon los mensajes si se ven pero diferenciemoslo mas"
 - **L16** (agent): T12 inline (f5dbc67): capsule removed (ComposerCapsule deleted), SafeAreaView without the top edge, violet user bubbles; 225/225 tests; on device the header sits at the top, user bubble violet on the right, agent answers blue on the left, full composer.
+- **L17** (user): "me arrepenti de la pantalla completa, dejalo como antes y en el chat si mejor oculta el menu de abajo"

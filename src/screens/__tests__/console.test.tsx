@@ -656,32 +656,6 @@ test('the bottom tabs switch between Inicio, Historial, and Escritorios', async 
   expect(onBack).toHaveBeenCalledTimes(1);
 });
 
-test('the bottom tabs are available from an agent and hide while the keyboard is visible', async () => {
-  const onHistory = jest.fn();
-  const onDesktops = jest.fn();
-  const onAccount = jest.fn();
-  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
-    selectedAgent: agent, onDropDialog, onBack, onOpen, onHistory, onDesktops, onAccount };
-  const first = { ...workspace, id: 'first-workspace', name: 'Another workspace', tabs: [] };
-  request.mockResolvedValue({ workspaces: [first, workspace] });
-  await act(async () => root.render(<DesktopScreen {...props} />));
-  const tabs = () => nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab');
-  expect(tabs().map((node) => [node.props.accessibilityLabel, node.props.accessibilityState.selected]))
-    .toEqual([['Inicio', true], ['Historial', false], ['Escritorios', false], ['Cuenta', false]]);
-  emitKeyboard('keyboardDidShow');
-  expect(tabs()).toHaveLength(0);
-  emitKeyboard('keyboardDidHide');
-  expect(tabs()).toHaveLength(4);
-  press('Inicio');
-  press('Historial');
-  press('Escritorios');
-  press('Cuenta');
-  expect(onBack).toHaveBeenCalledWith('home');
-  expect(onHistory).toHaveBeenCalledWith({ id: workspace.id, name: workspace.name }, generation);
-  expect(onDesktops).toHaveBeenCalledTimes(1);
-  expect(onAccount).toHaveBeenCalledTimes(1);
-});
-
 test('the phone drawer can open a second idle agent in one started tab', async () => {
   mockWidth = 599;
   const idle: Agent = { ...other, title: 'Segundo agente inactivo' };
@@ -749,4 +723,12 @@ test('the user message bubble uses a different color and border from the agent a
   const style = (label: string) => Object.assign({}, ...[bubbleOf(label)?.props.style].flat().filter(Boolean));
   expect(style('Mi pedido')).toMatchObject({ alignSelf: 'flex-end', backgroundColor: 'rgba(187,154,247,0.26)', borderColor: 'rgba(187,154,247,0.6)' });
   expect(style('Respuesta')).toMatchObject({ alignSelf: 'flex-start', backgroundColor: 'rgba(122,162,247,0.12)' });
+});
+
+test('the chat hides the bottom menu; the shell tabs keep it', async () => {
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(), onDropDialog, onBack, onOpen };
+  await act(async () => root.render(<DesktopScreen {...props} selectedAgent={agent} />));
+  expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(false);
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(true);
 });
