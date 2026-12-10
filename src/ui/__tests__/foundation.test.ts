@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, useWindowDimensions } from 'react-native';
 import { styles } from '../../screens/styles';
 import { Backdrop } from '../Backdrop';
-import { Wordmark } from '../Brand';
 import { Button, IconButton } from '../Button';
 import { Chip } from '../Chip';
 import { Glass } from '../Glass';
@@ -134,28 +133,21 @@ function sceneText(node: unknown): string[] {
   return [];
 }
 
-test.each([Wordmark, Spinner])('%p only starts its animation when reduced motion is off', (Component) => {
+test('the spinner only starts its animation when reduced motion is off', () => {
   const start = jest.fn();
   const stop = jest.fn();
   jest.mocked(Animated.loop).mockReturnValue({ start, stop, reset: jest.fn() });
   jest.mocked(useRef).mockImplementation((current) => ({ current }));
   const setReducedMotion = jest.fn();
   jest.mocked(useState).mockReturnValue([true, setReducedMotion]);
-  Component({});
+  Spinner({});
   jest.mocked(useEffect).mock.calls[1][0]();
   expect(Animated.loop).not.toHaveBeenCalled();
 
   jest.mocked(useState).mockReturnValue([false, setReducedMotion]);
-  Component({});
+  Spinner({});
   const cleanup = jest.mocked(useEffect).mock.calls[3][0]();
   expect(start).toHaveBeenCalledTimes(1);
   cleanup?.();
   expect(stop).toHaveBeenCalledTimes(1);
-});
-
-test('the wordmark exposes the brand without reading the cursor aloud', () => {
-  jest.mocked(useState).mockReturnValue([true, jest.fn()]);
-  const wordmark = Wordmark({});
-  expect(wordmark.props.accessibilityLabel).toBe('Osdy Code');
-  expect(wordmark.props.children.at(-1).props).toMatchObject({ accessible: false, children: '_' });
 });

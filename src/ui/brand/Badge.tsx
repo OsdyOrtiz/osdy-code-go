@@ -30,6 +30,8 @@ const orbitDots = Array.from({ length: 11 }, (_, index) => {
   return { i, points };
 });
 
+const compactOrbitDots = orbitDots.filter(({ i }) => i <= 4);
+
 const Comet = memo(function Comet({ size, landed, phase, discY }: {
   size: number; landed: boolean; phase: Animated.Value; discY: Animated.AnimatedAddition;
 }) {
@@ -45,7 +47,7 @@ const Comet = memo(function Comet({ size, landed, phase, discY }: {
   const scale = size / 384;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {orbitDots.map(({ i, points }) => {
+      {(size <= 44 ? compactOrbitDots : orbitDots).map(({ i, points }) => {
         const track = (outputRange: number[]) => phase.interpolate({ inputRange: orbitSteps, outputRange });
         const x = track(points.map((point) => point.x * scale));
         const y = track(points.map((point) => point.y * scale));

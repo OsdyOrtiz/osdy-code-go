@@ -2,13 +2,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
-import { AccountSettingsEntry } from '../features/account';
 import type { DesktopInfo } from '../protocol';
 import { strings } from '../strings';
-import { Badge } from '../ui/Brand';
-import { wordmarkGlyphs } from '../ui/brand/artwork';
-import { GlyphWordmark } from '../ui/brand/GlyphWordmark';
-import { InteractiveBadge } from '../ui/brand/InteractiveBadge';
+import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
@@ -73,24 +69,10 @@ export function DesktopsScreen({
     <ScrollView contentContainerStyle={[local.content, empty && local.firstContent]}>
       {!empty && <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>}
       <View style={[local.hero, empty && local.firstHero]}>
-        {empty ? (
-          <View style={[local.brand, local.firstBrand]}>
-            <InteractiveBadge size={100} />
-            <View accessible accessibilityLabel={strings.title}>
-              <GlyphWordmark width={210} visibleGlyphs={wordmarkGlyphs.length} cursorMode="breathe" />
-            </View>
-          </View>
-        ) : <>
-          <View accessible accessibilityLabel={strings.title} style={local.brand}>
-            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={local.brand}>
-              <Badge size={120} />
-              <GlyphWordmark width={200} visibleGlyphs={wordmarkGlyphs.length} />
-            </View>
-          </View>
-          <View style={local.tagline}>
-            {strings.desktopTagline.map((line) => <Text key={line} style={local.taglineText}>{line}</Text>)}
-          </View>
-        </>}
+        <View style={[local.brand, empty && local.firstBrand]}>
+          <AnimatedLogo size={empty ? 100 : 120} interactive />
+          <AnimatedBanner width={empty ? 210 : 200} />
+        </View>
       </View>
       {message && <Glass style={local.pane}>
         <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
@@ -147,7 +129,6 @@ export function DesktopsScreen({
         {pairAction}
       </View>}
       {!empty && pairAction}
-      {!empty && !currentDesktop && <AccountSettingsEntry />}
     </ScrollView>
     </>
   );
@@ -159,8 +140,6 @@ const local = StyleSheet.create({
   heading: { ...styles.heading, ...font.extrabold, paddingHorizontal: spacing.xs },
   hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
   brand: { alignItems: 'center', gap: spacing.md },
-  tagline: { alignItems: 'center' },
-  taglineText: { color: colors.accent, fontSize: 17, ...font.extrabold, textAlign: 'center' },
   pane: { padding: spacing.lg, gap: spacing.md },
   desk: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingRight: spacing.sm, backgroundColor: colors.surface,
     borderRadius: radii.pane, borderColor: colors.border, borderWidth: 1 },

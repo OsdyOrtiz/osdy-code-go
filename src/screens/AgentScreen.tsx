@@ -11,7 +11,7 @@ import { createActivitySource } from '../preview/activity';
 import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
-import { Badge as AnimatedBadge } from '../ui/brand/Badge';
+import { AnimatedLogo } from '../ui/Brand';
 import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
@@ -185,7 +185,7 @@ export function AgentScreen({
           {/* The raccoon sits centered and keeps its idle bob and blinks (same badge as the intro). */}
           <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
             style={consoleStyles.headerBadge}>
-            <AnimatedBadge size={40} />
+            <AnimatedLogo size={40} />
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
             accessibilityState={{ expanded: panelOpen }} onPress={() => setPanelOpen(true)} style={consoleStyles.headerButton}>

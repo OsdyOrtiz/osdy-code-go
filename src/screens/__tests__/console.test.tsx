@@ -13,6 +13,7 @@ import { colors } from '../../ui/theme';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
+import { HomeScreen } from '../HomeScreen';
 import { PairedScreen } from '../PairedScreen';
 import { PairingScreen } from '../PairingScreen';
 import { ScanScreen } from '../ScanScreen';
@@ -56,7 +57,6 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', S
   useSafeAreaInsets: () => ({ bottom: 12 }) }));
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse',
   Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Stop: 'Stop' }));
-jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
 jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
@@ -100,6 +100,7 @@ afterEach(() => {
 });
 
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
+const brand = (kind: 'logo' | 'banner') => nodes('View').filter(({ props }) => props.testID === `animated-${kind}`);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
 function press(label: string) {
   const targets = nodes('Pressable').filter((node) => node.props.accessibilityLabel === label ||
@@ -450,6 +451,59 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
   expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
 });
 
+test.each([
+  ['es', 4, '¿Desvelo o despliegue?'], ['es', 5, 'Buen día, ¿café o código?'],
+  ['es', 11, 'Buen día, ¿café o código?'], ['es', 12, 'Buenas, ¿merge o almuerzo?'],
+  ['es', 18, 'Buenas, ¿merge o almuerzo?'], ['es', 19, 'Buenas noches, guarda ese diff.'],
+  ['es', 22, 'Buenas noches, guarda ese diff.'], ['es', 23, '¿Desvelo o despliegue?'],
+  ['en', 4, 'Up late or deploying?'], ['en', 5, 'Morning! Coffee or code?'],
+  ['en', 11, 'Morning! Coffee or code?'], ['en', 12, 'Afternoon! Did lunch merge?'],
+  ['en', 18, 'Afternoon! Did lunch merge?'], ['en', 19, 'Evening! Save that diff.'],
+  ['en', 22, 'Evening! Save that diff.'], ['en', 23, 'Up late or deploying?'],
+] as const)('Inicio uses the %s greeting pool at %i:00 on a narrow screen', (lang, hour, greeting) => {
+  mockWidth = 330;
+  setLanguage(lang);
+  jest.setSystemTime(new Date(2026, 0, 1, hour));
+  jest.spyOn(Math, 'random').mockReturnValue(0);
+  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} loadFailed={false}
+    dialogs={new Map()} onDropDialog={onDropDialog} onOpen={onOpen} />));
+  const headings = nodes('Text').filter(({ props }) => props.accessibilityRole === 'header');
+  expect(headings.map(({ children }) => children.join(''))).toEqual([greeting]);
+});
+
+test('Inicio picks once per mount and leaves the workspace chip in charge of its own press', () => {
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+  jest.setSystemTime(new Date(2026, 0, 1, 8));
+  const show = (name: string, key = 'first') => act(() => root.render(<HomeScreen key={key}
+    name={name} status="connected" connection={connection} loadFailed={false} dialogs={new Map()}
+    onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
+  show('Mac');
+  expect(texts()).toContain('Buen día, ¿café o código?');
+  random.mockReturnValue(.99);
+  jest.setSystemTime(new Date(2026, 0, 1, 20));
+  show('MacBook');
+  expect(texts()).toContain('Buen día, ¿café o código?');
+  show('MacBook', 'next');
+  expect(texts()).toContain('Buenas noches, que pase CI.');
+  expect(brand('logo')).toHaveLength(2);
+  expect(brand('banner')).toHaveLength(0);
+  const chip = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.switchWorkspace);
+  expect(chip?.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(1);
+  expect(chip?.queryAll(({ type }) => type === 'Pressable')).toHaveLength(0);
+  press(strings.switchWorkspace);
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+});
+
+test('Escritorios with a saved desktop but no active desktop has no tagline or account entry', () => {
+  act(() => root.render(<DesktopsScreen desktops={[{ id: 'd', name: 'Mac', host: '100.64.0.1', port: 47615 }]}
+    states={new Map()} loading={false} busy={false} notificationsOff={false}
+    onPair={jest.fn()} onForget={jest.fn()} onOpen={onOpen} />));
+  expect(texts().filter((line) => ['Conocimiento de Senior,', 'Corazón de Junior', 'Osdy Gentle · RDD'].includes(line))).toEqual([]);
+  expect(nodes('Pressable').some(({ props }) => props.accessibilityLabel === 'Osdy Gentle · RDD')).toBe(false);
+  expect(brand('logo')).toHaveLength(1);
+  expect(brand('banner')).toHaveLength(1);
+});
+
 test('Escritorios shows the hero and known status without changing open, forget, or pair', () => {
   const onForget = jest.fn();
   const onPair = jest.fn();
@@ -464,7 +518,7 @@ test('Escritorios shows the hero and known status without changing open, forget,
   ])} loading={false} busy={false} notificationsOff={false}
     onPair={onPair} onForget={onForget} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining([
-    'Conocimiento de Senior,', 'Corazón de Junior', 'Conectado · 2 pestañas', 'Conectado', 'Sin conexión',
+    'Conectado · 2 pestañas', 'Conectado', 'Sin conexión',
   ]));
   press('MacBook');
   const forget = nodes('Pressable').find((node) => node.props.accessibilityRole === 'button' &&
@@ -495,6 +549,8 @@ test('empty Escritorios guides the first pairing and opens the scanner', () => {
   </AppSettingsProvider>));
   const eyebrow = nodes('Text').find((node) => node.children.join('') === 'SIN ESCRITORIOS VINCULADOS');
   const title = nodes('Text').find((node) => node.children.join('') === 'Del escritorio al teléfono');
+  expect(brand('logo')).toHaveLength(1);
+  expect(brand('banner')).toHaveLength(1);
   expect(eyebrow?.props.style).toMatchObject({ fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1.08 });
   expect(title?.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: 'Inter_700Bold' }), { fontSize: 26 }]));
   expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).not.toContain('Ajustes');
@@ -541,6 +597,7 @@ test('scan asks for camera access and still lets the user cancel without opening
   act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
   expect(texts()).toEqual(expect.arrayContaining(['Activá la cámara', 'Permití el acceso a la cámara para escanear el QR de vinculación.']));
   expect(nodes('CameraView')).toHaveLength(0);
+  expect(brand('logo')).toHaveLength(0);
   press(strings.allowCamera);
   press(strings.cancel);
   expect(request).toHaveBeenCalledTimes(1);
@@ -560,6 +617,7 @@ test('a rejected QR shows what went wrong; retry re-arms scanning with duplicate
   const onPair = jest.fn();
   act(() => root.render(<ScanScreen onPair={onPair} onCancel={onBack} />));
   expect(texts()).toEqual(expect.arrayContaining([strings.scanAim, 'Abrí Acceso remoto en Osdy Code Desktop y mostrá el QR de vinculación.']));
+  expect(brand('logo')).toHaveLength(1);
   const scan = () => nodes('CameraView')[0].props.onBarcodeScanned;
   const qr = { host: '100.64.0.1', port: 47615, name: 'Mac', code: 'a'.repeat(43) };
   const valid = { data: `osdy-remote://pair?v=1&host=${qr.host}&port=${qr.port}&name=${qr.name}&code=${qr.code}` };
@@ -704,6 +762,9 @@ test('the phone drawer can open a second idle agent in one started tab', async (
   await act(async () => root.render(<DesktopScreen drawerOpen name="Desktop" status="connected"
     connection={connection} listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
     onBack={onBack} onOpen={onOpen} />));
+  const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+  expect(drawer?.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(1);
+  expect(drawer?.queryAll(({ props }) => props.testID === 'animated-banner')).toHaveLength(1);
   press(idle.title);
   expect(onOpen).toHaveBeenCalledWith({ id: idle.id, title: idle.title });
 });
@@ -711,6 +772,7 @@ test('the phone drawer can open a second idle agent in one started tab', async (
 test('the connected card uses the pairing sky, the interactive raccoon and the pixel trio', () => {
   act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
   expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
+  expect(brand('logo')).toHaveLength(1);
   expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).toContain('Mapache: soltar huellitas y notas');
   expect(nodes('Path').map(({ props }) => props.fill)).toEqual(expect.arrayContaining(['#bb9af7', '#e0af68', '#7dcfff']));
   press('Abrir escritorio');
@@ -825,9 +887,10 @@ test('the header centers the animated raccoon and keeps larger workspace and pan
   const button = (label: string) => nodes('Pressable').find((node) => node.props.accessibilityLabel === label)!;
   const workspace = button(strings.switchWorkspace);
   const panel = button(strings.openAgentPanel);
-  expect(workspace.queryAll((node) => node.type === 'Badge')).toHaveLength(0);
+  expect(workspace.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(0);
   for (const node of [workspace, panel]) expect(node.props.style).toMatchObject({ width: 52, height: 52 });
-  const badges = nodes('Badge').filter((node) => node.props.size === 40);
+  const badges = brand('logo');
   expect(badges).toHaveLength(1);
+  expect(badges[0].queryAll((node) => node.type === 'Badge').map(({ props }) => props.size)).toEqual([40]);
   expect(badges[0].parent?.props.style).toMatchObject({ position: 'absolute', alignItems: 'center' });
 });

@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { parsePairingQr, type PairingQr, type QrFailure } from '../qr';
 import { strings } from '../strings';
-import { Badge } from '../ui/Brand';
+import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
@@ -58,7 +58,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
                 <Path strokeWidth={0.5} opacity={0.55} d="M10 50h80" />
               </Svg>
             </View>
-            <View style={local.peek}><Badge size={72} /></View>
+            <View style={local.peek}><AnimatedLogo size={72} /></View>
           </View>
         </View>
       )}

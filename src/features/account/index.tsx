@@ -38,31 +38,6 @@ export function AccountSwitcher({ source = accountPreview, showRdd = false }: Ac
   );
 }
 
-export function AccountSettingsEntry() {
-  const { accounts, rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
-  const [open, setOpen] = useState(false);
-  const active = accounts.find((account) => account.active);
-  const t = accountCopy();
-  return (
-    <>
-      <Pressable accessibilityRole="button" accessibilityLabel="Osdy Gentle · RDD"
-        accessibilityHint={[active?.label, rdd.enabled ? t.reviewOn : t.reviewOff, t.simulated].filter(Boolean).join(' · ')}
-        accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.entry, pressed && styles.pressed]}>
-        <View style={styles.row}>
-          <Text style={styles.label}>Osdy Gentle · RDD</Text>
-          <Chip label={t.simulated} tone="need" />
-        </View>
-        <View style={styles.row}>
-          {active && <Text style={styles.note}>{active.label}</Text>}
-          <Chip label={rdd.enabled ? t.reviewOn : t.reviewOff} tone={rdd.enabled ? 'ok' : 'idle'} />
-        </View>
-      </Pressable>
-      <AccountSettingsSheet visible={open} onClose={() => setOpen(false)} />
-    </>
-  );
-}
-
 const OpenAppSettings = createContext<(() => void) | null>(null);
 
 export function AppSettingsProvider({ language, onLanguageChange, children }: {
@@ -251,10 +226,6 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs,
     backgroundColor: colors.surface, minWidth: 44, maxWidth: '100%', minHeight: 44,
     paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill,
-  },
-  entry: {
-    minWidth: 44, minHeight: 44, padding: spacing.md, gap: spacing.sm,
-    backgroundColor: colors.surface, borderRadius: radii.card,
   },
   pressed: { backgroundColor: colors.hover },
   scrim: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.44)' },

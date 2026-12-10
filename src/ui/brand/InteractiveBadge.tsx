@@ -38,6 +38,7 @@ export function InteractiveBadge({ size, language = appLanguage, artStyle, onLoa
         if (reduced) return;
         const hopTime = landedOn === undefined ? Infinity : Date.now() - landedOn;
         setBurst((previous) => ({ id: (previous?.id ?? 0) + 1, hopTime }));
+        setWinkKey((key) => key + 1);
       }}
       onPressOut={() => { if (!reduced) setWinkKey((key) => key + 1); }}>
       <Animated.View pointerEvents="none" {...decorative} style={artStyle}>

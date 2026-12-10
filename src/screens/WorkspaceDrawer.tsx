@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ConnectionStatus } from '../connection';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
-import { Badge } from '../ui/Brand';
+import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Icon } from '../ui/Icon';
 import { colors, font } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
@@ -57,8 +57,8 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       <Pressable accessibilityRole="button" accessibilityLabel={strings.closeDrawer} onPress={onClose} style={styles.dim} />
       <Animated.View style={[styles.panel, { transform: [{ translateX: slide }] }]}>
         <View style={styles.header}>
-          <Badge size={44} />
-          <Text accessibilityRole="header" style={styles.wordmark}>Osdy <Text style={styles.code}>Code</Text><Text style={styles.cursor}>_</Text></Text>
+          <AnimatedLogo size={44} />
+          <AnimatedBanner width={124} heading />
         </View>
         <Pressable accessibilityRole="button" onPress={onDesktops} style={styles.desktop}>
           <Icon name="monitor" size={18} color={colors.wordmarkOsdy} />
@@ -161,8 +161,6 @@ const styles = StyleSheet.create({
   panel: { width, maxWidth: '92%', height: '100%', backgroundColor: colors.panel, borderRightWidth: 1,
     borderColor: colors.glassBorder, elevation: 16 },
   header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 14, gap: 10, flexDirection: 'row', alignItems: 'center' },
-  wordmark: { color: colors.wordmarkOsdy, fontSize: 22, ...font.extrabold },
-  code: { color: colors.accent }, cursor: { color: colors.amber },
   desktop: { marginHorizontal: 12, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 10,
     flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: colors.surface,
     borderWidth: 1, borderColor: colors.border },

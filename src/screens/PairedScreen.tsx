@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import { strings } from '../strings';
-import { InteractiveBadge } from '../ui/brand/InteractiveBadge';
+import { AnimatedLogo } from '../ui/Brand';
 import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -29,7 +29,7 @@ export function PairedScreen(props: Props) {
       </View>
       <View style={local.middle}>
         <View style={local.art}>
-          <InteractiveBadge size={104} />
+          <AnimatedLogo size={104} interactive />
           {!failed && <PixelTrio align="center" />}
         </View>
         <Glass style={local.card}>

@@ -4,7 +4,7 @@ import type { Connection, ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
-import { Badge } from '../ui/Brand';
+import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { colors, font } from '../ui/theme';
@@ -31,8 +31,12 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const [hint, setHint] = useState(0);
   const [pulse] = useState(() => new Animated.Value(1));
   const reducedMotion = useReducedMotion();
-  const hour = new Date().getHours();
-  const dayPart = hour < 12 ? 'morning' : hour < 19 ? 'afternoon' : 'evening';
+  const [{ dayPart, choice }] = useState(() => {
+    const hour = new Date().getHours();
+    const dayPart = hour < 5 || hour >= 23 ? 'lateNight' : hour < 12 ? 'morning' : hour < 19 ? 'afternoon' : 'evening';
+    return { dayPart, choice: Math.random() } as const;
+  });
+  const greetings = strings.homeGreetings[dayPart];
   const entries = (workspaces ?? []).flatMap((group) => group.tabs.flatMap((tab) =>
     tab.agents.map((agent) => ({ agent, workspaceName: group.name }))));
   const active = entries.filter(({ agent }) => agent.light !== 'idle');
@@ -71,7 +75,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       <View style={styles.top}>
         <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace} onPress={onOpenDrawer}
           style={styles.workspaceChip}>
-          <Badge size={28} />
+          <AnimatedLogo size={28} />
           <Text numberOfLines={1} style={styles.chipText}>{workspace?.name ?? strings.workspaces}</Text>
           <Icon name="down" size={14} color={colors.muted} />
         </Pressable>
@@ -81,9 +85,9 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
         </View>
       </View>
       <View style={styles.hero}>
-        <Badge size={76} />
+        <AnimatedLogo size={76} interactive />
         <View style={styles.body}>
-          <Text accessibilityRole="header" style={styles.heading}>{strings.greeting} <Text style={styles.accent}>{strings.timeOfDay[dayPart]}</Text></Text>
+          <Text accessibilityRole="header" style={styles.heading}>{greetings[Math.floor(choice * greetings.length)]}</Text>
           <Text style={styles.hint}>{strings.homeHints[hint]}</Text>
         </View>
       </View>
@@ -156,7 +160,6 @@ const styles = StyleSheet.create({
   hero: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
   body: { flex: 1, minWidth: 0 },
   heading: { color: colors.fg, fontSize: 26, ...font.extrabold },
-  accent: { color: colors.accent },
   hint: { color: colors.muted, marginTop: 4, fontSize: 13.5, ...font.italic },
   summary: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6, flexDirection: 'row', gap: 8 },
   card: { flex: 1, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,

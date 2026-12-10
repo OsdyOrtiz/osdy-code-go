@@ -1,52 +1,23 @@
-import { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View, type ImageProps, type StyleProp, type ViewStyle } from 'react-native';
-import { Badge as AnimatedBadge } from './brand/Badge';
-import { colors, font, typeSize } from './theme';
-import { useReducedMotion } from './useReducedMotion';
+import { View } from 'react-native';
+import { Badge } from './brand/Badge';
+import { GlyphWordmark } from './brand/GlyphWordmark';
+import { InteractiveBadge } from './brand/InteractiveBadge';
 
-// Keep the image callback props for existing callers; bundled SVG has no image error event.
-export function Badge({ size, onLoadEnd }: { size?: number } & Pick<ImageProps, 'onLoadEnd' | 'onError'>) {
-  return <AnimatedBadge size={size} onLoadEnd={onLoadEnd} />;
-}
-
-const osdy = 'Osdy ';
-const code = 'Code';
-
-export function Wordmark({ style, visibleCharacters = Infinity, blinkCursor = true }: {
-  style?: StyleProp<ViewStyle>;
-  visibleCharacters?: number;
-  blinkCursor?: boolean;
-}) {
-  const reduced = useReducedMotion();
-  const opacity = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    opacity.setValue(1);
-    if (reduced || !blinkCursor) return;
-    const blink = Animated.loop(Animated.sequence([
-      Animated.delay(640),
-      Animated.timing(opacity, { toValue: 0.25, duration: 320, useNativeDriver: true, isInteraction: false }),
-      Animated.delay(320),
-      Animated.timing(opacity, { toValue: 1, duration: 320, useNativeDriver: true, isInteraction: false }),
-    ]));
-    blink.start();
-    return () => blink.stop();
-  }, [blinkCursor, opacity, reduced]);
-
+export function AnimatedLogo({ size, interactive = false }: { size: number; interactive?: boolean }) {
   return (
-    <View accessible accessibilityLabel="Osdy Code" style={[styles.wordmark, style]}>
-      <Text style={[styles.text, styles.osdy]}>{osdy.slice(0, visibleCharacters)}</Text>
-      <Text style={[styles.text, styles.code]}>{code.slice(0, Math.max(0, visibleCharacters - osdy.length))}</Text>
-      <Animated.Text accessible={false} style={[styles.text, styles.cursor, { opacity }]}>_</Animated.Text>
+    <View testID="animated-logo" pointerEvents={interactive ? undefined : 'none'}
+      accessibilityElementsHidden={!interactive} importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'}>
+      {interactive ? <InteractiveBadge size={size} /> : <Badge size={size} comet />}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  wordmark: { flexDirection: 'row', alignItems: 'baseline' },
-  text: { ...font.extraboldItalic, fontSize: typeSize.title, letterSpacing: -0.3 },
-  // Official wordmark: "Osdy" blue, "Code" lavender, amber cursor (osdy-code-wordmark.svg).
-  osdy: { color: colors.wordmarkOsdy },
-  code: { color: colors.accent },
-  cursor: { color: colors.amber },
-});
+export function AnimatedBanner({ width, heading = false }: { width: number; heading?: boolean }) {
+  return (
+    <View testID="animated-banner" accessible accessibilityLabel="Osdy Code" accessibilityRole={heading ? 'header' : undefined}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <GlyphWordmark width={width} />
+      </View>
+    </View>
+  );
+}

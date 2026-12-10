@@ -3,7 +3,7 @@ import { act } from 'react';
 import { Animated, processColor, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { DesktopsScreen } from '../../screens/DesktopsScreen';
-import { Badge, Wordmark } from '../Brand';
+import { AnimatedLogo } from '../Brand';
 import { Intro } from '../Intro';
 import { useReducedMotion } from '../useReducedMotion';
 
@@ -333,11 +333,12 @@ test('the wordmark reveals one SVG glyph at each scheduled key except the space'
   expect(paths()).not.toContain('M135 219 H155');
 });
 
-test('the ordinary badge reports readiness once, blinks, then winks at the end of its idle cycle', () => {
-  const onLoadEnd = jest.fn();
-  act(() => root.render(<Badge size={48} onLoadEnd={onLoadEnd} />));
-  expect(find('RNSVGSvgViewAndroid')[0].props).toMatchObject({ accessible: false, bbWidth: 48, bbHeight: 48 });
-  expect(onLoadEnd).toHaveBeenCalledTimes(1);
+test('a compact logo shares one loop for orbit and bob, blinks, and winks without becoming a button', () => {
+  act(() => root.render(<AnimatedLogo size={40} />));
+  expect(find('RNSVGSvgViewAndroid')[0].props).toMatchObject({ accessible: false, bbWidth: 40, bbHeight: 40 });
+  expect(cometCore()).toBeDefined();
+  expect(Animated.loop).toHaveBeenCalledTimes(1);
+  expect(find('Pressable')).toHaveLength(0);
   advance(4849);
   expect(paths()).not.toContain('M135 213 H155 M228 213 H248');
   advance(1);
@@ -350,14 +351,6 @@ test('the ordinary badge reports readiness once, blinks, then winks at the end o
   expect(paths()).toContain('M135 219 H155');
   advance(700);
   expect(paths()).not.toContain('M135 219 H155');
-  expect(onLoadEnd).toHaveBeenCalledTimes(1);
-});
-
-test('the ordinary wordmark still renders both words and starts the cursor blink', () => {
-  act(() => root.render(<Wordmark />));
-  expect(labels()).toEqual(['Osdy ', 'Code']);
-  expect(find('AnimatedText').map((node) => node.children.join(''))).toEqual(['_']);
-  expect(jest.mocked(Animated.loop).mock.results.at(-1)?.value.start).toHaveBeenCalledTimes(1);
 });
 
 function openPairingWelcome() {
@@ -375,9 +368,9 @@ test('the pairing badge orbits, bursts and winks without navigating', () => {
   expect(cometCore()).toBeDefined();
   expect(particlePixels()).toHaveLength(0);
   pressBadge('es');
+  expect(paths()).toContain('M135 219 H155');
   advance(120);
   expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
-  expect(paths()).not.toContain('M135 219 H155');
   act(() => badgeButton('es')!.props.onPressOut());
   expect(paths()).toContain('M135 219 H155');
   advance(649);
@@ -399,18 +392,29 @@ test('the pairing badge orbits, bursts and winks without navigating', () => {
 const pairingCursor = () => find('AnimatedView').find((node) => node.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && props.width === 98 && props.height === 17.45).length);
 
-test('the pairing wordmark breathes its amber cursor between 15% and full opacity every 1.4 seconds', () => {
+const banner = () => find('View').find(({ props }) => props.testID === 'animated-banner');
+const bannerGlyphs = () => banner()?.queryAll(({ type }) => type === 'RNSVGPath').length;
+
+test('the pairing banner types once, then holds the complete glyphs with a blinking cursor', () => {
   openPairingWelcome();
+  expect(banner()?.props.accessibilityLabel).toBe('Osdy Code');
+  expect(bannerGlyphs()).toBe(0);
+  advance(110);
+  expect(bannerGlyphs()).toBe(1);
+  advance(1000);
+  expect(bannerGlyphs()).toBe(8);
   const timing = jest.mocked(Animated.timing);
-  const index = timing.mock.calls.findIndex(([, config]) => config.duration === 1400);
+  const index = timing.mock.calls.findIndex(([, config]) => config.duration === 1060);
   expect(index).toBeGreaterThanOrEqual(0);
   const phase = timing.mock.calls[index][0] as Animated.Value;
-  expect(timing.mock.calls[index][1]).toMatchObject({ useNativeDriver: true });
+  expect(timing.mock.calls[index][1]).toMatchObject({ useNativeDriver: true, isInteraction: false });
   expect(Animated.loop).toHaveBeenCalledWith(timing.mock.results[index].value);
   const opacity = pairingCursor()?.props.style.opacity;
   expect(opacity.__getValue()).toBe(1);
   act(() => phase.setValue(.5));
-  expect(opacity.__getValue()).toBe(.15);
+  expect(opacity.__getValue()).toBe(0);
+  advance(11000);
+  expect(bannerGlyphs()).toBe(8);
 });
 
 test('the pairing badge and cursor stay static with reduced motion', () => {
@@ -423,6 +427,7 @@ test('the pairing badge and cursor stay static with reduced motion', () => {
   expect(particlePixels()).toHaveLength(0);
   expect(cometCore()).toBeUndefined();
   expect(paths()).not.toContain('M135 219 H155');
+  expect(bannerGlyphs()).toBe(8);
   expect(pairingCursor()?.props.style.opacity).toBe(1);
   expect(Animated.loop).not.toHaveBeenCalled();
 });
