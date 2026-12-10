@@ -1,5 +1,6 @@
 import { useWindowDimensions } from 'react-native';
 
-export function useWideLayout() {
-  return useWindowDimensions().width >= 600;
+/** `minWidth`: a stricter threshold, e.g. room for a docked panel beside the chat. */
+export function useWideLayout(minWidth = 600) {
+  return useWindowDimensions().width >= minWidth;
 }

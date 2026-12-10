@@ -62,9 +62,9 @@ jest.mock('react-native', () => ({
     const React = jest.requireActual<typeof import('react')>('react');
     React.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
     return React.createElement('FlatList', props);
-  }), KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+  }), Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
-  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
+  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
     timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
@@ -270,14 +270,14 @@ test('model, effort, compact, steer and stop send only protocol parameters', asy
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
   composerSnapshot();
 
-  press('Modelo: GPT-5.5 · Medio');
-  expect(texts()).toContain('Modelo y esfuerzo');
+  press('Modelo: GPT-5.5');
+  expect(texts()).toContain('Modelo');
   press('Claude Opus 4.7 · anthropic');
   await act(async () => {});
   composerPatch({ ...liveComposer, model: opus });
   closeSheet();
-  press('Modelo: Claude Opus 4.7 · Medio');
-  expect(texts()).toContain('Modelo y esfuerzo');
+  press('Esfuerzo: Medio');
+  expect(texts()).toContain('Esfuerzo');
   press('alto');
   await act(async () => {});
   closeSheet();
@@ -436,7 +436,7 @@ test.each([
     expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted, colors.warn]);
   });
 
-test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the full model and effort', () => {
+test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the model and effort on one line', () => {
   mockWidth = 330;
   const idle = { ...other, mode: 'super-yolo' } as const;
   renderAgent(idle);
@@ -447,22 +447,23 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo', 'Modelo: GPT-5.5 · Medio', 'Contexto: 43%', strings.send,
+    'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo', strings.send,
   ]);
-  press('Modelo: GPT-5.5 · Medio');
+  press('Modelo: GPT-5.5');
   composerPatch({ ...liveComposer, model: opus }, idle.id, false);
   closeSheet();
   for (const label of ['Claude Opus 4.7', 'Medio']) {
     const entry = row('composer-bar')?.queryAll((node) => node.type === 'Text' && node.children.join('') === label);
     expect(entry).toHaveLength(1);
-    expect(entry?.[0].props.numberOfLines).toBeUndefined();
+    // The model name ellipsizes on one line; the effort stays whole.
+    expect(entry?.[0].props.numberOfLines).toBe(label === 'Medio' ? undefined : 1);
   }
   renderAgent({ ...idle, running: true });
   // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
   expect(controls('composer-input-row')).toEqual([]);
-  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop]);
+  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop]);
   typePrompt('borrador');
-  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop, strings.steer]);
+  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop, strings.steer]);
 });
 
 test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
@@ -615,11 +616,11 @@ test('an idle agent still sends the prompt', async () => {
   ]);
 });
 
-test('the model and effort sheet holds the real permission modes and the desktop RDD switch', async () => {
+test('the model sheet holds the real permission modes and the desktop RDD switch', async () => {
   renderAgent();
   emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], composer: liveComposer,
     review: { state: 'enabled', scope: 'default' } } });
-  press('Modelo: GPT-5.5 · Medio');
+  press('Modelo: GPT-5.5');
   expect(texts()).toEqual(expect.arrayContaining([strings.permissionMode, 'Modo de revisión (RDD)']));
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
   press(strings.mode.auto);
@@ -658,7 +659,10 @@ test('Cuenta without an opened chat asks to open one and returns to the same inv
   closeSheet();
   press('Inicio');
   expect(texts()).toContain(workspace.name);
-  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+  // Inicio follows its working agent, lets it go for Cuenta and follows it again on return.
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }], ['unsubscribe', { agentId: agent.id }, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
 test('Cuenta reads the accounts of the last opened chat, shows its dialog, and forgets a closed chat', async () => {
@@ -682,6 +686,15 @@ test('Cuenta reads the accounts of the last opened chat, shows its dialog, and f
   emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
     accounts: { active: 'Work', accounts: [{ name: 'Work', active: true, usage: '5h 68% left' }, { name: 'Personal', active: false }] } } });
   expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal', '¿Cambiar a Personal?']));
+  // The dialog floats in a modal over Cuenta instead of sitting at the top of the list.
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  expect(modals[0].props).toEqual(expect.objectContaining({ transparent: true, animationType: 'fade',
+    supportedOrientations: ['portrait', 'landscape'] }));
+  expect(modals[0].queryAll((node) => node.type === 'Text' && node.children.join('') === '¿Cambiar a Personal?')).toHaveLength(1);
+  press('Sí');
+  await act(async () => {});
+  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id, confirmed: true }, { generation }]);
   // Once the inventory no longer has that chat, Cuenta asks to open one.
   act(() => {
     for (const [, receive] of listen.mock.calls) {
@@ -690,6 +703,30 @@ test('Cuenta reads the accounts of the last opened chat, shows its dialog, and f
   });
   expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
   expect(texts()).not.toContain('Work');
+});
+
+test('Android back on the Cuenta dialog cancels it, as its Cancelar button', async () => {
+  const confirm = { id: 'req-2', kind: 'confirm' as const, title: '¿Cambiar a Personal?', message: 'Osdy Gentle' };
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
+    selectedAgent={agent} onBack={onBack} onOpen={onOpen} />));
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
+    showAccount onBack={onBack} onOpen={onOpen} />));
+  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
+    accounts: { active: 'Work', accounts: [{ name: 'Work', active: true }, { name: 'Personal', active: false }] } } });
+  const [modal] = nodes('Modal');
+  await act(async () => modal.props.onRequestClose());
+  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id, cancelled: true }, { generation }]);
+});
+
+test('the chat shows its dialog inline, not in a modal', () => {
+  const dialog = { kind: 'confirm', id: 'r1', title: '¿Continuar?', message: 'Ejecutar pruebas' } as const;
+  act(() => root.render(<AgentScreen onOpenDrawer={onOpenDrawer} agentId={agent.id} agent={agent}
+    inventoryGeneration={generation} gone={false} status="connected" connection={connection} listen={listen}
+    dialog={dialog} dialogGeneration={generation} onDropDialog={onDropDialog} />));
+  expect(texts()).toEqual(expect.arrayContaining([dialog.title, dialog.message]));
+  expect(nodes('Modal')).toHaveLength(0);
 });
 
 const greetingBoundaries = [
@@ -704,7 +741,7 @@ test.each((['es', 'en'] as const).flatMap((lang) => greetingBoundaries.map(([hou
     jest.setSystemTime(new Date(2026, 0, 1, hour));
     const random = jest.spyOn(Math, 'random').mockReturnValue(0);
     const show = (name: string, key = 'first') => act(() => root.render(<HomeScreen key={key}
-      name={name} status="connected" connection={connection} loadFailed={false} dialogs={new Map()}
+      name={name} status="connected" connection={connection} listen={listen} loadFailed={false} dialogs={new Map()}
       onDropDialog={onDropDialog} onOpen={onOpen} />));
     const greeting = () => nodes('Text').find(({ props }) => props.accessibilityRole === 'header')?.children.join('');
     show('Mac');
@@ -719,7 +756,7 @@ test.each((['es', 'en'] as const).flatMap((lang) => greetingBoundaries.map(([hou
 );
 
 test('Inicio uses a folder instead of a raccoon in the workspace chip and still opens the drawer', () => {
-  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} loadFailed={false}
+  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} listen={listen} loadFailed={false}
     workspace={workspace} dialogs={new Map()} onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
   const chip = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.switchWorkspace);
   expect(chip?.queryAll(({ type }) => type === 'Badge')).toHaveLength(0);
@@ -1006,7 +1043,7 @@ test('the failed pairing shows its real error and keeps retry and cancel availab
 
 test('Inicio puts a desktop status card directly above the active agents instead of in the top row', () => {
   const show = (status: 'connected' | 'closed') => act(() => root.render(<HomeScreen name="MacBook Pro" status={status}
-    connection={connection} loadFailed={false} workspaces={[workspace]} workspace={workspace}
+    connection={connection} listen={listen} loadFailed={false} workspaces={[workspace]} workspace={workspace}
     dialogs={new Map()} onDropDialog={onDropDialog} onOpen={onOpen} />));
   const desktop = (status: string) => nodes('View').filter(({ props }) => props.accessibilityLabel === `MacBook Pro · ${status}`);
   show('connected');
@@ -1029,7 +1066,7 @@ test('Inicio puts a desktop status card directly above the active agents instead
 });
 
 test.each([
-  ['es', 'En curso', 'En espera', 'Subagentes', 'Tareas'],
+  ['es', 'En curso', 'En espera', 'Subagentes', 'Procesos'],
   ['en', 'In progress', 'Waiting', 'Subagents', 'Jobs'],
 ] as const)('Inicio lays out its %s light counts in two rows at 330 dp, ignoring running flags', async (lang, working, waiting, subagents, jobs) => {
   mockWidth = 330;
@@ -1068,17 +1105,19 @@ test('Inicio answers the first pending dialog with its real generation and can o
     dialogGeneration={generation} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining(['Necesita tu atención', dialog.title, dialog.message]));
   expect(texts()).not.toContain('Después');
+  expect(nodes('Modal')).toHaveLength(0);
   press('Sí');
   await act(async () => {});
   expect(request.mock.calls).toEqual([
     ['list_agents', undefined, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }],
     ['answer', { agentId: agent.id, requestId: dialog.id, confirmed: true }, { generation }],
   ]);
   press('Ver');
   expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
 });
 
-test('drawer lists workspaces and filters tabs without enabling either new-session control', async () => {
+test('drawer lists workspaces and filters tabs, with a new-session control per workspace', async () => {
   request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', name: 'Otro proyecto', tabs: [] }] });
   function Shell() {
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1087,21 +1126,21 @@ test('drawer lists workspaces and filters tabs without enabling either new-sessi
       onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)} />;
   }
   await act(async () => root.render(<Shell />));
-  const disabled = () => nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Nueva sesión');
-  expect(disabled()).toHaveLength(1);
+  const add = () => nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Nueva sesión');
+  expect(add()).toHaveLength(1);
   press(strings.switchWorkspace);
   expect(texts()).toEqual(expect.arrayContaining(['Otro proyecto', 'Primera', 'Segunda']));
-  expect(disabled()).toHaveLength(3);
-  for (const button of disabled()) {
-    expect(button.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true },
-      accessibilityHint: 'Por ahora, crea las sesiones nuevas en el escritorio.' });
-    expect(button.props.onPress).toBeUndefined();
+  expect(add()).toHaveLength(3);
+  for (const button of add()) {
+    expect(button.props).toMatchObject({ disabled: false, accessibilityState: { disabled: false } });
+    expect(button.props.onPress).toEqual(expect.any(Function));
   }
   const input = nodes('TextInput').find((node) => node.props.accessibilityLabel === 'Buscar pestañas');
   act(() => input!.props.onChangeText('SEGUN'));
   expect(texts()).toContain('Segunda');
   expect(texts()).not.toContain('Primera');
-  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
 test('the bottom tabs switch between Inicio, Historial, and Escritorios', async () => {
@@ -1374,4 +1413,119 @@ test('the header centers the animated raccoon and keeps larger workspace and pan
   expect(badges).toHaveLength(1);
   expect(badges[0].queryAll((node) => node.type === 'Badge').map(({ props }) => props.size)).toEqual([40]);
   expect(badges[0].parent?.props.style).toMatchObject({ position: 'absolute', alignItems: 'center' });
+});
+
+// S12: unfolded, the chat's panels dock beside the transcript instead of covering it.
+function DockShell({ parentBack = jest.fn(() => true), onAppDrawer = jest.fn() }: {
+  parentBack?: () => boolean; onAppDrawer?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Like App, the parent installs a replacement back handler when the drawer opens.
+  useEffect(() => {
+    const listener = BackHandler.addEventListener('hardwareBackPress', parentBack);
+    return () => listener.remove();
+  }, [open, parentBack]);
+  return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen} dialogs={new Map()}
+    selectedAgent={other} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} drawerOpen={open}
+    onOpenDrawer={() => { onAppDrawer(); setOpen(true); }} onCloseDrawer={() => setOpen(false)} />;
+}
+const docked = (id: 'docked-agent-panel' | 'docked-workspace-drawer') => nodes('View').filter(({ props }) => props.testID === id);
+const flatStyle = (node?: { props: { style?: unknown } }) => Object.assign({}, ...[node?.props.style].flat(Infinity).filter(Boolean));
+const modals = () => nodes('View').filter(({ props }) => props.accessibilityViewIsModal);
+
+test('unfolded, the agent panel docks beside the transcript without a scrim and stays open while chatting', async () => {
+  mockWidth = 884;
+  await act(async () => root.render(<DockShell />));
+  press(strings.openAgentPanel);
+  const [panel] = docked('docked-agent-panel');
+  expect(panel).toBeDefined();
+  expect(modals()).toHaveLength(0);
+  // Only the panel's own close control: no scrim to tap away.
+  expect(panelCloses()).toHaveLength(1);
+  expect(flatStyle(panel)).toMatchObject({ width: 360 });
+  // The chat column and the panel share one row; the transcript stays rendered.
+  expect(flatStyle(panel.parent!)).toMatchObject({ flexDirection: 'row' });
+  expect(panel.parent?.queryAll(({ type }) => type === 'FlatList')).toHaveLength(1);
+  expect(nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.openAgentPanel)?.props
+    .accessibilityState).toEqual({ expanded: true });
+
+  typePrompt('sigue');
+  press(strings.send);
+  await act(async () => {});
+  expect(request).toHaveBeenCalledWith('prompt', { agentId: other.id, text: 'sigue' }, { generation });
+  act(() => nodes('FlatList')[0].props.onViewableItemsChanged({ viewableItems: [{ index: 0 }], changed: [] }));
+  expect(docked('docked-agent-panel')).toHaveLength(1);
+
+  // Its toggle closes it again.
+  press(strings.openAgentPanel);
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(texts()).not.toContain(strings.agentPanel);
+});
+
+test('unfolded, opening the drawer closes the docked agent panel and the drawer stays docked while navigating', async () => {
+  mockWidth = 884;
+  const onAppDrawer = jest.fn();
+  const parentBack = jest.fn(() => true);
+  await act(async () => root.render(<DockShell onAppDrawer={onAppDrawer} parentBack={parentBack} />));
+  press(strings.openAgentPanel);
+  press(strings.switchWorkspace);
+  expect(onAppDrawer).not.toHaveBeenCalled();
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  const [drawer] = docked('docked-workspace-drawer');
+  expect(drawer).toBeDefined();
+  expect(modals()).toHaveLength(0);
+  expect(flatStyle(drawer)).toMatchObject({ width: 300 });
+  expect(flatStyle(drawer.parent!)).toMatchObject({ flexDirection: 'row' });
+  expect(drawer.parent?.queryAll(({ type }) => type === 'FlatList')).toHaveLength(1);
+  // The drawer's only close control is its own button: no scrim.
+  expect(nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeDrawer)).toHaveLength(1);
+
+  press('Primera');
+  expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
+  expect(docked('docked-workspace-drawer')).toHaveLength(1);
+
+  // Opening the agent panel closes the drawer; Android back closes the docked panel first.
+  press(strings.openAgentPanel);
+  expect(docked('docked-workspace-drawer')).toHaveLength(0);
+  expect(docked('docked-agent-panel')).toHaveLength(1);
+  await act(async () => {});
+  hardwareBack();
+  expect(parentBack).not.toHaveBeenCalled();
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+
+  press(strings.switchWorkspace);
+  press(strings.closeDrawer);
+  expect(docked('docked-workspace-drawer')).toHaveLength(0);
+});
+
+test.each([392, 600])('at %i dp the chat panels keep their overlay with a scrim', async (width) => {
+  mockWidth = width;
+  const onAppDrawer = jest.fn();
+  await act(async () => root.render(<DockShell onAppDrawer={onAppDrawer} />));
+  press(strings.openAgentPanel);
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(modals()).toHaveLength(1);
+  expect(panelCloses()).toHaveLength(2);
+  closePanel();
+  press(strings.switchWorkspace);
+  expect(onAppDrawer).toHaveBeenCalledTimes(1);
+  expect(docked('docked-workspace-drawer')).toHaveLength(0);
+  expect(nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeDrawer)).toHaveLength(1);
+  expect(modals()).toHaveLength(1);
+});
+
+test('folding while a panel is docked closes it; unfolding again starts closed', async () => {
+  mockWidth = 884;
+  await act(async () => root.render(<DockShell />));
+  press(strings.openAgentPanel);
+  expect(docked('docked-agent-panel')).toHaveLength(1);
+  mockWidth = 392;
+  await act(async () => root.render(<DockShell />));
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(modals()).toHaveLength(0);
+  expect(nodes('FlatList')).toHaveLength(1);
+  mockWidth = 884;
+  await act(async () => root.render(<DockShell />));
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(texts()).not.toContain(strings.agentPanel);
 });

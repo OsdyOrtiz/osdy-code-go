@@ -1,50 +1,77 @@
 import type { ReactNode } from 'react';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import {
+  Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent,
+} from 'react-native';
 import type { Composer, Model, Plan } from '../../protocol';
 import { Button } from '../../ui/Button';
-import { colors, font, radii, spacing } from '../../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { contextLabel } from './ComposerBar';
 import { composerCopy, untilReset } from './copy';
 import { EffortSlider } from './EffortSlider';
 import { ComposerSheet, UsageBar, textStyles } from './parts';
 
-export type ModelEffortSheetProps = {
+export type ModelSheetProps = {
   visible: boolean;
   /** undefined while waiting for the snapshot; null when the desktop does not send composer state. */
   composer: Composer | null | undefined;
-  /** The level shown: the desktop's, or the one being requested. */
-  level?: string;
   /** Disables the model choices while a set_model request is in flight. */
   modelPending?: boolean;
   error?: string;
   onSelectModel: (model: Model) => void;
-  /** Resolves true once the desktop accepted the level. */
-  onSelectLevel: (level: string) => Promise<boolean>;
   onClose: () => void;
-  /** Extra sections after effort, e.g. the real permission modes and the RDD toggle. */
+  /** Extra sections after the models, e.g. the real permission modes and the RDD toggle. */
   children?: ReactNode;
 };
 
-export function ModelEffortSheet({
-  visible, composer, level, modelPending, error, onSelectModel, onSelectLevel, onClose, children,
-}: ModelEffortSheetProps) {
-  if (!visible) return null;
+export function ModelSheet({ visible, ...props }: ModelSheetProps) {
+  // Mounted per opening, so the search starts empty and the selected model is scrolled to again.
+  return visible ? <ModelChoices {...props} /> : null;
+}
+
+/** Lowercase, without accents or surrounding spaces, for matching "Nandu" to "Ñandú". */
+const searchable = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+
+function ModelChoices({ composer, modelPending, error, onSelectModel, onClose, children }: Omit<ModelSheetProps, 'visible'>) {
   const t = composerCopy();
-  const levels = composer?.thinkingLevels;
+  const [query, setQuery] = useState('');
+  const { height } = useWindowDimensions();
+  const list = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(false);
+  const models = composer?.models ?? [];
+  const wanted = searchable(query);
+  const shown = wanted ? models.filter(({ name, provider }) =>
+    searchable(name).includes(wanted) || (provider !== undefined && searchable(provider).includes(wanted))) : models;
+  // Once per opening: bring the selected model into the box's view.
+  const reveal = ({ nativeEvent }: LayoutChangeEvent) => {
+    if (scrolled.current) return;
+    scrolled.current = true;
+    list.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - spacing.md), animated: false });
+  };
   return (
-    <ComposerSheet title={t.modelEffort} onClose={onClose}>
+    <ComposerSheet title={t.model} onClose={onClose}>
       {composer === null && <Text style={textStyles.meta}>{t.unavailable}</Text>}
-      {!!composer?.models.length && <Text accessibilityRole="header" style={textStyles.label}>{t.model}</Text>}
-      {composer?.models.map((model) => (
-        <Choice key={`${model.provider ?? ''}\u0000${model.id}`} label={model.name} meta={model.provider}
-          disabled={modelPending}
-          selected={model.id === composer.model?.id && model.provider === composer.model?.provider}
-          onPress={() => { onSelectModel(model); }} />
-      ))}
-      {!!levels?.length && <>
-        <Text accessibilityRole="header" style={textStyles.label}>{t.effort}</Text>
-        <EffortSlider levels={levels} value={level ?? levels[0]} onChange={onSelectLevel} />
+      {!!models.length && <>
+        <View style={styles.search}>
+          <TextInput accessibilityLabel={t.searchModels} placeholder={t.searchModels} placeholderTextColor={colors.muted}
+            value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search"
+            style={styles.searchInput} />
+          {!!query && <Pressable accessibilityRole="button" accessibilityLabel={t.clearSearch} onPress={() => setQuery('')}
+            style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
+            <Text style={styles.metaLabel}>×</Text>
+          </Pressable>}
+        </View>
+        {/* The models scroll inside their own box so the sections after them stay close. */}
+        <ScrollView ref={list} testID="model-list" nestedScrollEnabled keyboardShouldPersistTaps="handled"
+          style={[styles.list, { maxHeight: Math.max(240, Math.round(height * 0.45)) }]} contentContainerStyle={styles.listContent}>
+          {shown.map((model) => {
+            const selected = model.id === composer?.model?.id && model.provider === composer?.model?.provider;
+            return <Choice key={`${model.provider ?? ''}\u0000${model.id}`} label={model.name} meta={model.provider}
+              disabled={modelPending} selected={selected} onLayout={selected ? reveal : undefined}
+              onPress={() => { onSelectModel(model); }} />;
+          })}
+          {!shown.length && <Text accessibilityLiveRegion="polite" style={textStyles.meta}>{t.noResults}</Text>}
+        </ScrollView>
       </>}
       {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {children}
@@ -52,12 +79,35 @@ export function ModelEffortSheet({
   );
 }
 
-function Choice({ label, meta, selected, disabled, onPress }: {
-  label: string; meta?: string; selected: boolean; disabled?: boolean; onPress: () => void;
+export type EffortSheetProps = {
+  visible: boolean;
+  /** The model's thinking levels; without them there is no effort to choose. */
+  levels?: readonly string[];
+  /** The level shown: the desktop's, or the one being requested. */
+  level?: string;
+  error?: string;
+  /** Resolves true once the desktop accepted the level. */
+  onSelectLevel: (level: string) => Promise<boolean>;
+  onClose: () => void;
+};
+
+export function EffortSheet({ visible, levels, level, error, onSelectLevel, onClose }: EffortSheetProps) {
+  if (!visible || !levels?.length) return null;
+  return (
+    <ComposerSheet title={composerCopy().effort} onClose={onClose}>
+      <EffortSlider levels={levels} value={level ?? levels[0]} onChange={onSelectLevel} />
+      {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    </ComposerSheet>
+  );
+}
+
+function Choice({ label, meta, selected, disabled, onLayout, onPress }: {
+  label: string; meta?: string; selected: boolean; disabled?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void; onPress: () => void;
 }) {
   return (
     <Pressable accessibilityRole="radio" accessibilityLabel={meta ? `${label} · ${meta}` : label}
-      accessibilityState={{ checked: selected, disabled }} disabled={disabled}
+      accessibilityState={{ checked: selected, disabled }} disabled={disabled} onLayout={onLayout}
       onPress={onPress} style={({ pressed }) => [styles.choice, selected && styles.selected, pressed && styles.pressed]}>
       <Text style={styles.choiceLabel}>{label}</Text>
       {meta && <Text style={styles.metaLabel}>{meta}</Text>}
@@ -167,5 +217,12 @@ const styles = StyleSheet.create({
   metric: { ...textStyles.label, ...font.monoBold },
   error: { ...textStyles.meta, color: colors.danger },
   group: { gap: spacing.xs },
+  search: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingLeft: spacing.md,
+    backgroundColor: colors.surface, borderRadius: radii.well, borderWidth: 1, borderColor: colors.border },
+  searchInput: { flex: 1, minHeight: 44, color: colors.fg, ...font.regular, fontSize: typeSize.label },
+  clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.well },
+  list: { flexGrow: 0, backgroundColor: colors.well, borderRadius: radii.well,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  listContent: { gap: spacing.xs, padding: spacing.xs },
   quota: { padding: spacing.lg, gap: spacing.lg, borderRadius: radii.card, backgroundColor: colors.well },
 });

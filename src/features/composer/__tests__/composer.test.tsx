@@ -7,7 +7,7 @@ import { language, setLanguage } from '../../../strings';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
 import { useState } from 'react';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, useAttachments, useLiveComposer,
 } from '..';
 import { EffortSurge, surgeLevel } from '../EffortSurge';
 import { openFile, pickFiles } from '../pickers';
@@ -21,10 +21,17 @@ jest.mock('react-native', () => {
     interpolate(config: object) { return { animated: this, config }; }
   }
   const animation = () => ({ start: jest.fn(), stop: jest.fn() });
+  const { createElement, forwardRef, useImperativeHandle } = jest.requireActual('react');
+  // A host ScrollView whose ref records scrollTo calls.
+  const ScrollView = forwardRef((props: object, ref: unknown) => {
+    useImperativeHandle(ref, () => ({ scrollTo: (options: object) => mockScrollTo(props, options) }));
+    return createElement('ScrollView', props);
+  });
   return {
-    Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    Image: 'Image', Modal: 'Modal', Pressable: 'Pressable', ScrollView, Text: 'Text', TextInput: 'TextInput',
+    View: 'View',
     StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
-    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }),
     PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
     Animated: {
       View: 'AnimatedView', Value,
@@ -43,6 +50,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 // The native pickers and file reads are replaced; the upload protocol runs for real against `request`.
 jest.mock('../pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+const mockScrollTo = jest.fn();
 
 const NOW = Date.UTC(2026, 6, 15, 12, 0);
 const gpt = { id: 'gpt-5.5', name: 'gpt-5.5', provider: 'openai-codex' };
@@ -61,7 +69,9 @@ const desktop: ComposerState = {
 const request = jest.fn();
 const connection = { generation: 1, request } as unknown as Connection;
 
-function Harness({ composer, generation = 1 }: { composer: ComposerState; generation?: number }) {
+function Harness({ composer, generation = 1, onUsagePress }: {
+  composer: ComposerState; generation?: number; onUsagePress?: () => void;
+}) {
   const attachments = useAttachments({ agentId: 'a1', connection, generation });
   const [menu, setMenu] = useState(false);
   const live = useLiveComposer({ composer, agentId: 'a1', connection, generation: 1 });
@@ -69,15 +79,16 @@ function Harness({ composer, generation = 1 }: { composer: ComposerState; genera
     <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
     <AttachSheet visible={menu} onClose={() => setMenu(false)}
       onPick={(source) => { setMenu(false); void attachments.attach(source); }} />
+    <ContextMeter context={composer.context} onPress={() => live.setSheet('context')} />
     <ComposerBar model={composer.model?.name} effort={composer.thinkingLevels ? live.level : undefined}
-      context={composer.context} onAttach={() => setMenu(true)} attaching={attachments.picking}
+      onAttach={() => setMenu(true)} attaching={attachments.picking}
       attachDisabled={attachments.unsupported}
-      onModelPress={() => live.setSheet('model')}
-      onContextPress={() => live.setSheet('context')}
+      onModelPress={() => live.setSheet('model')} onEffortPress={() => live.setSheet('effort')} onUsagePress={onUsagePress}
       permission={<Text>Caller permission slot</Text>} send={<Text>Caller send slot</Text>} />
-    <ModelEffortSheet visible={live.sheet === 'model'} composer={composer} level={live.level}
-      modelPending={live.modelPending} error={live.errorFor('model')}
-      onSelectModel={live.selectModel} onSelectLevel={live.selectLevel} onClose={() => live.setSheet(null)} />
+    <ModelSheet visible={live.sheet === 'model'} composer={composer} modelPending={live.modelPending}
+      error={live.errorFor('model')} onSelectModel={live.selectModel} onClose={() => live.setSheet(null)} />
+    <EffortSheet visible={live.sheet === 'effort'} levels={composer.thinkingLevels} level={live.level}
+      error={live.errorFor('effort')} onSelectLevel={live.selectLevel} onClose={() => live.setSheet(null)} />
     <ContextSheet visible={live.sheet === 'context'} composer={composer} compacting={live.compacting}
       error={live.errorFor('context')} onCompact={() => void live.compact()} onClose={() => live.setSheet(null)} />
   </>;
@@ -112,29 +123,120 @@ const press = (label: string) => {
 };
 const finishPreviewAction = () => act(async () => { await jest.runAllTimersAsync(); });
 
-test('one merged button opens the model and effort sheet and reflects both selections', async () => {
+const radioStates = () => root.container.queryAll((node) => node.props.accessibilityRole === 'radio')
+  .map(({ props }) => [props.accessibilityLabel, props.accessibilityState.checked]);
+const adjustables = () => root.container.queryAll((node) => node.props.accessibilityRole === 'adjustable');
+const sheetTitle = () => root.container.queryAll((node) => node.type === 'Modal')
+  .flatMap((modal) => modal.queryAll((node) => node.type === 'Text' && node.props.accessibilityRole === 'header'))
+  .map((node) => node.children.join(''));
+
+test('the pill splits into a model button that opens the model sheet and an effort button that opens its own sheet', async () => {
   expect(language).toBe('es');
   render();
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
   expect(labels()).not.toContain('Simulado');
-  expect(buttonLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%']);
-  press('Modelo: gpt-5.5 · Medio');
-  expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini', 'claude-opus-4.7']));
-  expect(labels()).not.toContain('Simulado');
+  expect(buttonLabels()).toEqual(['Contexto: 43%', 'Adjuntar archivo', 'Modelo: gpt-5.5', 'Esfuerzo: Medio']);
+  // The model part opens the model list only: no effort slider, no effort heading.
+  press('Modelo: gpt-5.5');
+  expect(sheetTitle()).toEqual(['Modelo']);
+  expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'claude-opus-4.7']));
+  expect(labels()).not.toContain('Modelo y esfuerzo');
+  expect(labels()).not.toContain('Esfuerzo');
+  expect(adjustables()).toHaveLength(0);
   press('gpt-5.4-mini · openai-codex');
   expect(request).toHaveBeenLastCalledWith('set_model',
     { agentId: 'a1', model: 'gpt-5.4-mini', provider: 'openai-codex' }, { generation: 1 });
   await settle();
   // The model changes with the desktop's next state.
   render({ ...desktop, model: mini });
+  press('Cerrar');
+  // The effort part opens a separate effort sheet that sends the same request as before.
+  press('Esfuerzo: Medio');
+  expect(sheetTitle()).toEqual(['Esfuerzo']);
+  expect(adjustables()).toHaveLength(1);
+  expect(radioStates()).toEqual([]);
   press('alto');
   expect(request).toHaveBeenLastCalledWith('set_thinking_level', { agentId: 'a1', level: 'high' }, { generation: 1 });
   await settle();
   press('Cerrar');
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
   expect(labels()).not.toContain('gpt-5.5');
-  press('Modelo: gpt-5.4-mini · Alto');
-  expect(labels()).toContain('Modelo y esfuerzo');
+  expect(buttonLabels()).toEqual(['Contexto: 43%', 'Adjuntar archivo', 'Modelo: gpt-5.4-mini', 'Esfuerzo: Alto']);
+  setLanguage('en');
+  render({ ...desktop, model: mini });
+  press('Effort: Medium');
+  expect(sheetTitle()).toEqual(['Effort']);
+  press('Close');
+  press('Model: gpt-5.4-mini');
+  expect(sheetTitle()).toEqual(['Model']);
+});
+
+test('a model without effort shows only the model part', () => {
+  render({ ...desktop, thinkingLevels: undefined, thinkingLevel: undefined });
+  expect(buttonLabels()).toEqual(['Contexto: 43%', 'Adjuntar archivo', 'Modelo: gpt-5.5']);
+  expect(labels()).not.toContain('Medio');
+  expect(labels()).not.toContain('·');
+});
+
+test('the model search filters by name and provider, ignoring case, accents and spaces', () => {
+  const nandu = { id: 'nandu', name: 'Ñandú Rápido', provider: 'Local' };
+  render({ ...desktop, models: [gpt, mini, opus, nandu] });
+  press('Modelo: gpt-5.5');
+  const search = () => root.container.queryAll((node) => node.type === 'TextInput')[0];
+  expect(search().props).toMatchObject({ placeholder: 'Buscar modelo', accessibilityLabel: 'Buscar modelo' });
+  expect(search().props.autoFocus).toBeFalsy();
+  // Taps on the list land while the keyboard is open.
+  expect(root.container.queryAll((node) => node.type === 'ScrollView')[0].props.keyboardShouldPersistTaps).toBe('handled');
+  const type = (text: string) => act(() => search().props.onChangeText(text));
+  type('OPUS');
+  expect(radioStates()).toEqual([['claude-opus-4.7 · anthropic', false]]);
+  type('openai');
+  expect(radioStates()).toEqual([['gpt-5.5 · openai-codex', true], ['gpt-5.4-mini · openai-codex', false]]);
+  type('  nandu rapido ');
+  expect(radioStates()).toEqual([['Ñandú Rápido · Local', false]]);
+  type('LÓCAL');
+  expect(radioStates()).toEqual([['Ñandú Rápido · Local', false]]);
+  expect(labels()).not.toContain('Sin resultados');
+  type('xyz');
+  expect(radioStates()).toEqual([]);
+  expect(labels()).toContain('Sin resultados');
+  press('Borrar búsqueda');
+  expect(search().props.value).toBe('');
+  expect(radioStates()).toHaveLength(4);
+  expect(labels()).not.toContain('Sin resultados');
+  // Without a query there is nothing to clear.
+  expect(root.container.queryAll((node) => node.props.accessibilityLabel === 'Borrar búsqueda')).toHaveLength(0);
+  press('Cerrar');
+  setLanguage('en');
+  render({ ...desktop, models: [gpt, mini, opus, nandu] });
+  press('Model: gpt-5.5');
+  expect(search().props.placeholder).toBe('Search models');
+  type('nothing');
+  expect(labels()).toContain('No results');
+  press('Clear search');
+  expect(radioStates()).toHaveLength(4);
+});
+
+test('the model list scrolls in its own bounded box and brings the selected model into view', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `model-${i}`, provider: 'p' }));
+  render({ ...desktop, models: many, model: many[20] });
+  press('Modelo: model-20');
+  const box = root.container.queryAll((node) => node.props.testID === 'model-list')[0];
+  expect(box.type).toBe('ScrollView');
+  expect(flat(box.props.style)).toMatchObject({ maxHeight: 360 });
+  expect(flat(box.props.style).minHeight).toBeUndefined();
+  expect(box.props).toMatchObject({ nestedScrollEnabled: true, keyboardShouldPersistTaps: 'handled' });
+  // Every model lives in the box, under the search field; the selected one stays marked.
+  expect(box.queryAll((node) => node.props.accessibilityRole === 'radio')).toHaveLength(30);
+  expect(radioStates().filter(([, checked]) => checked)).toEqual([['model-20 · p', true]]);
+  const selected = box.queryAll((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityState.checked)[0];
+  act(() => selected.props.onLayout({ nativeEvent: { layout: { x: 0, y: 1000, width: 300, height: 44 } } }));
+  expect(mockScrollTo).toHaveBeenCalledTimes(1);
+  expect(mockScrollTo.mock.calls[0][0].testID).toBe('model-list');
+  expect(mockScrollTo.mock.calls[0][1]).toEqual({ y: 1000 - 8, animated: false });
+  // Later layouts (e.g. while searching) leave the scroll alone.
+  act(() => selected.props.onLayout({ nativeEvent: { layout: { x: 0, y: 500, width: 300, height: 44 } } }));
+  expect(mockScrollTo).toHaveBeenCalledTimes(1);
 });
 
 const slider = () => {
@@ -144,21 +246,23 @@ const slider = () => {
 };
 const openSlider = () => {
   render();
-  press('Modelo: gpt-5.5 · Medio');
+  press('Esfuerzo: Medio');
 };
 const layoutTrack = (width: number) => act(() => slider().props.onLayout({ nativeEvent: { layout: { width } } }));
 const expectEffort = (label: string) => {
   expect(slider().props.accessibilityValue).toEqual({ text: label });
-  expect(buttonLabels()).toContain(`Modelo: gpt-5.5 · ${label}`);
+  expect(buttonLabels()).toContain(`Esfuerzo: ${label}`);
 };
 
-test('the sheet has six ordered slider stops and only models remain radio chips', () => {
+test('the effort sheet has six ordered slider stops and the model sheet keeps the models as radio chips', () => {
   setLanguage('en');
   render();
-  press('Model: gpt-5.5 · Medium');
+  press('Effort: Medium');
   expect(slider().props).toMatchObject({ accessibilityLabel: 'Effort', accessibilityValue: { text: 'Medium' } });
   const stops = ['off', 'min', 'low', 'med', 'high', 'xhigh'];
   expect(labels().filter((label) => stops.includes(label))).toEqual(stops);
+  press('Close');
+  press('Model: gpt-5.5');
   expect(root.container.queryAll((node) => node.props.accessibilityRole === 'radio')
     .map(({ props }) => props.accessibilityLabel)).toEqual([
     'gpt-5.5 · openai-codex', 'gpt-5.4-mini · openai-codex', 'claude-opus-4.7 · anthropic',
@@ -406,8 +510,8 @@ test('compacting is opt-in, sends compact, and shows compacting until the deskto
 // --- Attachments (docs/remote-protocol.md#uploads) ---
 
 const fileBytes = (size: number) => Uint8Array.from({ length: size }, (_, index) => index % 251);
-function pick(...files: { name: string; size: number }[]) {
-  jest.mocked(pickFiles).mockResolvedValueOnce(files.map(({ name }) => ({ uri: `file:///cache/${name}`, name })));
+function pick(...files: { name: string; size: number; mimeType?: string }[]) {
+  jest.mocked(pickFiles).mockResolvedValueOnce(files.map(({ name, mimeType }) => ({ uri: `file:///cache/${name}`, name, mimeType })));
   jest.mocked(openFile).mockImplementation((uri) => {
     const { size } = files.find(({ name }) => uri.endsWith(`/${name}`))!;
     return { size, read: async (offset, length) => fileBytes(Math.min(length, size - offset)), close: jest.fn() };
@@ -537,4 +641,95 @@ test('after a reconnect the uploads of the old connection are dropped with a not
   expect(labels()).toContain('Se reconectó con el escritorio: vuelve a adjuntar los archivos.');
   // Nothing is sent on the new connection for an id that meant something only on the old one.
   expect(request.mock.calls.filter(([, , options]) => options?.generation === 2)).toEqual([]);
+});
+
+// --- Usage button, model pill and attachment previews ---
+
+const bar = () => root.container.queryAll((node) => node.props.testID === 'composer-bar')[0];
+const barLabels = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
+
+test('the usage button sits where the context ring was, only when the caller handles it, and calls it', () => {
+  render();
+  expect(barLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5', 'Esfuerzo: Medio']);
+  const onUsagePress = jest.fn();
+  act(() => root.render(<Harness composer={desktop} onUsagePress={onUsagePress} />));
+  expect(barLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5', 'Esfuerzo: Medio', 'Consumo']);
+  // Same ring icon as the context meter, with no percent text inside the bar.
+  const usage = bar().queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Consumo')[0];
+  expect(usage.queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+  expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).not.toContain('43%');
+  press('Consumo');
+  expect(onUsagePress).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+  setLanguage('en');
+  act(() => root.render(<Harness composer={desktop} onUsagePress={onUsagePress} />));
+  expect(barLabels()).toContain('Usage');
+});
+
+test('a long model name stays on one line with an ellipsis and the bar never wraps', () => {
+  const long = { id: 'long', name: 'claude-opus-4.7-extended-thinking-preview-20260715', provider: 'anthropic' };
+  render({ ...desktop, models: [long], model: long });
+  const [name] = bar().queryAll((node) => node.type === 'Text' && node.children.join('') === long.name);
+  expect(name.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+  expect(flat(name.props.style)).toMatchObject({ flexShrink: 1 });
+  // The full name stays in the accessibility label.
+  expect(barLabels()).toEqual(expect.arrayContaining([`Modelo: ${long.name}`, 'Esfuerzo: Medio']));
+  expect(flat(bar().props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap' });
+  const effort = bar().queryAll((node) => node.type === 'Text' && node.children.join('') === 'Medio')[0];
+  expect(effort.props.numberOfLines).toBeUndefined();
+  // The effort part never shrinks; both parts are at least 44 dp tall targets.
+  const part = (label: string) => bar().queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === label)[0];
+  const partStyle = (label: string) => flat(part(label).props.style({ pressed: false }));
+  expect(partStyle('Esfuerzo: Medio')).toMatchObject({ flexShrink: 0, minHeight: 44 });
+  expect(partStyle(`Modelo: ${long.name}`)).toMatchObject({ flexShrink: 1, minHeight: 44 });
+});
+
+test('an image chip shows its thumbnail and opens full screen; back or Close returns', async () => {
+  uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8, mimeType: 'image/png' });
+  await attachFrom('Fotos');
+  const thumbnail = () => root.container.queryAll((node) => node.type === 'Image' && node.props.testID === 'attachment-thumbnail');
+  expect(thumbnail()).toHaveLength(1);
+  expect(thumbnail()[0].props.source).toEqual({ uri: 'file:///cache/foto.png' });
+  const full = () => root.container.queryAll((node) => node.props.testID === 'attachment-full-image');
+  expect(full()).toHaveLength(0);
+  press('Ver foto.png');
+  expect(full()).toHaveLength(1);
+  expect(full()[0].props).toMatchObject({ source: { uri: 'file:///cache/foto.png' }, resizeMode: 'contain' });
+  // Android back closes the viewer.
+  const viewer = () => root.container.queryAll((node) => node.type === 'Modal' &&
+    node.queryAll((child) => child.props.testID === 'attachment-full-image').length > 0);
+  act(() => viewer()[0].props.onRequestClose());
+  expect(full()).toHaveLength(0);
+  press('Ver foto.png');
+  press('Cerrar');
+  expect(full()).toHaveLength(0);
+  // The remove button stays.
+  press('Quitar foto.png');
+  expect(thumbnail()).toHaveLength(0);
+});
+
+test('a file the desktop sends as an image gets a thumbnail; other files show an icon with their extension', async () => {
+  const desktopUploads = uploadDesktop({ kind: 'file' });
+  render();
+  pick({ name: 'informe.pdf', size: 8, mimeType: 'application/pdf' }, { name: 'LEEME', size: 8 });
+  await attachFrom('Archivos');
+  const icons = () => root.container.queryAll((node) => node.props.testID === 'attachment-file-icon');
+  expect(icons().map((icon) => icon.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))))
+    .toEqual([['PDF'], []]);
+  await desktopUploads.release();
+  await desktopUploads.release();
+  await settle();
+  expect(icons()).toHaveLength(2);
+  expect(root.container.queryAll((node) => node.type === 'Image')).toHaveLength(0);
+
+  const imageDesktop = uploadDesktop({ kind: 'image' });
+  pick({ name: 'captura', size: 8 });
+  await attachFrom('Archivos');
+  await imageDesktop.release();
+  await imageDesktop.release();
+  await settle();
+  expect(root.container.queryAll((node) => node.props.testID === 'attachment-thumbnail')
+    .map((node) => node.props.source)).toEqual([{ uri: 'file:///cache/captura' }]);
 });

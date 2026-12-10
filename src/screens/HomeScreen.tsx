@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
-import type { Agent, Workspace } from '../protocol';
+import { formatElapsed, subagentStatusLabel } from '../features/activity';
+import type { Agent, Subagent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
@@ -10,6 +11,8 @@ import { Icon } from '../ui/Icon';
 import { colors, font } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
+import type { Listen } from './remoteEvents';
+import { useHomeActivity } from './useHomeActivity';
 
 type Props = {
   name: string;
@@ -19,6 +22,7 @@ type Props = {
   loadFailed: boolean;
   notice?: string;
   connection: Connection;
+  listen: Listen;
   dialogs: DialogQueues;
   dialogGeneration?: number;
   onDropDialog: (agentId: string, requestId: string, generation: number) => void;
@@ -26,10 +30,11 @@ type Props = {
   onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
 };
 
-export function HomeScreen({ name, status, workspaces, workspace, loadFailed, notice, connection,
+export function HomeScreen({ name, status, workspaces, workspace, loadFailed, notice, connection, listen,
   dialogs, dialogGeneration, onDropDialog, onOpenDrawer, onOpen }: Props) {
   const [hint, setHint] = useState(0);
   const [pulse] = useState(() => new Animated.Value(1));
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const reducedMotion = useReducedMotion();
   const [{ dayPart, choice }] = useState(() => {
     const hour = new Date().getHours();
@@ -40,10 +45,18 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const entries = (workspaces ?? []).flatMap((group) => group.tabs.flatMap((tab) =>
     tab.agents.map((agent) => ({ agent, workspaceName: group.name }))));
   const active = entries.filter(({ agent }) => agent.light !== 'idle');
-  const working = active.filter(({ agent }) => agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs').length;
+  const inProgress = active.filter(({ agent }) => agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs');
+  const working = inProgress.length;
   const waiting = active.filter(({ agent }) => agent.light === 'needs_you').length;
-  const subagents = active.filter(({ agent }) => agent.light === 'subagents').length;
-  const jobs = active.filter(({ agent }) => agent.light === 'jobs').length;
+  const activityOf = useHomeActivity({ agentIds: inProgress.map(({ agent }) => agent.id), status, connection, listen });
+  // Until an agent's activity arrives, its light stands in for one subagent or job.
+  const running = (kind: 'subagents' | 'jobs') => inProgress.reduce((total, { agent }) => {
+    const activity = activityOf(agent.id);
+    return total + (activity ? activity[kind].filter(({ status }) => status === 'running').length
+      : agent.light === kind ? 1 : 0);
+  }, 0);
+  const subagents = running('subagents');
+  const jobs = running('jobs');
   const summaryRows = [
     [[working, strings.homeCounts.working, colors.wordmarkOsdy], [waiting, strings.homeCounts.waiting, colors.warn]],
     [[subagents, strings.homeCounts.subagents, colors.accent], [jobs, strings.homeCounts.jobs, colors.amber]],
@@ -54,6 +67,14 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
     !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : undefined;
   const showInventory = connected && !workspaceNotice;
   const desktopStatus = strings.status[status];
+  const toggleSubagents = (agentId: string) => {
+    if (!reducedMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(agentId)) next.add(agentId);
+      return next;
+    });
+  };
   const pending = connected && dialogGeneration === connection.generation ? [...dialogs].flatMap(([agentId, queue]) => {
     const agent = entries.find(({ agent }) => agent.id === agentId)?.agent;
     return agent && queue[0] ? [{ agent, dialog: queue[0], generation: dialogGeneration }] : [];
@@ -145,26 +166,73 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
         <>
           <Text accessibilityRole="header" style={styles.section}>{strings.inProgress}</Text>
           {active.length === 0 && <Text style={styles.notice}>{strings.noActiveAgents}</Text>}
-          {active.map(({ agent, workspaceName }) => (
-            <Pressable accessibilityRole="button" key={agent.id} style={styles.agent}
-              onPress={() => onOpen({ id: agent.id, title: agent.title })}>
-              <View style={styles.tile}>
-                <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
-              </View>
-              <View style={styles.body}>
-                <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
-                <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
-                {(agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs') && (
-                  <View style={styles.track}>
-                    <Animated.View style={[styles.progress, { opacity: pulse }]} />
+          {active.map(({ agent, workspaceName }) => {
+            const open = () => onOpen({ id: agent.id, title: agent.title });
+            const subagentList = activityOf(agent.id)?.subagents ?? [];
+            const isExpanded = expanded.has(agent.id);
+            return (
+              // Siblings, not nested: the accordion row keeps its own press and screen reader focus.
+              <View key={agent.id} style={styles.agent}>
+                <Pressable accessibilityRole="button" style={styles.agentHead} onPress={open}>
+                  <View style={styles.tile}>
+                    <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
                   </View>
+                  <View style={styles.body}>
+                    <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
+                    <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
+                  </View>
+                </Pressable>
+                {subagentList.length > 0 && (
+                  <SubagentAccordion subagents={subagentList} expanded={isExpanded}
+                    onToggle={() => toggleSubagents(agent.id)} />
                 )}
+                <Pressable accessible={false} style={styles.agentFoot} onPress={open}>
+                  {isExpanded && <SubagentRows subagents={subagentList} />}
+                  {(agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs') && (
+                    <View style={styles.track}>
+                      <Animated.View style={[styles.progress, { opacity: pulse }]} />
+                    </View>
+                  )}
+                </Pressable>
               </View>
-            </Pressable>
-          ))}
+            );
+          })}
         </>
       )}
     </ScrollView>
+  );
+}
+
+function SubagentAccordion({ subagents, expanded, onToggle }: {
+  subagents: Subagent[]; expanded: boolean; onToggle: () => void;
+}) {
+  const summary = strings.subagentsSummary(subagents.length, subagents.filter(({ status }) => status === 'running').length);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={summary} accessibilityState={{ expanded }}
+      onPress={onToggle} style={styles.accordion}>
+      <Text numberOfLines={1} style={styles.accordionText}>{summary}</Text>
+      <Icon name={expanded ? 'down' : 'right'} size={16} color={colors.muted} />
+    </Pressable>
+  );
+}
+
+/** Every subagent, running ones first, the rest in the desktop's order. */
+function SubagentRows({ subagents }: { subagents: Subagent[] }) {
+  const ordered = [...subagents.filter(({ status }) => status === 'running'),
+    ...subagents.filter(({ status }) => status !== 'running')];
+  return (
+    <View style={styles.subagents}>
+      {ordered.map((subagent) => (
+        <View key={subagent.id} style={styles.subagent}>
+          <Text numberOfLines={1} style={styles.subagentLine}>
+            <Text style={styles.subagentName}>{subagent.name}</Text>
+            {` · ${subagentStatusLabel(subagent)}`}
+            {subagent.lastStep ? ` · ${subagent.lastStep}` : ''}
+          </Text>
+          {subagent.elapsedMs !== undefined && <Text style={styles.subagentTime}>{formatElapsed(subagent.elapsedMs)}</Text>}
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -195,12 +263,21 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(229,192,123,.35)', backgroundColor: 'rgba(229,192,123,.12)' },
   attentionTop: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingLeft: 4 },
   attentionAgent: { flex: 1, color: colors.warn, ...font.bold, fontSize: 12 },
-  agent: { marginHorizontal: 16, marginBottom: 8, paddingVertical: 9, paddingHorizontal: 14, gap: 12,
-    flexDirection: 'row', alignItems: 'flex-start', borderRadius: 16, borderWidth: 1,
+  agent: { marginHorizontal: 16, marginBottom: 8, borderRadius: 16, borderWidth: 1,
     borderColor: colors.border, backgroundColor: colors.surface },
+  agentHead: { paddingTop: 9, paddingHorizontal: 14, gap: 12, flexDirection: 'row', alignItems: 'flex-start' },
+  // Indented under the title: card padding (14) + tile (34) + gap (12).
+  accordion: { minHeight: 44, marginLeft: 60, paddingRight: 14, gap: 6, flexDirection: 'row', alignItems: 'center' },
+  accordionText: { flex: 1, minWidth: 0, color: colors.muted, ...font.semibold, fontSize: 12 },
+  agentFoot: { paddingLeft: 60, paddingRight: 14, paddingBottom: 9 },
   tile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised },
   agentTitle: { color: colors.fg, fontSize: 14.5, ...font.bold },
   meta: { color: colors.muted, ...font.regular, fontSize: 12.5, marginTop: 3 },
+  subagents: { gap: 2 },
+  subagent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  subagentLine: { flex: 1, minWidth: 0, color: colors.muted, ...font.regular, fontSize: 12 },
+  subagentName: { color: colors.fg, ...font.semibold },
+  subagentTime: { color: colors.faint, ...font.regular, fontSize: 12 },
   track: { marginTop: 10, height: 3, borderRadius: 2, backgroundColor: colors.border },
   progress: { height: 3, width: '40%', borderRadius: 2, backgroundColor: colors.wordmarkOsdy },
 });

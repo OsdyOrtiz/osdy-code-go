@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { activityCopy } from '../features/activity/copy';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, useAttachments, useLiveComposer,
 } from '../features/composer';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
+import { UsageSheet } from '../features/usage';
 import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode, Review } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
@@ -25,11 +26,17 @@ import { WorkingIndicator, workingKind } from './WorkingIndicator';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
 import { promptPlaceholder, randomPlaceholderIndex } from './promptPlaceholders';
+import { promptMarkLabel } from './promptRail';
 import { isDirListing, isJobOutput, isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
+import type { DockedPanel } from './DesktopScreen';
 import type { DrawerOpener } from './WorkspaceDrawer';
 
 type Props = DrawerOpener & {
+  /** Unfolded: the chat panel docked beside the transcript. */
+  dockedPanel?: DockedPanel;
+  /** Set while the agent panel can dock: its button toggles the docked panel instead of the overlay. */
+  onToggleAgentPanel?: () => void;
   agentId: string;
   gone: boolean;
   agent?: Agent;
@@ -52,7 +59,7 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 
 export function AgentScreen({
   agentId, gone, agent, inventoryGeneration,
-  dialog, dialogGeneration, onDropDialog, status, connection, listen, onOpenDrawer,
+  dialog, dialogGeneration, onDropDialog, status, connection, listen, onOpenDrawer, dockedPanel, onToggleAgentPanel,
 }: Props) {
   const [received, setReceived] = useState<{ transcript: Transcript; agentId: string; connection: Connection; generation: number }>();
   const transcript = received?.transcript;
@@ -145,6 +152,23 @@ export function AgentScreen({
   const marks = useMemo(() => items?.flatMap(({ kind }, index) => kind === 'user' ? [index] : []) ?? [], [items]);
   const nextMark = marks.findIndex((mark) => omitted + mark > (visibleThrough ?? Infinity));
   const currentMark = nextMark < 0 ? marks.at(-1) : marks[Math.max(0, nextMark - 1)];
+  // The pressed mark as an item index: new items shift list indices while a retry waits.
+  const markTarget = useRef<{ mark: number; lastItemIndex: number; retry?: ReturnType<typeof setTimeout> }>(undefined);
+  useEffect(() => () => clearTimeout(markTarget.current?.retry), []);
+  useEffect(() => {
+    if (markTarget.current) markTarget.current.lastItemIndex = lastItemIndex;
+  }, [lastItemIndex]);
+  function scrollToMark() {
+    const target = markTarget.current;
+    const index = target ? target.lastItemIndex - target.mark : -1;
+    // Inverted (newest first): viewPosition 1 puts the message at the top of the viewport.
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 1, animated: !reducedMotion });
+  }
+  function pressMark(mark: number) {
+    clearTimeout(markTarget.current?.retry);
+    markTarget.current = { mark, lastItemIndex };
+    scrollToMark();
+  }
 
   async function command(method: 'prompt' | 'stop') {
     if (!available || inFlight.current[method] ||
@@ -207,99 +231,127 @@ export function AgentScreen({
     attaching: attachments.picking, attachDisabled: !available || attachments.unsupported,
     onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
+    onEffortPress: () => composer.setSheet('effort'),
+    onUsagePress: () => composer.setSheet('usage'),
   };
 
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
       <PairingSky breathing />
-      <View style={consoleStyles.header}>
-        <View style={consoleStyles.headerRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
-            disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
-            onPress={onOpenDrawer} style={consoleStyles.headerButton}>
-            <Icon name="menu" size={24} />
-          </Pressable>
-          {/* The raccoon sits centered and keeps its idle bob and blinks (same badge as the intro). */}
-          <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-            style={consoleStyles.headerBadge}>
-            <AnimatedLogo size={40} />
+      {/* A docked agent panel sits beside the chat column, which shrinks to make room. */}
+      <View style={consoleStyles.body}>
+        <View style={consoleStyles.chat}>
+          <View style={consoleStyles.header}>
+            <View style={consoleStyles.headerRow}>
+              <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
+                disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
+                onPress={onOpenDrawer} style={consoleStyles.headerButton}>
+                <Icon name="menu" size={24} />
+              </Pressable>
+              {/* The raccoon sits centered and keeps its idle bob and blinks (same badge as the intro). */}
+              <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+                style={consoleStyles.headerBadge}>
+                <AnimatedLogo size={40} />
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
+                accessibilityState={{ expanded: panelOpen || dockedPanel === 'agent' }}
+                onPress={onToggleAgentPanel ?? (() => setPanelOpen(true))} style={consoleStyles.headerButton}>
+                <Icon name="grid" size={24} />
+              </Pressable>
+            </View>
+            {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
-            accessibilityState={{ expanded: panelOpen }} onPress={() => setPanelOpen(true)} style={consoleStyles.headerButton}>
-            <Icon name="grid" size={24} />
-          </Pressable>
-        </View>
-        {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-      </View>
-      <View style={consoleStyles.conversation}>
-        {showConversation && (
-          // collapsable={false}: keep a real native parent so the floating todo island's elevation
-          // stays inside the transcript and never draws above the panel or drawer scrims.
-          <View collapsable={false} style={consoleStyles.transcript}>
-            <FlatList
-              ref={list}
-              inverted
-              data={newestFirst}
-              // FlatList skips the working header; index 1 also skips the growing newest row so
-              // history stays anchored. Only readers already at offset zero are returned there.
-              maintainVisibleContentPosition={{ minIndexForVisible: 1, autoscrollToTopThreshold: 0 }}
-              onViewableItemsChanged={({ viewableItems }) => {
-                // The smallest list index is the newest visible item, at the bottom of the viewport.
-                let newest = Infinity;
-                for (const { index } of viewableItems) if (index != null) newest = Math.min(newest, index);
-                if (newest !== Infinity) setVisibleThrough(absoluteIndex(newest));
-              }}
-              contentContainerStyle={[consoleStyles.transcriptContent, !!activity?.todos.length && consoleStyles.todoSpace]}
-              keyExtractor={(_, index) => `${transcript?.epoch}:${absoluteIndex(index)}`}
-              renderItem={({ item }) => <ItemRow item={item} />}
-              ListHeaderComponent={running && runningSince !== undefined ? (
-                <WorkingIndicator kind={workingKind(items)} since={runningSince} />
-              ) : undefined}
-              // VirtualizedList counter-inverts the empty element, just like its header and rows.
-              ListEmptyComponent={!notice ? (
-                <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
-              ) : undefined}
-            />
-            {marks.length > 0 && <View pointerEvents="none" accessible={false}
-              importantForAccessibility="no-hide-descendants" style={consoleStyles.rail}>
-              {marks.map((mark) => <View key={mark} testID="message-rail-mark" style={[
-                consoleStyles.railMark, { top: `${100 * (mark / Math.max(1, lastItemIndex))}%` },
-                mark === currentMark && consoleStyles.currentMark,
-              ]} />)}
-            </View>}
-            {!!activity?.todos.length && (
-              <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
+          <View style={consoleStyles.conversation}>
+            {showConversation && (
+              // collapsable={false}: keep a real native parent so the floating todo island's elevation
+              // stays inside the transcript and never draws above the panel or drawer scrims.
+              <View collapsable={false} style={consoleStyles.transcript}>
+                <FlatList
+                  ref={list}
+                  inverted
+                  data={newestFirst}
+                  // FlatList skips the working header; index 1 also skips the growing newest row so
+                  // history stays anchored. Only readers already at offset zero are returned there.
+                  maintainVisibleContentPosition={{ minIndexForVisible: 1, autoscrollToTopThreshold: 0 }}
+                  onViewableItemsChanged={({ viewableItems }) => {
+                    // The smallest list index is the newest visible item, at the bottom of the viewport.
+                    let newest = Infinity;
+                    for (const { index } of viewableItems) if (index != null) newest = Math.min(newest, index);
+                    if (newest !== Infinity) setVisibleThrough(absoluteIndex(newest));
+                  }}
+                  contentContainerStyle={[consoleStyles.transcriptContent, !!activity?.todos.length && consoleStyles.todoSpace]}
+                  keyExtractor={(_, index) => `${transcript?.epoch}:${absoluteIndex(index)}`}
+                  onScrollToIndexFailed={({ index, averageItemLength }) => {
+                    // The row is outside the rendered window: jump to its estimated offset so it renders, then aim again.
+                    list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+                    const target = markTarget.current;
+                    if (!target) return;
+                    clearTimeout(target.retry);
+                    target.retry = setTimeout(scrollToMark, 100);
+                  }}
+                  renderItem={({ item }) => <ItemRow item={item} />}
+                  ListHeaderComponent={running && runningSince !== undefined ? (
+                    <WorkingIndicator kind={workingKind(items)} since={runningSince} />
+                  ) : undefined}
+                  // VirtualizedList counter-inverts the empty element, just like its header and rows.
+                  ListEmptyComponent={!notice ? (
+                    <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
+                  ) : undefined}
+                />
+                {marks.length > 0 && <View pointerEvents="box-none" style={consoleStyles.rail}>
+                  {marks.map((mark, n) => {
+                    const top = `${100 * (mark / Math.max(1, lastItemIndex))}%` as const;
+                    const item = items?.[mark];
+                    return <Fragment key={mark}>
+                      <View testID="message-rail-mark" style={[
+                        consoleStyles.railMark, { top }, mark === currentMark && consoleStyles.currentMark,
+                      ]} />
+                      {/* The visible mark stays a thin line; this invisible 44 dp target sits centered on it. */}
+                      <Pressable accessibilityRole="button"
+                        accessibilityLabel={promptMarkLabel(n + 1, item?.kind === 'user' ? item.text : '')}
+                        onPress={() => pressMark(mark)} style={[consoleStyles.railTarget, { top }]} />
+                    </Fragment>;
+                  })}
+                </View>}
+                {!!activity?.todos.length && (
+                  <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
+                )}
+              </View>
+            )}
+            {available && dialog && dialogGeneration === generation && <DialogCard
+              key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
+              agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
+              onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
+            />}
+            {showConversation && <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />}
+            {showConversation && (
+              <Glass style={consoleStyles.composer}>
+                <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
+                <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
+                <View testID="composer-input-row" style={consoleStyles.inputRow}>
+                  <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
+                    value={draft} editable={ready && !sending} onChangeText={setDraft} />
+                </View>
+                <ComposerBar {...composerControls} send={actions} />
+                {commandNotice}
+              </Glass>
             )}
           </View>
-        )}
-        {available && dialog && dialogGeneration === generation && <DialogCard
-          key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
-          agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
-          onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
-        />}
-        {showConversation && <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />}
-        {showConversation && (
-          <Glass style={consoleStyles.composer}>
-            <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
-            <View testID="composer-input-row" style={consoleStyles.inputRow}>
-              <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
-                value={draft} editable={ready && !sending} onChangeText={setDraft} />
-            </View>
-            <ComposerBar {...composerControls} context={composerState?.context}
-              onContextPress={() => composer.setSheet('context')} send={actions} />
-            {commandNotice}
-          </Glass>
-        )}
+        </View>
+        {dockedPanel === 'agent' && onToggleAgentPanel && <AgentPanel docked activity={activity} git={git} listDir={listDir}
+          loadJobOutput={loadJobOutput} reducedMotion={reducedMotion} onClose={onToggleAgentPanel} />}
       </View>
-      <ModelEffortSheet visible={composer.sheet === 'model'} composer={composerState} level={composer.level}
+      <ModelSheet visible={composer.sheet === 'model'} composer={composerState}
         modelPending={composer.modelPending} error={composer.errorFor('model')}
-        onSelectModel={composer.selectModel} onSelectLevel={composer.selectLevel} onClose={() => composer.setSheet(null)}>
+        onSelectModel={composer.selectModel} onClose={() => composer.setSheet(null)}>
         {ready && <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
           connection={connection} generation={generation} inline />}
         {review && <ReviewSection key={generation} review={review} agentId={agentId} connection={connection}
           generation={generation} />}
-      </ModelEffortSheet>
+      </ModelSheet>
+      <EffortSheet visible={composer.sheet === 'effort'} levels={composerState?.thinkingLevels} level={composer.level}
+        error={composer.errorFor('effort')} onSelectLevel={composer.selectLevel} onClose={() => composer.setSheet(null)} />
       <AttachSheet visible={attachMenu} onClose={() => setAttachMenu(false)} onPick={(source) => {
         setAttachMenu(false);
         void attachments.attach(source);
@@ -307,6 +359,8 @@ export function AgentScreen({
       {composerState && <ContextSheet visible={composer.sheet === 'context'} composer={composerState}
         compacting={composer.compacting} error={composer.errorFor('context')}
         onCompact={() => void composer.compact()} onClose={() => composer.setSheet(null)} />}
+      <UsageSheet visible={composer.sheet === 'usage'} connection={connection} generation={generation}
+        onClose={() => composer.setSheet(null)} />
       {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
@@ -511,6 +565,8 @@ function ItemBody({ item }: { item: Item }) {
 
 const consoleStyles = StyleSheet.create({
   screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
+  body: { flex: 1, flexDirection: 'row' },
+  chat: { flex: 1, minWidth: 0 },
   header: {},
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingTop: 4 },
   headerButton: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 16,
@@ -523,9 +579,11 @@ const consoleStyles = StyleSheet.create({
   transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   // Inverted: reserve the resting island at the visual top (the logical bottom).
   todoSpace: { paddingBottom: 54 },
-  rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
-  railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
-  currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
+  // 44 dp wide for the touch targets; the marks keep their old place, centered 9 dp from the edge.
+  rail: { position: 'absolute', top: 8, bottom: 16, right: 0, width: 44 },
+  railMark: { position: 'absolute', right: 6, width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
+  currentMark: { right: 4, width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
+  railTarget: { position: 'absolute', right: 0, width: 44, height: 44, marginTop: -21, zIndex: 2 },
   statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
     minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
   statusItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

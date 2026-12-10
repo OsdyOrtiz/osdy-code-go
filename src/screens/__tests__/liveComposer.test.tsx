@@ -16,9 +16,9 @@ jest.mock('react-native', () => {
   const animation = () => ({ start: jest.fn(), stop: jest.fn() });
   return {
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
-    FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+    FlatList: 'FlatList', Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
     Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
-    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }),
     PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
     Animated: { View: 'AnimatedView', Value, timing: jest.fn(animation), spring: jest.fn(animation), loop: jest.fn(animation) },
     Easing: { linear: (n: number) => n },
@@ -108,6 +108,7 @@ const all = (match: (node: Root['container']) => boolean) => root.container.quer
 const texts = () => all((node) => node.type === 'Text').map((node) => node.children.join(''));
 const bar = () => all((node) => node.props.testID === 'composer-bar')[0];
 const barButtons = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
+const meter = () => all((node) => node.props.testID === 'context-meter')[0];
 const sheetTexts = () => all((node) => node.type === 'Modal')
   .flatMap((modal) => modal.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')));
 const radios = () => all((node) => node.props.accessibilityRole === 'radio')
@@ -135,18 +136,25 @@ const sentAfterSubscribe = () => socket.sent.slice(2);
 const beats = () => ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch']
   .filter((id) => all((node) => node.props.testID === id).length > 0);
 const openSlider = () => {
-  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('Esfuerzo: Medio');
   act(() => sliders()[0].props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
 };
 
-test('a snapshot composer shows the real model, level, context ring and plan windows', () => {
+test('a snapshot composer shows the real model, level, context meter and plan windows', () => {
   snapshot({ composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo', 'Enviar']);
   expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
-    .toEqual(['Claude Sonnet 4.5', '·', 'Medio', '26%']);
+    .toEqual(['Claude Sonnet 4.5', '·', 'Medio']);
 
-  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('Modelo: Claude Sonnet 4.5');
   expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', true], ['GPT-5 · openai-codex', false], ['Local', false]]);
+  // The model sheet holds no effort: that has its own sheet.
+  expect(sheetTexts()).toContain('Modelo');
+  expect(sheetTexts()).not.toContain('Esfuerzo');
+  expect(sliders()).toHaveLength(0);
+  closeSheet();
+  press('Esfuerzo: Medio');
+  expect(radios()).toEqual([]);
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Esfuerzo', 'no', 'mín', 'bajo', 'med', 'alto']));
   expect(sheetTexts()).not.toContain('m.alto');
@@ -173,7 +181,7 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
   snapshot({ composer: { ...realComposer, context: { tokens: 1200, window: 200000, percent: 1, estimated: true },
     plan: { windows: [{ label: '5-hour limit', percent: 100, resetsAt: NOW + 3 * 86_400_000 + 3_600_000 },
       { label: 'Due', percent: 5, resetsAt: NOW - 1 }] } } });
-  expect(barButtons()).toContain('Context: ~1%');
+  expect(meter()?.props.accessibilityLabel).toBe('Context: ~1%');
   press('Context: ~1%');
   expect(sheetTexts()).toEqual(expect.arrayContaining(['~1%', `~${(1200).toLocaleString('en-US')}`,
     'Resets in 3 d 1 h', 'Resets shortly']));
@@ -182,12 +190,14 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
 test('a patch with composer replaces it whole; a patch without it keeps it', () => {
   snapshot({ composer: realComposer });
   patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo', 'Enviar']);
+  expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
   patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
+  expect(meter()).toBeUndefined();
   patch({ from: 2, agentId: 'other', composer: realComposer });
   patch({ from: 2, epoch: 3, composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
   // A malformed composer drops the whole frame.
   patch({ from: 2, items: [{ kind: 'message', text: 'Roto' }], composer: { ...realComposer, compacting: 'no' } });
   expect(texts()).not.toContain('Roto');
@@ -195,22 +205,22 @@ test('a patch with composer replaces it whole; a patch without it keeps it', () 
 
 test('choosing a model sends its id and provider; the button follows the next patch', async () => {
   snapshot({ composer: realComposer });
-  press('Modelo: Claude Sonnet 4.5 · Medio');
+  press('Modelo: Claude Sonnet 4.5');
   press('GPT-5 · openai-codex');
   expect(sentAfterSubscribe()).toEqual([
     { id: '3', method: 'set_model', params: { agentId, model: 'gpt-5', provider: 'openai-codex' } },
   ]);
   await reply('3', { result: { model: gpt } });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Medio');
+  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5');
   patch({ composer: { ...realComposer, model: gpt, thinkingLevels: ['low', 'medium', 'high'], thinkingLevel: 'low' } });
-  expect(barButtons()).toContain('Modelo: GPT-5 · Bajo');
+  expect(barButtons()).toEqual(expect.arrayContaining(['Modelo: GPT-5', 'Esfuerzo: Bajo']));
   expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', false], ['GPT-5 · openai-codex', true], ['Local', false]]);
 
   press('Local');
   expect(sentAfterSubscribe()[1]).toEqual({ id: '4', method: 'set_model', params: { agentId, model: 'local' } });
   await reply('4', { error: { code: 'not_ready', message: 'refused' } });
   expect(sheetTexts()).toContain('El escritorio no cambió el modelo.');
-  expect(barButtons()).toContain('Modelo: GPT-5 · Bajo');
+  expect(barButtons()).toEqual(expect.arrayContaining(['Modelo: GPT-5', 'Esfuerzo: Bajo']));
 });
 
 test('a level moves at once, is sent, and its surge plays only after the desktop accepts it', async () => {
@@ -220,13 +230,13 @@ test('a level moves at once, is sent, and its surge plays only after the desktop
   press('alto');
   expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'set_thinking_level', params: { agentId, level: 'high' } }]);
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Alto' });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
   expect(beats()).toEqual([]);
   await reply('3', { result: { level: 'high' } });
   expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch']);
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
   patch({ composer: { ...realComposer, thinkingLevel: 'high' } });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
 });
 
 test('a rejected level reverts the slider and the button with a short error and no surge', async () => {
@@ -234,10 +244,10 @@ test('a rejected level reverts the slider and the button with a short error and 
   snapshot({ composer: realComposer });
   openSlider();
   press('alto');
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Alto');
+  expect(barButtons()).toContain('Esfuerzo: Alto');
   await reply('3', { error: { code: 'not_ready', message: 'refused' } });
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Medio');
+  expect(barButtons()).toContain('Esfuerzo: Medio');
   expect(sheetTexts()).toContain('El escritorio no aceptó el esfuerzo.');
   expect(beats()).toEqual([]);
 });
@@ -245,15 +255,15 @@ test('a rejected level reverts the slider and the button with a short error and 
 test('the levels follow the model, and a model that does not think has no effort section', () => {
   snapshot({ composer: realComposer });
   patch({ composer: { ...realComposer, thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'], thinkingLevel: 'max' } });
-  expect(barButtons()).toContain('Modelo: Claude Sonnet 4.5 · Máximo');
-  press('Modelo: Claude Sonnet 4.5 · Máximo');
+  expect(barButtons()).toContain('Esfuerzo: Máximo');
+  press('Esfuerzo: Máximo');
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Máximo' });
   expect(sheetTexts()).toEqual(expect.arrayContaining(['bajo', 'med', 'alto', 'm.alto', 'máx', 'A fondo']));
   expect(sheetTexts()).not.toContain('no');
   patch({ composer: { ...realComposer, model: local, thinkingLevels: undefined, thinkingLevel: undefined } });
   expect(sliders()).toHaveLength(0);
   expect(sheetTexts()).not.toContain('Esfuerzo');
-  expect(barButtons()).toContain('Modelo: Local');
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Local', 'Consumo', 'Enviar']);
 });
 
 test('compact asks first, sends the request and shows compacting while the desktop runs it', async () => {
@@ -276,7 +286,7 @@ test('compact asks first, sends the request and shows compacting while the deskt
   expect(compacting()[0].props.disabled).toBe(true);
   patch({ composer: { ...realComposer, context: { tokens: 9000, window: 200000, percent: 5 } } });
   expect(compacting()).toHaveLength(0);
-  expect(barButtons()).toContain('Contexto: 5%');
+  expect(meter()?.props.accessibilityLabel).toBe('Contexto: 5%');
 
   press('Compactar conversación');
   press('Confirmar compactación');
@@ -291,7 +301,7 @@ test.each([
   setLanguage(lang);
   snapshot({});
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
-  expect(barButtons()?.some((label) => label.startsWith('Contexto') || label.startsWith('Context'))).toBe(false);
+  expect(meter()).toBeUndefined();
   press(model);
   expect(sheetTexts()).toContain(unavailable);
   expect(radios()).toEqual([]);
@@ -302,4 +312,24 @@ test.each([
   snapshot({ composer: realComposer }, 3);
   snapshot({}, 4);
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
+});
+
+test('the context meter sits small above the input, outside the bar, and opens the context sheet', () => {
+  snapshot({ composer: realComposer });
+  const card = meter().parent!;
+  const inputRow = card.children.find((child) => typeof child !== 'string' && child.props.testID === 'composer-input-row');
+  expect(card.children.indexOf(meter())).toBeLessThan(card.children.indexOf(inputRow!));
+  expect(bar().queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
+  expect(meter().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Contexto', '26%']);
+  expect(meter().props.hitSlop).toEqual({ top: 10, bottom: 10, left: 8, right: 8 });
+  press('Contexto: 26%');
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Compactar conversación']));
+});
+
+test('the usage button opens the usage sheet and leaves the context meter alone', () => {
+  snapshot({ composer: realComposer });
+  press('Consumo');
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Consumo', 'Suscripción', 'Estadísticas locales']));
+  expect(sentAfterSubscribe().map(({ method }) => method)).toEqual(['usage_stats']);
+  expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
 });

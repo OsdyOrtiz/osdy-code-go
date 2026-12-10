@@ -3,7 +3,7 @@ import { RemoteError, type Connection } from '../../connection';
 import type { Composer, Model } from '../../protocol';
 import { composerCopy } from './copy';
 
-type Sheet = 'model' | 'context';
+type Sheet = 'model' | 'effort' | 'context' | 'usage';
 /** A requested level: shown while pending, and once accepted until the next composer state arrives. */
 type Requested = { level: string; accepted?: Composer | null };
 type State = {
@@ -73,7 +73,7 @@ export function useLiveComposer({ composer, agentId, connection, generation }: {
     } catch {
       if (run === latest.current.level) {
         update(from, (current) => ({ ...current, requested: undefined,
-          error: { sheet: 'model', text: composerCopy().levelFailed } }));
+          error: { sheet: 'effort', text: composerCopy().levelFailed } }));
       }
       return false;
     }
