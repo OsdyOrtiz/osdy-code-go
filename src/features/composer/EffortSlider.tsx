@@ -118,7 +118,10 @@ export function EffortSlider({ levels, value, onChange }: {
         <View pointerEvents="none" style={styles.track}>
           {width > 0 && (
             <Animated.View style={[styles.fill, { width: reduced ? TRACK_HEIGHT + span * fraction : fillWidth }]}>
-              <Svg width="100%" height={TRACK_HEIGHT} accessible={false}>
+              {/* Fixed to the whole track and clipped by the animated fill: on Android, react-native-svg
+                  keeps its first measured size, so a "100%" SVG inside a growing view never widens;
+                  re-keyed on the measured width like the backgrounds (src/ui/Backdrop.tsx). */}
+              <Svg key={width} width={Math.max(width, 1)} height={TRACK_HEIGHT} accessible={false}>
                 <Defs>
                   <LinearGradient id="effort-fill" x1="0%" x2="100%" y1="0%" y2="0%">
                     <Stop offset="0" stopColor={WINE} />
