@@ -1,0 +1,35 @@
+# Model profiles on the phone, desktop Osdy Pal in the chat, phone questionnaire answers
+
+Phone Cuenta screen gains the desktop's model-profile management (`/gentle:profiles`); the chat header shows the desktop's selected Osdy Pal instead of the raccoon; typed answers to questionnaires from the phone reach the agent.
+Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `main`). Protocol: change `osdy-code-desktop/docs/remote-protocol.md` first, then desktop, then phone `src/protocol.ts`.
+
+## Specs
+
+- **S1** (user, L1 + L3): "quiero organizar mejor la parte de cuentas del app porque quiero agregar que desde alli podamos hacer la misma gestion de perfiles que tenemos en osdy code desktop" — "quiero perfiles de modelos que definene que modelo y esfuerzo usa cada agente [Image 1] esto es como sale en osdy code desktop. o sea la de pergiles de modelo." — the profiles are the desktop's **model profiles** (`/gentle:profiles`, `crates/app/src/features/profiles/`, `crates/core/src/profiles.rs`), not Codex accounts. The Cuenta screen is reorganized so model profiles are a clear section of it, next to the existing accounts.
+- **S2** (user, L3): "2. todo lo que se puede hacer desde desktop." — every operation of the desktop's Perfiles screen (Image 1) is available from the phone: list profiles (name, role count, default badge, global default, repository pin local/declaration); view a profile's orchestrator mode (Orgánico / Delegación total), controlled engineering (Desactivado / Activado) and assignments (orchestrator, "todos los agentes" row that applies to every row, each agent's model, effort and service tier, "Todos en modo rápido"); create (Nuevo), duplicate, rename, delete, import, export; edit and Guardar; Usar en esta sesión; Establecer como predeterminado; Usar en este repositorio; Publicar en el repositorio; Desvincular perfil de la sesión. The desktop's own rules hold (e.g. the active default or a pinned profile cannot be deleted).
+- **S3** (user, L1 + L3): "quisiera traerme los Osdy Pal pero a modo para utilizarlos aca la idea que tengo es que solo salga el pal seleccionado en el chat en lugar logo del mapache." — "estoy pensando en simplificarlo que solo salga el pal seleccionado en el desktop que no se puedan editar ni agregar nuevos ni cambiarlos." — the chat header shows the Pal selected on the desktop in place of the raccoon logo; the phone cannot edit, add or change Pals.
+- **S4** (user, L3): "4. seguir el pal que tenga elegido, si no tengo uno que se muestre el icono." — the phone follows the desktop's selected Pal (including imported/custom ones, since it is whatever the desktop has selected); when the desktop has no Pal selected (or Pals disabled), the chat shows the current raccoon icon.
+- **S5** (user, L3): "es que lo hice desde el celular podes ver porqe le puse que type answer y nunca hizo el submit de esa respuesta." — answering an agent questionnaire from the phone with the free-text "Type your answer" entry must submit that answer; today it never submits (the agent received "User cancelled the questionnaire").
+- **S6** (AGENTS.md, both repos): phone checks before commit `npm run typecheck`, `npm test`, `npx expo-doctor`; desktop `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test`. Unknown events/fields ignored. Touch targets ≥ 44 dp; Spanish default copy with English. No credentials or `auth.json` content travel to the phone.
+
+## Tasks
+
+| ID | Specs | Route | Commit |
+| --- | --- | --- | --- |
+| T1 | S5 S6 | explore then fix (phone and/or desktop) — questionnaire free-text answer from the phone | |
+| T2 | S1 S2 S6 | worker (desktop) — `remote-protocol.md` + desktop methods for model profiles | |
+| T3 | S1 S2 S6 | phone — `src/protocol.ts` mirror, Cuenta reorganized with a Perfiles section, after T2 | |
+| T4 | S3 S4 S6 | worker (desktop) — `remote-protocol.md` + selected Pal id, state and spritesheet transfer, after T2 (same protocol files) | |
+| T5 | S3 S4 S6 | phone — Pal in the chat header with raccoon fallback, after T4 | |
+
+## Log
+
+- **L1** (user): "1.mira quiero organizar mejor la parte de cuentas del app porque quiero agregar que desde alli podamos hacer la misma gestion de perfiles que tenemos en osdy code desktop
+2. quisiera traerme los Osdy Pal pero a modo para utilizarlos aca la idea que tengo es que solo salga el pal seleccionado en el chat en lugar logo del mapache.
+3."
+- **L2** (evidence): explorers. Desktop has two "profiles": Codex accounts (`/osdy-account`, auth snapshots) and model profiles (`/gentle:profiles`, `profiles.json`, routes `model`/`thinking`/`tier`; actions in `crates/app/src/features/profiles/actions.rs`, uses Gentle Shell RPC `set_config`/`apply_profile`). The remote protocol only has `switch_account` and `account_usage`. Pals: Codex-compatible `pet.json` + WebP spritesheet (v2 1536×2288, 8×11 cells of 192×208; v1 9 rows), selection `pets.pet` / `pets.enabled` in `settings.json`, states in `crates/core/src/pets.rs:840-945`; not exposed over the protocol; frames are JSON ≤ 1 MiB, so assets need chunked transfer. Phone raccoon: `src/screens/AgentScreen.tsx:253-256` (`AnimatedLogo`, 40×40).
+- **L3** (user): "es que lo hice desde el celular podes ver porqe le puse que type answer y nunca hizo el submit de esa respuesta.  quiero perfiles de modelos que definene que modelo y esfuerzo usa cada agente [Image 1]  esto es como sale en osdy code desktop.  o sea la de pergiles de modelo. 
+2. todo lo que se puede hacer desde desktop.
+3. estoy pensando en simplificarlo que solo salga el pal seleccionado en el desktop que no se puedan editar ni agregar nuevos ni cambiarlos. 
+4. seguir el pal que tenga elegido, si no tengo uno que se muestre el icono."
+- **L4** (open): item 3 of L1 is empty; ask the user.
