@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ConnectionStatus } from '../connection';
 import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Icon } from '../ui/Icon';
+import { timing } from '../ui/brand/motion';
 import { colors, font } from '../ui/theme';
-import { useReducedMotion } from '../ui/useReducedMotion';
 
 export type DrawerOpener = { onOpenDrawer?: () => void };
 
@@ -19,6 +19,7 @@ type Props = {
   activeAgentId?: string;
   activeTabId?: string;
   loadFailed: boolean;
+  reducedMotion: boolean;
   starting: Record<string, boolean>;
   startErrors: Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>;
   onClose: () => void;
@@ -31,12 +32,65 @@ type Props = {
 const width = 318;
 const avatarColors = [colors.wordmarkOsdy, colors.accent, colors.amber, colors.ok];
 
+/** Both drawers stay mounted until their native slide and scrim fade are done. */
+export function useOverlayTransition(offset: number, onClose: () => void, reducedMotion: boolean) {
+  const [progress] = useState(() => new Animated.Value(0));
+  const [closing, setClosing] = useState(false);
+  // Undefined while open, a callback while exiting, null once completed.
+  const pendingClose = useRef<(() => void) | null>(undefined);
+  const requestClose = useCallback((afterClose?: () => void) => {
+    if (pendingClose.current !== undefined) return;
+    const finish = () => {
+      pendingClose.current = null;
+      onClose();
+      afterClose?.();
+    };
+    if (reducedMotion) finish();
+    else {
+      pendingClose.current = finish;
+      setClosing(true);
+    }
+  }, [onClose, reducedMotion]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      if (closing) pendingClose.current?.();
+      else progress.setValue(0);
+      return;
+    }
+    const animation = timing(progress, closing ? 0 : 1, 300, 0, Easing.out(Easing.cubic));
+    animation.start(({ finished }) => {
+      if (closing && finished) pendingClose.current?.();
+    });
+    return () => animation.stop();
+  }, [closing, progress, reducedMotion]);
+
+  useEffect(() => {
+    let subscription: ReturnType<typeof BackHandler.addEventListener> | undefined;
+    let active = true;
+    // App replaces its listener when the drawer opens; register after its effects so the overlay gets Back first.
+    void Promise.resolve().then(() => {
+      if (active) subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        requestClose();
+        return true;
+      });
+    });
+    return () => { active = false; subscription?.remove(); };
+  }, [requestClose]);
+
+  return {
+    closing,
+    requestClose,
+    opacity: reducedMotion ? 1 : progress,
+    translateX: reducedMotion ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }),
+  };
+}
+
 export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, activeAgentId, activeTabId,
-  loadFailed, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen }: Props) {
+  loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen }: Props) {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [slide] = useState(() => new Animated.Value(-width));
-  const reducedMotion = useReducedMotion();
+  const { closing, requestClose, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion);
   const { bottom } = useSafeAreaInsets();
   const connected = status === 'connected';
   const term = query.trim().toLocaleLowerCase();
@@ -45,22 +99,18 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
     return !term || tabs.length ? [{ workspace, index, tabs }] : [];
   });
 
-  useEffect(() => {
-    if (reducedMotion) { slide.setValue(0); return; }
-    const animation = Animated.timing(slide, { toValue: 0, duration: 220, useNativeDriver: true });
-    animation.start();
-    return () => animation.stop();
-  }, [reducedMotion, slide]);
-
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.closeDrawer} onPress={onClose} style={styles.dim} />
-      <Animated.View style={[styles.panel, { transform: [{ translateX: slide }] }]}>
+    <View collapsable={false} style={StyleSheet.absoluteFill} accessibilityViewIsModal>
+      <Animated.View style={[styles.dim, { opacity }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={strings.closeDrawer}
+          onPress={() => requestClose()} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+      <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.panel, { transform: [{ translateX }] }]}>
         <View style={styles.header}>
           <AnimatedLogo size={44} />
           <AnimatedBanner width={124} heading />
         </View>
-        <Pressable accessibilityRole="button" onPress={onDesktops} style={styles.desktop}>
+        <Pressable accessibilityRole="button" onPress={() => requestClose(onDesktops)} style={styles.desktop}>
           <Icon name="monitor" size={18} color={colors.wordmarkOsdy} />
           <View style={styles.flex}>
             <Text numberOfLines={1} style={styles.title}>{name}</Text>
@@ -116,9 +166,13 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                       <Pressable accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
                         accessibilityState={{ selected, disabled }} disabled={disabled}
                         style={[styles.tab, selected && styles.selectedTab]} onPress={() => {
-                          onSelectWorkspace(workspace.id);
-                          if (!tab.started) onStartTab(tab.id);
-                          else if (next) onOpen({ id: next.id, title: next.title });
+                          if (!tab.started) {
+                            onSelectWorkspace(workspace.id);
+                            onStartTab(tab.id);
+                          } else if (next) requestClose(() => {
+                            onSelectWorkspace(workspace.id);
+                            onOpen({ id: next.id, title: next.title });
+                          });
                         }}>
                         {selected && <View style={styles.stripe} />}
                         {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
@@ -132,10 +186,10 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                         return (
                           <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
                             accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
-                            onPress={() => {
+                            onPress={() => requestClose(() => {
                               onSelectWorkspace(workspace.id);
                               onOpen({ id: item.id, title: item.title });
-                            }}>
+                            })}>
                             {item.light === 'needs_you' || itemLive ?
                               <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
                               <Icon name="paw" size={13} color={colors.faint} />}

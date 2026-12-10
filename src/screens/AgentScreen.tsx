@@ -6,12 +6,10 @@ import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '.
 import { RddToggle } from '../features/account';
 import { useActivity } from '../features/activity';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
-import { composerCopy } from '../features/composer/copy';
-import { SimulatedChip } from '../features/composer/parts';
 import { TodoIsland } from '../features/todos';
 import { accountPreview } from '../preview/account';
 import { createActivitySource, type ActivitySnapshot } from '../preview/activity';
-import { branchPreview, gitChangesPreview } from '../preview/project';
+import { gitChangesPreview } from '../preview/project';
 import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
@@ -69,6 +67,7 @@ export function AgentScreen({
   if (placeholder.agentId !== agentId) setPlaceholder({ agentId, index: randomPlaceholderIndex() });
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
   const [activitySource] = useState(createActivitySource);
   const activity = useActivity(activitySource);
   const composer = useComposerPreview();
@@ -245,12 +244,6 @@ export function AgentScreen({
         {showConversation && <ChatStatusStrip activity={activity} superYolo={currentAgent?.mode === 'super-yolo'} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
-            <View accessible accessibilityLabel={`${strings.branchLabel(branchPreview)} (${composerCopy().simulated})`}
-              style={consoleStyles.branchPill}>
-              <Icon name="branch" size={14} color={colors.muted} />
-              <Text numberOfLines={1} ellipsizeMode="tail" style={consoleStyles.branchName}>{branchPreview}</Text>
-              <SimulatedChip />
-            </View>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
               <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
@@ -270,7 +263,7 @@ export function AgentScreen({
       </ModelEffortSheet>
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
-      {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)} />}
+      {panelOpen && <AgentPanel activity={activity} reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );
 }
@@ -474,10 +467,6 @@ const consoleStyles = StyleSheet.create({
     // Slightly see-through (popover #201b38 at 78%) so the sky shows, with a visible border.
     backgroundColor: 'rgba(32,27,56,0.78)', borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)',
     boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
-  branchPill: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center',
-    gap: spacing.xs, paddingLeft: 8, paddingRight: 2, paddingVertical: 2, borderRadius: 999,
-    backgroundColor: colors.well, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  branchName: { flexShrink: 1, minWidth: 0, color: colors.fg, ...font.mono, fontSize: typeSize.caption },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },

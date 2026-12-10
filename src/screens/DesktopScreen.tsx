@@ -51,6 +51,8 @@ export function DesktopScreen({
   onBack, onOpen, onHistory, onDesktops,
 }: Props) {
   const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
+  // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
+  const reducedMotion = useReducedMotion();
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
@@ -137,7 +139,6 @@ export function DesktopScreen({
         break;
       }
     }
-    onCloseDrawer?.();
     onOpen(next);
   }
 
@@ -200,7 +201,7 @@ export function DesktopScreen({
   return (
     <View style={desktopStyles.frame}>
       {page === 'home' && <PairingSky />}
-      <View style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}
+      <View collapsable={false} style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}
         importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
         <View style={[desktopStyles.frame, desktopStyles.clip]}>
           <SlideIn key={page} from={shown.page === page ? shown.from : 1}>{content}</SlideIn>
@@ -209,10 +210,11 @@ export function DesktopScreen({
         {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
       </View>
       {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
+        reducedMotion={reducedMotion}
         currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}
         starting={starting} startErrors={startErrors} onSelectWorkspace={selectWorkspace} onOpen={openAgent}
         onStartTab={(id) => void startTab(id)} onClose={() => onCloseDrawer?.()}
-        onDesktops={() => { onCloseDrawer?.(); onDesktops?.(); }} />}
+        onDesktops={() => onDesktops?.()} />}
     </View>
   );
 }

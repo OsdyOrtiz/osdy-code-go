@@ -1,8 +1,8 @@
 import { PermissionStatus, useCameraPermissions } from 'expo-camera';
 import { useFonts } from 'expo-font';
 import { getItemAsync, setItemAsync } from 'expo-secure-store';
-import { act, Fragment, useState } from 'react';
-import { Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
+import { act, Fragment, useEffect, useState } from 'react';
+import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import type { Connection } from '../../connection';
@@ -54,7 +54,7 @@ const mockScrollToEnd = jest.fn();
 const mockScrollToOffset = jest.fn();
 jest.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: jest.fn() }) },
-  BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
+  BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
   Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
   // Host node for inspecting the list configuration and explicit scroll requests.
   FlatList: jest.requireActual<typeof import('react')>('react').forwardRef(function MockFlatList(props: object, ref) {
@@ -65,8 +65,9 @@ jest.mock('react-native', () => ({
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
-    timing: jest.fn(), sequence: jest.fn(), loop: () => ({ start: jest.fn(), stop: jest.fn() }) },
-  Easing: { sin: jest.fn(), inOut: (value: unknown) => value },
+    timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
+    sequence: jest.fn(), loop: () => ({ start: jest.fn(), stop: jest.fn() }) },
+  Easing: { sin: jest.fn(), cubic: jest.fn(), inOut: (value: unknown) => value, out: (value: unknown) => value },
   StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
@@ -337,18 +338,25 @@ test('the expanded todo island is scoped below the agent panel and workspace dra
   await act(async () => root.render(<DesktopScreen {...props} />));
   press('Tareas 1 de 4');
   press(strings.openAgentPanel);
-  const layerOrder = () => nodes('View').filter((node) => node.props.accessibilityViewIsModal ||
-    (node.props.collapsable === false && node.queryAll((child) => child.type === 'FlatList').length === 1));
-  const [transcript, panel] = layerOrder();
+  const transcript = nodes('FlatList')[0].parent;
+  const layerOrder = () => nodes('View').filter((node) => node === transcript || node.props.accessibilityViewIsModal);
+  const [, panel] = layerOrder();
   expect(transcript?.props.collapsable).toBe(false);
   expect(transcript?.queryAll((node) => node.props.accessibilityLabel === 'Tareas 1 de 4')).toHaveLength(1);
-  expect(panel?.queryAll((node) => node.props.accessibilityLabel === strings.closeAgentPanel &&
-    node.props.style?.backgroundColor)).toHaveLength(1);
+  const expectScrimBelowPanel = (overlay: typeof panel, label: string) => {
+    expect(overlay?.props.collapsable).toBe(false);
+    const layers = overlay!.queryAll((node) => node.type === 'AnimatedView' && node.parent === overlay);
+    expect(layers).toHaveLength(2);
+    expect(overlay?.queryAll((node) => node.props.accessibilityLabel === label)[0].parent).toBe(layers[0]);
+  };
+  expectScrimBelowPanel(panel, strings.closeAgentPanel);
 
   await act(async () => root.render(<DesktopScreen {...props} drawerOpen />));
   const [, , drawer] = layerOrder();
-  expect(drawer?.queryAll((node) => node.props.accessibilityLabel === strings.closeDrawer &&
-    node.props.style?.backgroundColor)).toHaveLength(1);
+  expectScrimBelowPanel(drawer, strings.closeDrawer);
+  const shellContent = nodes('View').find((node) => node.props.accessibilityElementsHidden === true);
+  expect(shellContent?.props.collapsable).toBe(false);
+  expect(shellContent?.parent).toBe(drawer.parent);
 });
 
 test('the simulated todo island floats above the transcript and expands', () => {
@@ -1039,20 +1047,108 @@ test('the chat sits on the pairing sky and the editor card is bordered and sligh
 test.each([
   ['es', 'Rama: feat/desktop-parity-ui (Simulado)', 'Simulado'],
   ['en', 'Branch: feat/desktop-parity-ui (Simulated)', 'Simulated'],
-] as const)('the cover-width chat shows the %s simulated branch above the input', (lang, label, badge) => {
+] as const)('the cover-width chat shows the %s simulated branch only in the panel footer', (lang, label, badge) => {
   mockWidth = 330;
   setLanguage(lang);
   renderAgent();
-  const pill = nodes('View').find(({ props }) => props.accessibilityLabel === label);
-  const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row');
-  expect(pill?.props.accessible).toBe(true);
-  expect(pill?.parent).toBe(inputRow?.parent);
-  expect(pill?.parent?.children.indexOf(pill)).toBeLessThan(inputRow!.parent!.children.indexOf(inputRow!));
-  const [branchName, chip] = pill!.queryAll(({ type }) => type === 'Text');
-  expect(branchName.children.join('')).toBe('feat/desktop-parity-ui');
-  expect(branchName.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
-  expect(chip.children.join('')).toBe(badge);
-  expect(pill!.queryAll(({ type }) => type === 'Circle')).toHaveLength(3);
+  expect(texts()).not.toContain('feat/desktop-parity-ui');
+  press(strings.openAgentPanel);
+  const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
+  const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
+  const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
+  expect(tabs).toHaveLength(4);
+  for (const tab of tabs) {
+    act(() => tab.props.onPress());
+    const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);
+    expect(nodes('View').filter(({ props }) => props.accessibilityLabel === label)).toEqual([pill]);
+    expect(pill?.props.accessible).toBe(true);
+    expect(inputRow.parent?.queryAll(({ props }) => props.accessibilityLabel === label)).toHaveLength(0);
+    const [content] = panel.queryAll(({ type }) => type === 'ScrollView');
+    expect(content.parent?.children.indexOf(content)).toBeLessThan(content.parent!.children.indexOf(pill.parent!));
+    const [branchName, chip] = pill.queryAll(({ type }) => type === 'Text');
+    expect(branchName.children.join('')).toBe('feat/desktop-parity-ui');
+    expect(branchName.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+    expect(chip.children.join('')).toBe(badge);
+    expect(pill.queryAll(({ type }) => type === 'Circle')).toHaveLength(3);
+  }
+});
+
+const drawerMotionCalls = () => jest.mocked(Animated.timing).mock.calls.flatMap(([, config], index) => {
+  if (config.duration !== 300) return [];
+  const result = jest.mocked(Animated.timing).mock.results[index].value;
+  return [{ config, start: jest.mocked(result.start) }];
+});
+const finishExit = () => {
+  const calls = drawerMotionCalls();
+  expect(calls.map(({ config }) => config)).toEqual([1, 0].map((toValue) => expect.objectContaining({
+    toValue, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+  })));
+  const finish = calls[1].start.mock.calls[0][0]!;
+  act(() => { finish({ finished: true }); finish({ finished: true }); });
+};
+const hardwareBack = () => act(() => {
+  const listeners = jest.mocked(BackHandler.addEventListener);
+  const active = listeners.mock.calls.filter((_, index) => !jest.mocked(listeners.mock.results[index].value.remove).mock.calls.length);
+  expect(active.at(-1)?.[1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
+});
+const panelCloses = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeAgentPanel);
+
+test.each(['scrim', 'button', 'Android back'])('the agent panel waits for one exit on %s', async (path) => {
+  mockReducedMotion = false;
+  renderAgent(other);
+  await act(async () => press(strings.openAgentPanel));
+  const [scrim, close] = panelCloses();
+  if (path === 'Android back') hardwareBack();
+  else act(() => (path === 'scrim' ? scrim : close).props.onPress());
+  hardwareBack();
+  act(() => { scrim.props.onPress(); close.props.onPress(); });
+  expect(texts()).toContain(strings.agentPanel);
+  finishExit();
+  expect(texts()).not.toContain(strings.agentPanel);
+});
+
+test.each(['scrim', 'Android back', 'desktop', 'tab', 'agent', 'reduced motion'])('the workspace drawer closes once via %s', async (path) => {
+  mockReducedMotion = path === 'reduced motion';
+  const onClose = jest.fn();
+  const onDesktops = jest.fn();
+  const parentBack = jest.fn(() => true);
+  const second = { ...other, id: 'second-agent' };
+  const group = { ...workspace, tabs: [{ ...workspace.tabs[0], agents: [agent, second] }, workspace.tabs[1]] };
+  request.mockResolvedValue({ workspaces: [group] });
+  function Shell() {
+    const [open, setOpen] = useState(false);
+    // Like App, the parent installs a replacement back handler when the drawer opens.
+    useEffect(() => {
+      const listener = BackHandler.addEventListener('hardwareBackPress', parentBack);
+      return () => listener.remove();
+    }, [open]);
+    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen} dialogs={new Map()}
+      onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} onDesktops={onDesktops} drawerOpen={open}
+      onOpenDrawer={() => setOpen(true)} onCloseDrawer={() => { onClose(); setOpen(false); }} />;
+  }
+  await act(async () => root.render(<Shell />));
+  await act(async () => press(strings.switchWorkspace));
+  const scrim = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.closeDrawer)!;
+  if (path === 'Android back') hardwareBack();
+  else press(path === 'desktop' ? 'Desktop' : path === 'tab' ? 'Segunda' : path === 'agent' ? second.title : strings.closeDrawer);
+  if (mockReducedMotion) {
+    act(() => scrim.props.onPress());
+    expect(drawerMotionCalls()).toHaveLength(0);
+  } else {
+    hardwareBack();
+    act(() => scrim.props.onPress());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onDesktops).not.toHaveBeenCalled();
+    expect(texts()).toContain('Primera');
+    finishExit();
+  }
+  expect(parentBack).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onDesktops).toHaveBeenCalledTimes(path === 'desktop' ? 1 : 0);
+  expect(onOpen.mock.calls).toEqual(path === 'tab' ? [[{ id: other.id, title: other.title }]] :
+    path === 'agent' ? [[{ id: second.id, title: second.title }]] : []);
+  expect(texts()).not.toContain('Primera');
 });
 
 test('while the agent runs the transcript ends with the working row and the stop button pulses; idle shows neither', () => {

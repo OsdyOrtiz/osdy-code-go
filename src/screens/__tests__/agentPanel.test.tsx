@@ -29,9 +29,9 @@ afterEach(() => {
   setLanguage('es');
 });
 
-const renderPanel = () => {
+const renderPanel = (onClose = jest.fn()) => {
   const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<AgentPanel activity={activity} onClose={jest.fn()} />));
+  act(() => root.render(<AgentPanel activity={activity} onClose={onClose} reducedMotion />));
 };
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
@@ -55,8 +55,21 @@ test('shows accessible tabs in order and switches between one simulated section 
       sectionRows.map((_, other) => other === index),
     );
     expect(texts().filter((text) => sectionRows.includes(text))).toEqual([visible]);
-    expect(texts().filter((text) => text === 'Simulado')).toHaveLength(1);
+    const [content] = nodes('ScrollView');
+    expect(content.queryAll((node) => node.type === 'Text' && node.children.join('') === 'Simulado')).toHaveLength(1);
   }
+});
+
+test('reduced motion closes the panel immediately and ignores duplicate requests', () => {
+  const onClose = jest.fn();
+  renderPanel(onClose);
+  const [scrim, button] = nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Cerrar panel del agente');
+  act(() => {
+    button.props.onPress();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    scrim.props.onPress();
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 test('does not render a session-history button', () => {

@@ -1,47 +1,41 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActivityPanel, SimulatedChip } from '../features/activity';
+import { composerCopy } from '../features/composer/copy';
+import { SimulatedChip as BranchChip } from '../features/composer/parts';
 import type { ActivitySnapshot } from '../preview/activity';
-import { gitChangesPreview, projectFoldersPreview } from '../preview/project';
+import { branchPreview, gitChangesPreview, projectFoldersPreview } from '../preview/project';
 import { strings } from '../strings';
 import { Icon } from '../ui/Icon';
-import { colors, font } from '../ui/theme';
-import { useReducedMotion } from '../ui/useReducedMotion';
+import { colors, font, spacing, typeSize } from '../ui/theme';
+import { useOverlayTransition } from './WorkspaceDrawer';
 
 const width = 318;
 const statusColors = { M: colors.warn, A: colors.ok, D: colors.danger };
 const tabs = ['subagents', 'jobs', 'folders', 'git'] as const;
 
 /** Right-side mirror of the workspace drawer with simulated agent and project activity. */
-export function AgentPanel({ activity, onClose }: { activity: ActivitySnapshot; onClose: () => void }) {
-  const [slide] = useState(() => new Animated.Value(width));
+export function AgentPanel({ activity, onClose, reducedMotion }: {
+  activity: ActivitySnapshot; onClose: () => void; reducedMotion: boolean;
+}) {
+  const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion);
   const [tab, setTab] = useState<(typeof tabs)[number]>('subagents');
   const { subagents, jobs } = strings.light;
   const tabLabels = { subagents, jobs, ...strings.agentPanelTabs };
-  const reducedMotion = useReducedMotion();
   const { bottom } = useSafeAreaInsets();
 
-  useEffect(() => {
-    if (reducedMotion) { slide.setValue(0); return; }
-    const animation = Animated.timing(slide, { toValue: 0, duration: 220, useNativeDriver: true });
-    animation.start();
-    return () => animation.stop();
-  }, [reducedMotion, slide]);
-
-  useEffect(() => {
-    // Added after the app's handler, so Android back closes the panel before leaving the agent.
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
-    return () => subscription.remove();
-  }, [onClose]);
-
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.closeAgentPanel} onPress={onClose} style={styles.dim} />
-      <Animated.View style={[styles.panel, { transform: [{ translateX: slide }] }]}>
+    <View collapsable={false} style={StyleSheet.absoluteFill} accessibilityViewIsModal>
+      <Animated.View style={[styles.dim, { opacity }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={strings.closeAgentPanel}
+          onPress={() => requestClose()} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+      <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.panel, { transform: [{ translateX }] }]}>
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.heading}>{strings.agentPanel}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.closeAgentPanel} onPress={onClose} style={styles.close}>
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.closeAgentPanel}
+            onPress={() => requestClose()} style={styles.close}>
             <Icon name="right" size={18} color={colors.muted} />
           </Pressable>
         </View>
@@ -57,8 +51,7 @@ export function AgentPanel({ activity, onClose }: { activity: ActivitySnapshot; 
             );
           })}
         </View>
-        <ScrollView key={tab} contentContainerStyle={[styles.content, { paddingBottom: bottom + 16 }]}
-          keyboardShouldPersistTaps="handled">
+        <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {(tab === 'subagents' || tab === 'jobs') && <ActivityPanel activity={activity} group={tab} embedded />}
           {tab === 'folders' && (
             <Section title={strings.projectFolders}>
@@ -85,6 +78,14 @@ export function AgentPanel({ activity, onClose }: { activity: ActivitySnapshot; 
             </Section>
           )}
         </ScrollView>
+        <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
+          <View accessible accessibilityLabel={`${strings.branchLabel(branchPreview)} (${composerCopy().simulated})`}
+            style={styles.branchPill}>
+            <Icon name="branch" size={14} color={colors.muted} />
+            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.branchName}>{branchPreview}</Text>
+            <BranchChip />
+          </View>
+        </View>
       </Animated.View>
     </View>
   );
@@ -117,7 +118,12 @@ const styles = StyleSheet.create({
   selectedTab: { backgroundColor: colors.raised },
   selectedLabel: { color: colors.accent },
   pressed: { opacity: 0.7 },
-  content: { paddingHorizontal: 12, paddingTop: 12 },
+  content: { paddingHorizontal: 12, paddingVertical: 12 },
+  footer: { paddingHorizontal: 12, paddingTop: 8 },
+  branchPill: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center',
+    gap: spacing.xs, paddingLeft: 8, paddingRight: 2, paddingVertical: 2, borderRadius: 999,
+    backgroundColor: colors.well, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  branchName: { flexShrink: 1, minWidth: 0, color: colors.fg, ...font.mono, fontSize: typeSize.caption },
   section: { gap: 6 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { color: colors.muted, fontSize: 12, ...font.semibold, textTransform: 'uppercase', letterSpacing: 0.7 },
