@@ -10,7 +10,6 @@ import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Workspace } from '../../protocol';
-import { accountPreview } from '../../preview/account';
 import { setLanguage, strings } from '../../strings';
 import type { TranscriptEvent } from '../../transcript';
 import { colors } from '../../ui/theme';
@@ -127,7 +126,6 @@ beforeEach(() => {
   request.mockResolvedValue({ workspaces: [workspace] });
   mockWidth = 392;
   mockReducedMotion = true;
-  accountPreview.setRdd(true);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
@@ -384,22 +382,27 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
 
 test.each([
   ['es', '1 en curso', '0 en curso', '1 tarea en curso', '0 tareas en curso', `${liveGit.changes.length} cambios en Git`,
-    '1 subagente en curso', '0 subagentes en curso', 'RDD activado', 'RDD desactivado',
-    'RDD simulado.'],
+    '1 subagente en curso', '0 subagentes en curso', 'RDD activado (predeterminado)',
+    'RDD desactivado (todos los repositorios)'],
   ['en', '1 running', '0 running', '1 running job', '0 running jobs', `${liveGit.changes.length} Git changes`,
-    '1 subagent running', '0 subagents running', 'RDD on', 'RDD off',
-    'RDD is simulated.'],
+    '1 subagent running', '0 subagents running', 'RDD on (default)', 'RDD off (every repository)'],
 ] as const)('at 330 dp the %s chat strip shows only ordered session status and updates with its sources',
-  (lang, running, stopped, jobs, noJobs, git, helpers, noHelpers, rddOn, rddOff, hint) => {
+  (lang, running, stopped, jobs, noJobs, git, helpers, noHelpers, rddOn, rddOff) => {
     mockWidth = 330;
     setLanguage(lang);
     renderAgent();
-    activitySnapshot(activity);
+    const on = { state: 'enabled', scope: 'default' } as const;
+    const reviewPatch = (review: object) => emitTranscript({
+      event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: true, review },
+    } as TranscriptEvent);
+    emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity,
+      git: liveGit, review: on } });
     const strip = () => nodes('View').find(({ props }) => props.testID === 'chat-status-strip');
     const labels = () => strip()?.props.accessibilityLabel;
     const shown = () => strip()?.queryAll(({ type }) => type === 'Text').map(({ children }) => children.join(''));
     const iconColors = () => strip()?.queryAll(({ type }) => type === 'Svg').map(({ props }) => props.stroke);
-    expect(strip()?.props.accessibilityHint).toBe(hint);
+    // The desktop's real review state: no simulated hint.
+    expect(strip()?.props.accessibilityHint).toBeUndefined();
     expect(strip()?.props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end' });
     // Every permission mode has its own icon and color, like the desktop (normal: muted shield).
     expect(labels()).toBe([jobs, git, helpers, rddOn, strings.mode.normal].join(' · '));
@@ -413,12 +416,12 @@ test.each([
     renderAgent({ ...agent, mode: 'super-yolo' });
     expect(labels()).toBe([jobs, git, helpers, rddOn, 'Super YOLO'].join(' · '));
     expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.danger]);
-    act(() => { accountPreview.setRdd(false); });
+    reviewPatch({ state: 'disabled', scope: 'global' });
     expect(labels()).toBe([jobs, git, helpers, rddOff, 'Super YOLO'].join(' · '));
     expect(iconColors()).toEqual([colors.accent, colors.warn, colors.warn, colors.danger]);
     const rddIcon = () => strip()?.queryAll(({ type }) => type === 'Svg')[2];
     const hiddenEye = rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d);
-    act(() => { accountPreview.setRdd(true); });
+    reviewPatch(on);
     expect(rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d)).not.toEqual(hiddenEye);
 
     renderAgent({ ...agent, mode: 'yolo' });
@@ -612,9 +615,10 @@ test('an idle agent still sends the prompt', async () => {
   ]);
 });
 
-test('the model and effort sheet holds the real permission modes and the RDD toggle', async () => {
+test('the model and effort sheet holds the real permission modes and the desktop RDD switch', async () => {
   renderAgent();
-  composerSnapshot();
+  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], composer: liveComposer,
+    review: { state: 'enabled', scope: 'default' } } });
   press('Modelo: GPT-5.5 · Medio');
   expect(texts()).toEqual(expect.arrayContaining([strings.permissionMode, 'Modo de revisión (RDD)']));
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
@@ -627,7 +631,7 @@ test('the model and effort sheet holds the real permission modes and the RDD tog
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('Cuenta keeps account settings local and returns to the same inventory', async () => {
+test('Cuenta without an opened chat asks to open one and returns to the same inventory', async () => {
   function Shell() {
     const [showAccount, setShowAccount] = useState(false);
     const account = { showAccount, onAccount: () => setShowAccount(true) };
@@ -642,7 +646,8 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
   press('Cuenta');
   expect(nodes('Modal')).toHaveLength(0);
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Cuenta')).toBe(true);
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'No se enviarán cambios a Osdy Code Desktop.']));
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Abrí un chat para ver tus cuentas.']));
+  expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
   expect(texts()).not.toContain(workspace.name);
   expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Cuenta')?.props.accessibilityState.selected).toBe(true);
@@ -654,6 +659,37 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
   press('Inicio');
   expect(texts()).toContain(workspace.name);
   expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
+});
+
+test('Cuenta reads the accounts of the last opened chat, shows its dialog, and forgets a closed chat', async () => {
+  let show!: (next: { agent?: boolean; account?: boolean }) => void;
+  const confirm = { id: 'req-1', kind: 'confirm' as const, title: '¿Cambiar a Personal?', message: 'Osdy Gentle' };
+  function Shell() {
+    const [state, setState] = useState<{ agent?: boolean; account?: boolean }>({ agent: true });
+    show = setState;
+    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen}
+      dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
+      selectedAgent={state.agent ? agent : undefined} showAccount={state.account}
+      onBack={onBack} onOpen={onOpen} />;
+  }
+  await act(async () => root.render(<Shell />));
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }], ['list_agents', undefined, { generation }]]);
+  await act(async () => show({ account: true }));
+  // The chat unsubscribes and Cuenta subscribes to the same agent for its feed.
+  expect(request.mock.calls.slice(2)).toEqual([['unsubscribe', { agentId: agent.id }, { generation }],
+    ['subscribe', { agentId: agent.id }, { generation }]]);
+  expect(texts()).toContain('Cargando cuentas…');
+  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
+    accounts: { active: 'Work', accounts: [{ name: 'Work', active: true, usage: '5h 68% left' }, { name: 'Personal', active: false }] } } });
+  expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal', '¿Cambiar a Personal?']));
+  // Once the inventory no longer has that chat, Cuenta asks to open one.
+  act(() => {
+    for (const [, receive] of listen.mock.calls) {
+      receive({ event: 'agents_changed', data: { workspaces: [{ ...workspace, tabs: [workspace.tabs[1]] }] } });
+    }
+  });
+  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
+  expect(texts()).not.toContain('Work');
 });
 
 const greetingBoundaries = [

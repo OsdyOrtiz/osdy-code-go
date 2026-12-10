@@ -150,11 +150,9 @@ test('a snapshot composer shows the real model, level, context ring and plan win
   expect(sliders()[0].props.accessibilityValue).toEqual({ text: 'Medio' });
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Esfuerzo', 'no', 'mín', 'bajo', 'med', 'alto']));
   expect(sheetTexts()).not.toContain('m.alto');
-  // Model and effort are real; only the RDD row (phase 4) keeps its own simulated mark.
-  const rdd = sheetTexts().indexOf('Modo de revisión (RDD)');
-  expect(rdd).toBeGreaterThan(0);
-  expect(sheetTexts().slice(0, rdd)).not.toContain('Simulado');
-  expect(sheetTexts().filter((text) => text === 'Simulado')).toHaveLength(1);
+  // Model, effort and RDD are real: no simulated marks; without the desktop's review state there is no RDD row.
+  expect(sheetTexts()).not.toContain('Simulado');
+  expect(sheetTexts()).not.toContain('Modo de revisión (RDD)');
   expect(sheetTexts()).not.toContain('ignore me');
   closeSheet();
 

@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
-import { RddToggle } from '../features/account';
 import { activityCopy } from '../features/activity/copy';
 import {
   AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
 } from '../features/composer';
+import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
-import { accountPreview } from '../preview/account';
-import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode } from '../protocol';
+import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode, Review } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -115,6 +114,8 @@ export function AgentScreen({
   const activity = live ? live.activity ?? null : undefined;
   const git = live ? live.git ?? null : undefined;
   const composerState = live ? live.composer ?? null : undefined;
+  // Absent while the desktop (or its Gentle Shell) has no review switch: RDD stays hidden.
+  const review = live?.review;
   const composer = useLiveComposer({ composer: composerState, agentId, connection, generation });
   const attachments = useAttachments({ agentId, connection, generation });
   const { uploadIds } = attachments;
@@ -277,7 +278,7 @@ export function AgentScreen({
           agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
           onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
         />}
-        {showConversation && <ChatStatusStrip activity={activity} git={git} mode={currentAgent?.mode ?? null} />}
+        {showConversation && <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
             <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
@@ -296,7 +297,8 @@ export function AgentScreen({
         onSelectModel={composer.selectModel} onSelectLevel={composer.selectLevel} onClose={() => composer.setSheet(null)}>
         {ready && <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
           connection={connection} generation={generation} inline />}
-        <RddToggle />
+        {review && <ReviewSection key={generation} review={review} agentId={agentId} connection={connection}
+          generation={generation} />}
       </ModelEffortSheet>
       <AttachSheet visible={attachMenu} onClose={() => setAttachMenu(false)} onPick={(source) => {
         setAttachMenu(false);
@@ -319,10 +321,9 @@ const modeIcons: Record<PermissionMode, { icon: IconName; color: string }> = {
   'super-yolo': { icon: 'flame', color: colors.danger },
 };
 
-function ChatStatusStrip({ activity, git, mode }: {
-  activity: Activity | null | undefined; git: Git | null | undefined; mode: PermissionMode | null;
+function ChatStatusStrip({ activity, git, review, mode }: {
+  activity: Activity | null | undefined; git: Git | null | undefined; review?: Review; mode: PermissionMode | null;
 }) {
-  const { rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
   const jobs = activity?.jobs.filter(({ status }) => status === 'running').length;
   const subagents = activity?.subagents.filter(({ status }) => status === 'running').length;
   const changes = git?.changes.length;
@@ -334,14 +335,17 @@ function ChatStatusStrip({ activity, git, mode }: {
     ...(jobs !== undefined ? [copy.jobs(jobs)] : activity === null ? [liveCopy.unavailable] : []),
     ...(changes !== undefined ? [copy.git(changes)] : git === null ? [strings.gitUnavailable] : []),
     ...(subagents !== undefined ? [liveCopy.subagentsRunning(subagents)] : []),
-    rdd.enabled ? copy.rddOn : copy.rddOff,
   ];
+  if (review) {
+    const state = review.state === 'enabled' ? copy.rddOn : review.state === 'disabled' ? copy.rddOff : copy.rddUnknown;
+    labels.push(review.scope ? `${state} (${copy.rddScope[review.scope]})` : state);
+  }
   if (activity?.truncated) labels.push(strings.cut);
   if (mode) labels.push(strings.mode[mode]);
 
   return (
     <View testID="chat-status-strip" accessible accessibilityLabel={labels.join(' · ')}
-      accessibilityHint={copy.rddSimulated} style={consoleStyles.statusStrip}>
+      style={consoleStyles.statusStrip}>
       {jobs !== undefined && <View style={[consoleStyles.statusItem, consoleStyles.statusJobs]}>
         <Icon name="activity" size={13} color={jobsColor} />
         <Text numberOfLines={1} style={[consoleStyles.statusText, consoleStyles.statusJobs, { color: jobsColor }]}>
@@ -361,7 +365,8 @@ function ChatStatusStrip({ activity, git, mode }: {
         <Text numberOfLines={1} style={[consoleStyles.statusText, { color: subagentsColor }]}>{subagents}</Text>
       </View>}
       {activity?.truncated && <Text style={[consoleStyles.statusText, { color: colors.muted }]}>{strings.cut}</Text>}
-      <Icon name={rdd.enabled ? 'eye' : 'eye-off'} size={13} color={rdd.enabled ? colors.muted : colors.warn} />
+      {review && <Icon name={review.state === 'enabled' ? 'eye' : 'eye-off'} size={13}
+        color={review.state === 'enabled' ? colors.muted : review.state === 'disabled' ? colors.warn : colors.faint} />}
       {mode && <Icon name={modeIcons[mode].icon} size={13} color={modeIcons[mode].color} />}
     </View>
   );

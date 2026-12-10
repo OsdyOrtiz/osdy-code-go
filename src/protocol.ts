@@ -37,6 +37,11 @@ export type Request =
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
   | { id: string; method: 'set_thinking_level'; params: { agentId: string; level: string } }
   | { id: string; method: 'compact'; params: { agentId: string } }
+  | { id: string; method: 'switch_account'; params: { agentId: string; name: string } }
+  /** Without `name`, refreshes every account. */
+  | { id: string; method: 'account_usage'; params: { agentId: string; name?: string } }
+  | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
+  | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
   | { id: string; method: 'upload_chunk'; params: { uploadId: string; offset: number; data: string } }
   | { id: string; method: 'upload_end'; params: { uploadId: string } }
@@ -79,6 +84,14 @@ export type Results = {
   set_thinking_level: { level: string };
   /** Once the compaction was requested; its progress arrives as `Composer.compacting`. */
   compact: Record<string, never>;
+  /** Once the extension ran `/osdy-profile`; its confirmation is a `dialog_opened`, the new active a `patch`. */
+  switch_account: Record<string, never>;
+  /** Once the extension ran `/osdy-usage`; the usage text arrives in a later `patch`. */
+  account_usage: Record<string, never>;
+  /** `confirm`: nothing changed yet, show `text` and send `token` back only if approved; `state`: applied. */
+  set_review_mode: { confirm: { text: string; token: string } } | { state: ReviewState };
+  /** A stale or unknown token is `bad_request`: ask again with `set_review_mode`. */
+  confirm_review_mode: { state: ReviewState };
   /** `chunkSize`: most decoded bytes per `upload_chunk` (524288). */
   upload_begin: { uploadId: string; chunkSize: number };
   /** Bytes received so far: the next chunk's `offset`. */
@@ -126,10 +139,13 @@ export type Events = {
   agents_changed: { workspaces: Workspace[] };
   snapshot: {
     agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git; composer?: Composer;
+    accounts?: Accounts; review?: Review;
   };
   patch: {
     agentId: string; epoch: number; from: number; items: Item[]; running: boolean;
     activity?: Activity; git?: Git; composer?: Composer;
+    /** Absent: unchanged; null: no longer available. */
+    accounts?: Accounts | null; review?: Review | null;
   };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
@@ -231,6 +247,22 @@ export type Plan = { name?: string; windows: PlanWindow[] };
 
 /** `label` in the desktop's language; `percent` 0–100 used; `resetsAt` Unix milliseconds. */
 export type PlanWindow = { label: string; percent: number; resetsAt?: number };
+
+// Phase 4 accounts and review: osdy-code-desktop/docs/remote-protocol.md#types (Accounts, Account, Review),
+// #events and #requests (switch_account, account_usage, set_review_mode, confirm_review_mode). Each is sent only
+// while the desktop has it: a snapshot without it hides the feature; on a patch, absence keeps it and null removes it.
+/** The osdy-gentle extension's Codex accounts feed: at most 50 rows; `active` is null when none is. */
+export type Accounts = { active: string | null; accounts: Account[]; truncated?: true };
+
+/** No ids, emails, plans or percentages: `usage` is the extension's own display text. Send `name` back. */
+export type Account = { name: string; active: boolean; binding?: string; usage?: string };
+
+export type ReviewState = 'enabled' | 'disabled' | 'unknown';
+
+/** `scope`: what decided the state, omitted when unknown; `changing` while a change is on its way. */
+export type Review = { state: ReviewState; scope?: 'default' | 'global' | 'repository'; changing?: true };
+
+export type ReviewChangeScope = 'repository' | 'global';
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

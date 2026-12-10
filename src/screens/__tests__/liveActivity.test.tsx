@@ -120,7 +120,9 @@ test('a snapshot renders only the desktop lists and running counts', () => {
   snapshot({ activity: realActivity });
   expect(statusText()).toEqual(['1 en curso', '1']);
   expect(status()?.props.accessibilityLabel).toContain('1 subagente en curso');
-  expect(status()?.props.accessibilityHint).toBe('RDD simulado.');
+  // No simulated RDD: without the desktop's review state the strip has no RDD item.
+  expect(status()?.props.accessibilityHint).toBeUndefined();
+  expect(status()?.props.accessibilityLabel).not.toContain('RDD');
   press('Tareas 0 de 1');
   expect(texts()).toEqual(expect.arrayContaining(['0/1', 'Run tests', 'En curso', 'Check the core crate first']));
   expect(texts()).not.toContain('Simulado');

@@ -1,8 +1,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
+import { RemoteError, type Connection } from '../../../connection';
+import type { Accounts } from '../../../protocol';
+import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage } from '../../../strings';
-import { createAccountPreview } from '../../../preview/account';
-import { AccountSettingsSheet, AccountSwitcher, RddToggle } from '..';
+import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
@@ -11,101 +13,167 @@ jest.mock('react-native', () => ({
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 
+const agentId = 'a3';
+const generation = 4;
+const request = jest.fn();
+const connection = { generation, request } as unknown as Connection;
+let listeners: Set<(frame: RemoteFrame) => void>;
+const listen: Listen = (_, listener) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+const feed: Accounts = { active: 'Work account', accounts: [
+  { name: 'Work account', active: true, binding: 'Daily', usage: '5h 68% left · weekly 91% left' },
+  { name: 'Personal', active: false },
+] };
+
 let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  jest.useFakeTimers();
+  listeners = new Set();
+  request.mockReset();
+  request.mockResolvedValue({});
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
   act(() => root.unmount());
   setLanguage('es');
-  jest.useRealTimers();
 });
 
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => find('Text').map((node) => node.children.join(''));
-const control = (label: string) => find('Pressable').find((node) =>
-  node.props.accessibilityLabel === label || node.children.some((child) =>
-    typeof child !== 'string' && child.type === 'Text' && child.children.join('') === label))!;
-const press = (label: string) => act(() => { control(label).props.onPress(); });
-const settleSwitch = () => act(async () => { await jest.runOnlyPendingTimersAsync(); });
+const control = (label: string) => {
+  const matches = find('Pressable').filter((node) => node.props.accessibilityLabel === label ||
+    (!node.props.accessibilityLabel && node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0));
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const press = (label: string) => act(async () => { control(label).props.onPress(); });
+const emit = (frame: object) => act(() => { for (const listener of listeners) listener(frame as RemoteFrame); });
+const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
+const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
+const render = (props: { agentId?: string; dialog?: boolean } = { agentId }) => act(() => root.render(
+  <AccountScreen agentId={props.agentId} status="connected" connection={connection} listen={listen}
+    dialog={props.dialog ? <></> : undefined} />));
+const calls = () => request.mock.calls.filter(([method]) => method !== 'subscribe' && method !== 'unsubscribe');
 
-// The current account, the picker and its quota are all visibly previews.
-test('defaults to Spanish and shows the preview chip and quota in both account surfaces', () => {
-  act(() => root.render(<AccountSwitcher source={createAccountPreview()} />));
-  expect(texts()).toEqual(expect.arrayContaining(['Osdy-Personal', 'Simulado']));
-  expect(texts()).not.toContain('Simulated');
-  expect(control('Cambiar de perfil: Osdy-Personal, Simulado').props.accessibilityState.expanded).toBe(false);
-  press('Cambiar de perfil: Osdy-Personal, Simulado');
-  expect(control('Cambiar de perfil: Osdy-Personal, Simulado').props.accessibilityState.expanded).toBe(true);
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'o***@gmail.com · Plus', 'Cuota de la cuenta: 38 % usado']));
-  expect(texts().filter((text) => text === 'Simulado')).toHaveLength(2);
-  expect(find('View').some(({ props }) => props.accessibilityValue?.now === 38)).toBe(true);
-});
-
-test('switches the active preview account only after showing progress and reports simulated success', async () => {
-  act(() => root.render(<AccountSwitcher source={createAccountPreview()} />));
-  press('Cambiar de perfil: Osdy-Personal, Simulado');
-  press('Cambiar a Osdy-Work');
-  expect(texts()).toContain('Simulación: cambiando a Osdy-Work…');
-  expect(control('Cambiar de perfil: Osdy-Personal, Simulado')).toBeDefined();
-  expect(control('Cambiar a Osdy-Work').props.disabled).toBe(true);
-  await settleSwitch();
-  expect(texts()).toContain('Simulación: Se cambió a la cuenta Osdy-Work.');
-  expect(texts()).not.toContain('Simulación: cambiando a Osdy-Work…');
-  expect(control('Cambiar de perfil: Osdy-Work, Simulado')).toBeDefined();
-  expect(control('Osdy-Work, Activa').props.accessibilityState.selected).toBe(true);
-  expect(control('Cambiar a Osdy-Personal').props.accessibilityState.selected).toBe(false);
-});
-
-test('simulated failure leaves the previously selected account active', async () => {
-  act(() => root.render(<AccountSwitcher source={createAccountPreview()} />));
-  press('Cambiar de perfil: Osdy-Personal, Simulado');
-  press('Cambiar a Osdy-Work');
-  await settleSwitch();
-  press('Cambiar a Osdy-Backup');
-  await settleSwitch();
-  expect(texts()).toContain('Simulación: No se pudo cambiar de cuenta.');
-  expect(texts()).not.toContain('Simulación: Se cambió a la cuenta Osdy-Work.');
-  expect(control('Cambiar de perfil: Osdy-Work, Simulado')).toBeDefined();
-  expect(control('Osdy-Work, Activa').props.accessibilityState.selected).toBe(true);
-  expect(control('Cambiar a Osdy-Backup').props.accessibilityState.selected).toBe(false);
-  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
-});
-
-test('RDD requires confirmation in both directions and cancel leaves it unchanged', () => {
-  act(() => root.render(<RddToggle source={createAccountPreview()} />));
-  const rdd = () => control('Modo de revisión (RDD)');
-  expect(rdd().props).toMatchObject({ accessibilityRole: 'switch', accessibilityState: { checked: true } });
-  expect(texts()).toContain('Simulado');
-  press('Modo de revisión (RDD)');
-  expect(texts()).toContain('¿Desactivar RDD?');
-  expect(rdd().props.accessibilityState.checked).toBe(true);
-  press('Cancelar');
-  expect(rdd().props.accessibilityState.checked).toBe(true);
-  expect(texts()).not.toContain('¿Desactivar RDD?');
-  press('Modo de revisión (RDD)');
-  press('Desactivar');
-  expect(rdd().props.accessibilityState.checked).toBe(false);
-  expect(texts()).toContain('Revisión desactivada');
-  press('Modo de revisión (RDD)');
-  expect(texts()).toContain('¿Activar RDD?');
-  expect(rdd().props.accessibilityState.checked).toBe(false);
-  press('Activar');
-  expect(rdd().props.accessibilityState.checked).toBe(true);
-  expect(texts()).toContain('Revisión activada');
-});
-
-test('the grouped sheet uses English when selected and exposes its close action', () => {
-  setLanguage('en');
-  const onClose = jest.fn();
-  const source = createAccountPreview();
-  act(() => root.render(<AccountSettingsSheet visible onClose={onClose} source={source} />));
-  expect(texts()).toEqual(expect.arrayContaining(['Osdy Gentle', 'Osdy accounts', 'Review mode (RDD)', 'Simulated']));
+test('without an open chat it asks to open one and requests nothing', () => {
+  render({});
+  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
   expect(texts()).not.toContain('Simulado');
-  press('Close');
-  expect(onClose).toHaveBeenCalledTimes(1);
-  act(() => root.render(<AccountSettingsSheet visible={false} onClose={onClose} source={source} />));
-  expect(texts()).not.toContain('Review mode (RDD)');
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('shows the real accounts of the agent: name, active marker, binding and the usage text', () => {
+  render();
+  expect(request.mock.calls).toEqual([['subscribe', { agentId }, { generation }]]);
+  expect(texts()).toContain('Cargando cuentas…');
+  snapshot({ accounts: feed });
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Work account', 'Activa', 'Perfil: Daily',
+    '5h 68% left · weekly 91% left', 'Personal', 'Sin datos de uso']));
+  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  // No invented emails, plans, bars or percentages and no simulated marks.
+  for (const absent of ['Simulado', 'Cargando cuentas…', 'Osdy-Personal']) expect(texts()).not.toContain(absent);
+  expect(find('View').some(({ props }) => props.accessibilityRole === 'progressbar')).toBe(false);
+  // Only the inactive account offers to switch.
+  expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Usar esta cuenta: Work account')).toBe(false);
+  act(() => root.unmount());
+  expect(request.mock.calls.at(-1)).toEqual(['unsubscribe', { agentId }, { generation }]);
+  root = createRoot({ textComponentTypes: ['Text'] });
+});
+
+test('a feed-less snapshot, or a patch that removes the feed, shows it as not available', () => {
+  render();
+  snapshot({});
+  expect(texts()).toContain('Cuentas Osdy no disponibles en este escritorio.');
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Actualizar uso')).toBe(false);
+  patch({ accounts: feed });
+  expect(texts()).toContain('Work account');
+  patch({});
+  expect(texts()).toContain('Work account');
+  patch({ accounts: null });
+  expect(texts()).toContain('Cuentas Osdy no disponibles en este escritorio.');
+  expect(texts()).not.toContain('Work account');
+});
+
+test('a truncated feed shows a short note', () => {
+  setLanguage('en');
+  render();
+  snapshot({ accounts: { ...feed, truncated: true } });
+  expect(texts()).toEqual(expect.arrayContaining(['Osdy accounts', 'Active', 'Profile: Daily', 'No usage yet',
+    'Some accounts or texts were cut.']));
+});
+
+test('refresh asks the desktop for every account or for one; failures are shown', async () => {
+  render();
+  snapshot({ accounts: feed });
+  await press('Actualizar uso');
+  await press('Actualizar uso: Personal');
+  expect(calls()).toEqual([
+    ['account_usage', { agentId }, { generation }],
+    ['account_usage', { agentId, name: 'Personal' }, { generation }],
+  ]);
+  request.mockRejectedValueOnce(new RemoteError('not_ready', 'The Osdy Gentle extension is not available'));
+  await press('Actualizar uso: Work account');
+  expect(texts()).toContain('La extensión Osdy Gentle no está disponible.');
+  // The usage text comes in a later patch.
+  patch({ accounts: { ...feed, accounts: [feed.accounts[0], { ...feed.accounts[1], usage: '5h 12% left' }] } });
+  expect(texts()).toContain('5h 12% left');
+});
+
+test('switching stays pending until the patch shows the account active', async () => {
+  render();
+  snapshot({ accounts: feed });
+  let resolve!: (value: object) => void;
+  request.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  await press('Usar esta cuenta: Personal');
+  expect(calls()).toEqual([['switch_account', { agentId, name: 'Personal' }, { generation }]]);
+  expect(texts()).toContain('Cambiando a Personal…');
+  expect(control('Usar esta cuenta: Personal').props.disabled).toBe(true);
+  await act(async () => resolve({}));
+  // The desktop accepted; the extension's confirmation is an ordinary dialog. Still pending.
+  expect(texts()).toContain('Cambiando a Personal…');
+  patch({ accounts: { active: 'Personal', accounts: [
+    { ...feed.accounts[0], active: false }, { name: 'Personal', active: true },
+  ] } });
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Usar esta cuenta: Personal')).toBe(false);
+  expect(control('Usar esta cuenta: Work account').props.disabled).not.toBe(true);
+});
+
+test('declining the extension dialog ends the pending switch without changing the active account', async () => {
+  render();
+  snapshot({ accounts: feed });
+  await press('Usar esta cuenta: Personal');
+  render({ agentId, dialog: true });
+  expect(texts()).toContain('Cambiando a Personal…');
+  render();
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
+});
+
+test.each([
+  ['bad_request', 'Unknown account "Personal"', 'Esa cuenta ya no está en la lista.'],
+  ['not_ready', 'The Osdy Gentle extension is not available', 'La extensión Osdy Gentle no está disponible.'],
+  ['timeout', 'No answer from the desktop', 'No se pudo cambiar de cuenta.'],
+])('a %s switch error is shown and the active account stays', async (code, message, shown) => {
+  render();
+  snapshot({ accounts: feed });
+  request.mockRejectedValueOnce(new RemoteError(code, message));
+  await press('Usar esta cuenta: Personal');
+  expect(texts()).toContain(shown);
+  expect(texts()).not.toContain('Cambiando a Personal…');
+  expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  await press('Usar esta cuenta: Personal');
+  expect(calls().map(([method]) => method)).toEqual(['switch_account', 'switch_account']);
+});
+
+test('a malformed accounts feed drops the frame and keeps the last one', () => {
+  render();
+  snapshot({ accounts: feed });
+  patch({ accounts: { ...feed, accounts: [{ name: 'Work account', active: 'yes' }] } });
+  patch({ accounts: { active: 'x', accounts: Array.from({ length: 51 }, (_, i) => ({ name: `n${i}`, active: false })) } });
+  expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
 });

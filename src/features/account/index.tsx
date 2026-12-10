@@ -1,42 +1,16 @@
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { accountPreview, type AccountPreview, type PreviewAccount } from '../../preview/account';
+import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
+import type { Listen } from '../../screens/remoteEvents';
 import { strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
 import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
-import { accountCopy, formatReset } from './copy';
-
-export type AccountSwitcherProps = { source?: AccountPreview; showRdd?: boolean };
-export type RddToggleProps = { source?: AccountPreview };
-export type AccountSettingsSheetProps = { visible: boolean; onClose: () => void; source?: AccountPreview };
-
-export function AccountSwitcher({ source = accountPreview, showRdd = false }: AccountSwitcherProps) {
-  const { accounts } = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const [open, setOpen] = useState(false);
-  const active = accounts.find((account) => account.active);
-  const t = accountCopy();
-  return (
-    <>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${t.switchProfile}: ${active?.label ?? t.accounts}, ${t.simulated}`}
-        onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}>
-        <Text style={styles.label}>{active?.label ?? t.accounts}</Text>
-        <Chip label={t.simulated} tone="need" />
-        <Text accessible={false} style={styles.label}>⌄</Text>
-      </Pressable>
-      {showRdd ? <AccountSettingsSheet visible={open} onClose={() => setOpen(false)} source={source} /> : open && (
-        <AccountSheet title={t.accounts} onClose={() => setOpen(false)} preview>
-          <AccountList source={source} />
-        </AccountSheet>
-      )}
-    </>
-  );
-}
+import { accountCopy } from './copy';
+import { useLiveAccounts } from './useLiveAccounts';
 
 const OpenAppSettings = createContext<(() => void) | null>(null);
 
@@ -71,37 +45,115 @@ function AppSettingsEntry() {
   return open ? <Button title={strings.appSettings} variant="ghost" onPress={open} /> : null;
 }
 
-export function AccountScreen() {
+export type AccountScreenProps = {
+  /** The chat the accounts are read from: the open one, else the last one opened. */
+  agentId?: string;
+  status: ConnectionStatus;
+  connection: Connection;
+  listen: Listen;
+  /** The agent's pending dialog (the extension's switch confirmation arrives as one). */
+  dialog?: ReactNode;
+};
+
+type Switching = { name: string; sawDialog: boolean };
+
+export function AccountScreen({ agentId, status, connection, listen, dialog }: AccountScreenProps) {
   const t = accountCopy();
+  const { accounts, failed } = useLiveAccounts({ agentId, status, connection, listen });
+  const generation = connection.generation;
+  const [switching, setSwitching] = useState<Switching>();
+  const [refreshing, setRefreshing] = useState<string | null>();
+  const [error, setError] = useState<string>();
+  // Pending until a patch shows the account active, or until the extension's dialog closes without it.
+  if (switching && accounts?.active === switching.name) setSwitching(undefined);
+  else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
+  else if (switching?.sawDialog && !dialog) setSwitching(undefined);
+
+  function problem(cause: unknown, fallback: string) {
+    const code = cause instanceof RemoteError ? cause.code : undefined;
+    return code === 'bad_request' ? t.unknownAccount : code === 'not_ready' ? t.extensionMissing : fallback;
+  }
+
+  async function use(name: string) {
+    if (!agentId || switching) return;
+    setSwitching({ name, sawDialog: false });
+    setError(undefined);
+    try {
+      await connection.request('switch_account', { agentId, name }, { generation });
+    } catch (cause) {
+      setSwitching(undefined);
+      setError(problem(cause, t.switchFailed));
+    }
+  }
+
+  async function refresh(name?: string) {
+    if (!agentId || refreshing !== undefined) return;
+    setRefreshing(name ?? null);
+    setError(undefined);
+    try {
+      await connection.request('account_usage', { agentId, ...(name !== undefined && { name }) }, { generation });
+    } catch (cause) {
+      setError(problem(cause, t.refreshFailed));
+    } finally {
+      setRefreshing(undefined);
+    }
+  }
+
+  const notice = agentId === undefined ? t.noAgent : status !== 'connected' ? strings.status[status] :
+    failed ? t.loadFailed : accounts === undefined ? t.loading : accounts === null ? t.unavailable :
+    accounts.accounts.length ? undefined : t.empty;
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
       <AppSettingsEntry />
-      <Glass style={styles.previewCard}>
-        <Chip label={t.simulated} tone="need" />
-        <Text style={styles.note}>{t.simulation}</Text>
-      </Glass>
-      <Text accessibilityRole="header" style={styles.label}>{t.accounts}</Text>
-      <AccountList source={accountPreview} />
+      <View style={styles.row}>
+        <Text accessibilityRole="header" style={[styles.label, styles.grow]}>{t.accounts}</Text>
+        {!!accounts?.accounts.length && <Button title={t.refresh} variant="ghost"
+          disabled={refreshing !== undefined} onPress={() => { void refresh(); }} />}
+      </View>
+      {notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
+      {accounts && dialog}
+      {accounts && switching && <View style={styles.status}>
+        <Spinner />
+        <Text accessibilityLiveRegion="polite" style={styles.note}>{t.switching(switching.name)}</Text>
+      </View>}
+      {accounts && error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+        style={[styles.note, styles.error]}>{error}</Text>}
+      {accounts?.accounts.map((account, index) => (
+        <View key={`${index}:${account.name}`} style={[styles.account, account.active && styles.active]}>
+          <View style={styles.row}>
+            <Text style={styles.label}>{account.name}</Text>
+            {account.active && <Chip label={t.active} tone="ok" />}
+          </View>
+          {account.binding !== undefined && <Text style={styles.note}>{t.binding(account.binding)}</Text>}
+          {/* The extension's own usage text: no bars or percentages of our own. */}
+          <Text style={account.usage !== undefined ? styles.usage : styles.note}>{account.usage ?? t.noUsage}</Text>
+          <View style={styles.row}>
+            <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing !== undefined}
+              onPress={() => { void refresh(account.name); }} />
+            {!account.active && <ActionLink title={t.use} label={t.useOne(account.name)} disabled={!!switching}
+              onPress={() => { void use(account.name); }} />}
+          </View>
+        </View>
+      ))}
+      {accounts?.truncated && <Text style={styles.note}>{t.truncated}</Text>}
     </ScrollView>
   );
 }
 
-export function AccountSettingsSheet({ visible, onClose, source = accountPreview }: AccountSettingsSheetProps) {
-  if (!visible) return null;
-  const t = accountCopy();
+function ActionLink({ title, label, disabled, onPress }: {
+  title: string; label: string; disabled: boolean; onPress: () => void;
+}) {
   return (
-    <AccountSheet title="Osdy Gentle" onClose={onClose} preview>
-      <Text accessibilityRole="header" style={styles.label}>{t.accounts}</Text>
-      <AccountList source={source} />
-      <RddToggle source={source} />
-    </AccountSheet>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+      disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [styles.action, pressed && styles.pressed, disabled && styles.disabled]}>
+      <Text style={styles.actionLabel}>{title}</Text>
+    </Pressable>
   );
 }
 
-function AccountSheet({ title, onClose, preview, children }: {
-  title: string; onClose: () => void; preview?: boolean; children: ReactNode;
-}) {
+function AccountSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const t = accountCopy();
   return (
     <Modal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
@@ -114,10 +166,6 @@ function AccountSheet({ title, onClose, preview, children }: {
               <Button title={t.close} variant="ghost" onPress={onClose} />
             </View>
             <ScrollView contentContainerStyle={styles.content}>
-              {preview && <>
-                <Chip label={t.simulated} tone="need" />
-                <Text style={styles.note}>{t.simulation}</Text>
-              </>}
               {children}
             </ScrollView>
           </Glass>
@@ -127,107 +175,9 @@ function AccountSheet({ title, onClose, preview, children }: {
   );
 }
 
-type SwitchStatus = { kind: 'pending' | 'success'; label: string } | { kind: 'error' };
-
-function AccountList({ source }: { source: AccountPreview }) {
-  const { accounts } = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const [status, setStatus] = useState<SwitchStatus>();
-  const t = accountCopy();
-  const pending = status?.kind === 'pending';
-  const statusText = status?.kind === 'pending' ? t.switching(status.label)
-    : status?.kind === 'success' ? t.switched(status.label)
-    : status?.kind === 'error' ? t.switchFailed : '';
-  async function select(account: PreviewAccount) {
-    if (pending || account.active) return;
-    setStatus({ kind: 'pending', label: account.label });
-    const result = await source.switchAccount(account.id);
-    setStatus(result.ok ? { kind: 'success', label: result.account.label } : { kind: 'error' });
-  }
-
-  return (
-    <View style={styles.list}>
-      {status && (
-        <View style={styles.status}>
-          {pending && <Spinner />}
-          <Text accessibilityLiveRegion="polite" accessibilityRole={status.kind === 'error' ? 'alert' : undefined}
-            style={[styles.note, status.kind === 'success' && styles.success, status.kind === 'error' && styles.error]}>
-            {statusText}
-          </Text>
-        </View>
-      )}
-      {accounts.map((account) => {
-        const used = t.used(account.quota.percentUsed);
-        const quota = `${t.quota}: ${used}`;
-        const reset = t.reset(formatReset(account.quota.resetsAt));
-        const disabled = pending || account.active;
-        const details = `${account.maskedEmail} · ${account.plan}`;
-        return (
-          <Pressable key={account.id} accessibilityRole="button"
-            accessibilityLabel={account.active ? `${account.label}, ${t.active}` : t.switchTo(account.label)}
-            accessibilityHint={`${details}. ${quota}. ${reset}.`}
-            accessibilityState={{ selected: account.active, disabled }} disabled={disabled}
-            onPress={() => { void select(account); }}
-            style={({ pressed }) => [styles.account, account.active && styles.active, pressed && styles.pressed]}>
-            <View style={styles.row}>
-              <Text style={styles.label}>{account.label}</Text>
-              {account.active && <Chip label={t.active} tone="ok" />}
-            </View>
-            <Text style={styles.note}>{details}</Text>
-            <Text style={styles.note}>{quota}</Text>
-            <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: account.quota.percentUsed }}
-              style={styles.track}>
-              <View style={[styles.fill, { width: `${account.quota.percentUsed}%` }]} />
-            </View>
-            <Text style={styles.reset}>{reset}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-export function RddToggle({ source = accountPreview }: RddToggleProps) {
-  const { rdd } = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const [requested, setRequested] = useState<boolean>();
-  const confirm = requested !== undefined;
-  const t = accountCopy();
-  const description = t.reviewDescription[rdd.description];
-  return (
-    <View style={styles.rdd}>
-      <Pressable accessibilityRole="switch" accessibilityLabel={t.review} accessibilityHint={description}
-        accessibilityState={{ checked: rdd.enabled, disabled: confirm }} disabled={confirm}
-        onPress={() => setRequested(!rdd.enabled)} style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}>
-        <Text style={styles.label}>{t.review}</Text>
-        <Chip label={rdd.enabled ? t.reviewOn : t.reviewOff} tone={rdd.enabled ? 'ok' : 'idle'} />
-      </Pressable>
-      <Chip label={t.simulated} tone="need" />
-      <Text style={styles.note}>{description}</Text>
-      {confirm && (
-        <View style={styles.confirm}>
-          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.label}>
-            {requested ? t.confirmOn : t.confirmOff}
-          </Text>
-          <Text style={styles.note}>{t.simulation}</Text>
-          <View style={styles.row}>
-            <Button title={t.cancel} onPress={() => setRequested(undefined)} variant="ghost" />
-            <Button title={requested ? t.turnOn : t.turnOff} variant="primary" onPress={() => {
-              source.setRdd(requested);
-              setRequested(undefined);
-            }} />
-          </View>
-        </View>
-      )}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  trigger: {
-    alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs,
-    backgroundColor: colors.surface, minWidth: 44, maxWidth: '100%', minHeight: 44,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill,
-  },
   pressed: { backgroundColor: colors.hover },
+  disabled: { opacity: 0.5 },
   scrim: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.44)' },
   island: {
     width: '100%', maxWidth: 520, maxHeight: '100%', flexShrink: 1, backgroundColor: colors.popover,
@@ -242,10 +192,9 @@ const styles = StyleSheet.create({
   screen: { alignSelf: 'center', width: '100%', maxWidth: 640, gap: spacing.lg,
     paddingHorizontal: spacing.xxl, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
   heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold },
-  previewCard: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.surface },
   list: { gap: spacing.md },
   account: {
-    gap: spacing.xs, padding: spacing.lg, minWidth: 44, minHeight: 44, borderWidth: 1,
+    gap: spacing.xs, padding: spacing.lg, borderWidth: 1,
     backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.card,
   },
   languageOption: {
@@ -256,15 +205,12 @@ const styles = StyleSheet.create({
   check: { color: colors.accent, ...font.regular, fontSize: typeSize.label },
   active: { borderColor: colors.accent },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  grow: { flex: 1 },
   label: { color: colors.fg, fontSize: typeSize.label, ...font.bold, flexShrink: 1 },
   note: { color: colors.muted, ...font.regular, fontSize: typeSize.small, flexShrink: 1 },
-  reset: { color: colors.muted, fontSize: typeSize.caption, ...font.mono },
-  track: { height: 6, borderRadius: radii.pill, overflow: 'hidden', backgroundColor: colors.well },
-  fill: { height: '100%', backgroundColor: colors.accent },
+  usage: { color: colors.fg, fontSize: typeSize.small, ...font.mono, flexShrink: 1 },
+  action: { minWidth: 44, minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.well },
+  actionLabel: { color: colors.accent, fontSize: typeSize.small, ...font.semibold },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  success: { color: colors.ok },
   error: { color: colors.danger },
-  rdd: { padding: spacing.lg, gap: spacing.sm, borderRadius: radii.card, backgroundColor: colors.well },
-  switchRow: { minWidth: 44, minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  confirm: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.popover, borderRadius: radii.well },
 });

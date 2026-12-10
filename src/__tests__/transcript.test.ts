@@ -95,3 +95,36 @@ it('keeps git beside the transcript: a patch with git replaces it, without git k
   expect(replaced?.items).toBe(state?.items);
   expect(reduceTranscript(replaced, snapshot(2, 0, []))?.git).toBeUndefined();
 });
+
+it('keeps accounts and review beside the transcript: absent keeps them, null removes them', () => {
+  const accounts = { active: 'Work', accounts: [
+    { name: 'Work', active: true, binding: 'Daily', usage: '5h 68% left' }, { name: 'Personal', active: false },
+  ] };
+  const review = { state: 'enabled' as const, scope: 'default' as const };
+  const frame = snapshot(1, 12, [first, second]);
+  const state = reduceTranscript(undefined, { ...frame, data: { ...frame.data, accounts, review } });
+  expect(state).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false, accounts, review });
+  // Absent on a patch: unchanged (the same state object when nothing else changed).
+  expect(reduceTranscript(state, patch(1, 14, [], false))).toBe(state);
+  expect(reduceTranscript(state, patch(1, 14, [replacement], false))).toMatchObject({ accounts, review });
+  // Whole replacement, only in the current epoch.
+  const switched = { active: 'Personal', accounts: [
+    { name: 'Work', active: false, binding: 'Daily' }, { name: 'Personal', active: true },
+  ], truncated: true as const };
+  const changing = { state: 'enabled' as const, scope: 'default' as const, changing: true as const };
+  const wrong = patch(2, 14, [], false);
+  expect(reduceTranscript(state, { ...wrong, data: { ...wrong.data, accounts: switched, review: changing } })).toBe(state);
+  const update = patch(1, 14, [], false);
+  const replaced = reduceTranscript(state, { ...update, data: { ...update.data, accounts: switched, review: changing } });
+  expect(replaced).toStrictEqual({ ...state, accounts: switched, review: changing });
+  expect(replaced?.items).toBe(state?.items);
+  // null: the feature is gone; the other one stays.
+  const gone = reduceTranscript(replaced, { ...update, data: { ...update.data, accounts: null } });
+  expect(gone).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false, review: changing });
+  const none = reduceTranscript(gone, { ...update, data: { ...update.data, review: null } });
+  expect(none).toStrictEqual({ epoch: 1, omitted: 12, items: [first, second], running: false });
+  // null for something already gone changes nothing.
+  expect(reduceTranscript(none, { ...update, data: { ...update.data, accounts: null, review: null } })).toBe(none);
+  // A new snapshot without them means the desktop does not offer them.
+  expect(reduceTranscript(replaced, snapshot(2, 0, []))).toStrictEqual({ epoch: 2, omitted: 0, items: [], running: false });
+});

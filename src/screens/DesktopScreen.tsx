@@ -12,6 +12,7 @@ import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentScreen } from './AgentScreen';
+import { DialogCard } from './DialogCard';
 import { HomeScreen } from './HomeScreen';
 import { isInventory, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
@@ -62,6 +63,9 @@ export function DesktopScreen({
     tabs.some(({ agents }) => agents.some(({ id }) => id === selectedAgent.id)));
   const agent = selectedAgent && agentWorkspace?.tabs.flatMap(({ agents }) => agents)
     .find(({ id }) => id === selectedAgent.id);
+  // Cuenta reads the accounts of the open chat, else of the last one opened while it is still open.
+  const [lastAgentId, setLastAgentId] = useState<string>();
+  if (selectedAgent && selectedAgent.id !== lastAgentId) setLastAgentId(selectedAgent.id);
   const seenAgent = useRef<Props['selectedAgent']>(undefined);
   useLayoutEffect(() => {
     if (agent) seenAgent.current = selectedAgent;
@@ -167,7 +171,15 @@ export function DesktopScreen({
       />
     );
   } else if (showAccount) {
-    content = <AccountScreen />;
+    const stillOpen = workspaces?.some(({ tabs }) => tabs.some(({ agents }) => agents.some(({ id }) => id === lastAgentId)));
+    const accountAgentId = workspaces && !stillOpen ? undefined : lastAgentId;
+    const dialog = accountAgentId !== undefined && dialogGeneration === generation
+      ? dialogs.get(accountAgentId)?.[0] : undefined;
+    content = <AccountScreen agentId={accountAgentId} status={status} connection={connection} listen={listen}
+      dialog={dialog && accountAgentId !== undefined && dialogGeneration !== undefined && <DialogCard
+        key={`${dialogGeneration}:${accountAgentId}:${dialog.id}`} agentId={accountAgentId} dialog={dialog}
+        connection={connection} generation={dialogGeneration}
+        onStale={(requestId) => onDropDialog(accountAgentId, requestId, dialogGeneration)} />} />;
   } else if (showDesktops) {
     const tabCount = status === 'connected'
       ? workspaces?.reduce((total, group) => total + group.tabs.length, 0) : undefined;

@@ -159,6 +159,31 @@ function isComposer(value: unknown): boolean {
       isRecord(window) && typeof window.label === 'string' && isPercent(window.percent) && isTimestamp(window.resetsAt)));
 }
 
+// docs/remote-protocol.md#types (Accounts): at most 50 rows; usage is the extension's display text.
+function isAccounts(value: unknown): boolean {
+  return isRecord(value) && (value.active === null || typeof value.active === 'string') &&
+    (value.truncated === undefined || value.truncated === true) &&
+    Array.isArray(value.accounts) && value.accounts.length <= 50 && value.accounts.every((account: unknown) =>
+      isRecord(account) && typeof account.name === 'string' && typeof account.active === 'boolean' &&
+      (account.binding === undefined || typeof account.binding === 'string') &&
+      (account.usage === undefined || typeof account.usage === 'string'));
+}
+
+const reviewStates = ['enabled', 'disabled', 'unknown'];
+
+function isReview(value: unknown): boolean {
+  return isRecord(value) && reviewStates.includes(value.state as string) &&
+    (value.scope === undefined || ['default', 'global', 'repository'].includes(value.scope as string)) &&
+    (value.changing === undefined || value.changing === true);
+}
+
+/** `set_review_mode`: a confirmation to show first, or the state once applied. */
+export function isReviewChange(value: unknown): value is Results['set_review_mode'] {
+  return isRecord(value) && (isRecord(value.confirm)
+    ? typeof value.confirm.text === 'string' && isActivityId(value.confirm.token)
+    : reviewStates.includes(value.state as string));
+}
+
 /** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */
 export function isDirListing(value: unknown): value is Results['list_dir'] {
   return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
@@ -179,5 +204,8 @@ export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent 
     isIndex(data.epoch) && Array.isArray(data.items) && data.items.every(isRenderableItem) &&
     (data.activity === undefined || isActivity(data.activity)) && (data.git === undefined || isGit(data.git)) &&
     (data.composer === undefined || isComposer(data.composer)) &&
+    // Only a patch may say null: the feature is no longer available.
+    (data.accounts === undefined || (data.accounts === null && event === 'patch') || isAccounts(data.accounts)) &&
+    (data.review === undefined || (data.review === null && event === 'patch') || isReview(data.review)) &&
     (event === 'snapshot' ? isIndex(data.omitted) : isIndex(data.from) && typeof data.running === 'boolean');
 }
