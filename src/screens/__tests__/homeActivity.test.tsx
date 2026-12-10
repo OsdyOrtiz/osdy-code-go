@@ -89,9 +89,13 @@ const count = (label: string) => root.container.queryAll((node) => node.type ===
   .map((node) => node.props.accessibilityLabel);
 const card = (title: string) => root.container.queryAll((node) => node.type === 'Pressable' &&
   node.queryAll((child) => child.type === 'Text' && textOf(child) === title).length > 0)[0];
-const home = (list = agents) => act(() => root.render(<HomeScreen name="Mac" status="connected"
+const home = (list = agents, onOpen = jest.fn()) => act(() => root.render(<HomeScreen name="Mac" status="connected"
   connection={connection} listen={listen} loadFailed={false} workspaces={[workspaceWith(list)]}
-  dialogs={new Map()} onDropDialog={jest.fn()} onOpen={jest.fn()} />));
+  dialogs={new Map()} onDropDialog={jest.fn()} onOpen={onOpen} />));
+const toggles = () => root.container.queryAll((node) => node.type === 'Pressable' &&
+  node.props.accessibilityState?.expanded !== undefined);
+const press = (node: TestInstance) => act(() => node.props.onPress());
+const rows = () => lines().filter((line) => /^(reviewer|explorer|reader|tester|helper \d+) · /.test(line));
 
 test('Inicio subscribes only to agents in progress and keeps the light counts until activity arrives', () => {
   home();
@@ -106,8 +110,8 @@ test('Inicio counts running subagents and jobs from activity and lists the subag
   // w1 reports two running of each; s1 and j1 still stand in with their light.
   expect(count('Subagentes')).toEqual(['Subagentes: 3']);
   expect(count('Procesos')).toEqual(['Procesos: 3']);
-  const rows = card('Composer').queryAll((node) => node.type === 'Text').map(textOf);
-  expect(rows).toEqual(expect.arrayContaining(['reviewer · En ejecución · writing tests', '1:02',
+  press(toggles()[0]);
+  expect(lines()).toEqual(expect.arrayContaining(['reviewer · En ejecución · writing tests', '1:02',
     'explorer · En ejecución', 'reader · Completado']));
   snapshot('s1', { activity: { subagents: [], jobs: [], todos: [] } });
   snapshot('j1', { activity: { subagents: [], jobs: [], todos: [] } });
@@ -116,8 +120,62 @@ test('Inicio counts running subagents and jobs from activity and lists the subag
   emit({ event: 'patch', data: { agentId: 'w1', epoch: 1, from: 0, items: [], running: true,
     activity: { ...activity, subagents: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, name: `helper ${i}`, status: 'running' })) } } });
   expect(count('Subagentes')).toEqual(['Subagentes: 6']);
-  expect(lines()).toEqual(expect.arrayContaining(['helper 3 · En ejecución', '+2 más']));
-  expect(lines()).not.toContain('helper 4 · En ejecución');
+});
+
+const mixed: Activity = { ...activity, subagents: [
+  { id: 'c', name: 'reader', status: 'done' },
+  { id: 'a', name: 'reviewer', status: 'running', lastStep: 'writing tests', elapsedMs: 62000 },
+  { id: 'd', name: 'tester', status: 'failed' },
+  { id: 'b', name: 'explorer', status: 'running' },
+] };
+
+test('Inicio card subagents start collapsed into one summary row and expand running first', () => {
+  home();
+  snapshot('w1', { activity: mixed });
+  snapshot('s1', { activity: { subagents: [], jobs: [], todos: [] } });
+  // Only the agent with subagents gets the accordion row.
+  expect(toggles()).toHaveLength(1);
+  const counters = count('Subagentes');
+  const [toggle] = toggles();
+  expect(toggle.props).toEqual(expect.objectContaining({ accessibilityRole: 'button',
+    accessibilityLabel: '4 subagentes · 2 en ejecución', accessibilityState: { expanded: false } }));
+  expect(lines()).toContain('4 subagentes · 2 en ejecución');
+  expect(rows()).toEqual([]);
+  press(toggle);
+  expect(toggles()[0].props.accessibilityState).toEqual({ expanded: true });
+  expect(rows()).toEqual(['reviewer · En ejecución · writing tests', 'explorer · En ejecución',
+    'reader · Completado', 'tester · Falló']);
+  press(toggles()[0]);
+  expect(toggles()[0].props.accessibilityState).toEqual({ expanded: false });
+  expect(rows()).toEqual([]);
+  // The accordion never changes the counters at the top.
+  expect(count('Subagentes')).toEqual(counters);
+});
+
+test('pressing the accordion row does not open the agent, the rest of the card does', () => {
+  const onOpen = jest.fn();
+  home(agents, onOpen);
+  snapshot('w1', { activity: mixed });
+  press(toggles()[0]);
+  expect(onOpen).not.toHaveBeenCalled();
+  press(card('Composer'));
+  expect(onOpen).toHaveBeenCalledWith({ id: 'w1', title: 'Composer' });
+});
+
+test('the expanded accordion survives activity patches and lists every subagent without a cap', () => {
+  setLanguage('en');
+  home();
+  snapshot('w1', { activity: mixed });
+  expect(lines()).toContain('4 subagents · 2 running');
+  press(toggles()[0]);
+  emit({ event: 'patch', data: { agentId: 'w1', epoch: 1, from: 0, items: [], running: true,
+    activity: { ...activity, subagents: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, name: `helper ${i}`,
+      status: i === 5 ? 'running' : 'done' })) } } });
+  expect(toggles()[0].props.accessibilityState).toEqual({ expanded: true });
+  expect(lines()).toContain('6 subagents · 1 running');
+  expect(rows()).toEqual(['helper 5 · Running', 'helper 0 · Done', 'helper 1 · Done', 'helper 2 · Done',
+    'helper 3 · Done', 'helper 4 · Done']);
+  expect(lines().some((line) => /^\+\d+ more$/.test(line))).toBe(false);
 });
 
 test('Inicio diffs the set on inventory changes and unsubscribes everything on unmount', () => {

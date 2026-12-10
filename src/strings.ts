@@ -71,7 +71,8 @@ const en = {
   viewAgent: 'View',
   inProgress: 'In progress',
   noActiveAgents: 'No agents in progress.',
-  moreSubagents: (count: number) => `+${count} more`,
+  subagentsSummary: (count: number, running: number) =>
+    `${count} ${count === 1 ? 'subagent' : 'subagents'} · ${running} running`,
   loading: 'Loading saved desktops…',
   notificationsOff: 'Notifications off',
   updateAvailable: (tag: string) => `New version available: ${tag}`,
@@ -292,7 +293,8 @@ const es = {
   viewAgent: 'Ver',
   inProgress: 'En curso',
   noActiveAgents: 'No hay agentes en curso.',
-  moreSubagents: (count: number) => `+${count} más`,
+  subagentsSummary: (count: number, running: number) =>
+    `${count} ${count === 1 ? 'subagente' : 'subagentes'} · ${running} en ejecución`,
   loading: 'Cargando escritorios guardados…',
   notificationsOff: 'Notificaciones desactivadas',
   updateAvailable: (tag: string) => `Nueva versión disponible: ${tag}`,
