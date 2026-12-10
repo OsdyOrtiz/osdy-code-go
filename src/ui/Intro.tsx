@@ -7,7 +7,7 @@ import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWor
 import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
 import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
-import { colors } from './theme';
+import { colors, font } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 // App imports Intro before registering its root, so Expo cannot auto-hide the splash first.
@@ -34,8 +34,8 @@ const decorative = { accessibilityElementsHidden: true, importantForAccessibilit
 const glyphCount = (keys: number) => keys - Number(keys > spaceKey);
 const cursorAt = (keys: number) => glyphCursorX(glyphCount(keys)) + (keys === spaceKey + 1 ? 60 : 0);
 
-function RiseLine({ text, delay, play, composed, fontSize, lineHeight }: {
-  text: string; delay: number; play: boolean; composed: boolean; fontSize: number; lineHeight: number;
+function RiseLine({ text, delay, play, composed, width, fontSize, lineHeight }: {
+  text: string; delay: number; play: boolean; composed: boolean; width: number; fontSize: number; lineHeight: number;
 }) {
   const chars = [...text];
   const [values] = useState(() => chars.map(() => new Animated.Value(0)));
@@ -49,8 +49,8 @@ function RiseLine({ text, delay, play, composed, fontSize, lineHeight }: {
 
   const textStyle = [styles.copy, { fontSize, lineHeight }];
   return (
-    <View style={[styles.line, { height: lineHeight }]}>
-      {composed ? <Text allowFontScaling={false} style={textStyle}>{text}</Text> : chars.map((char, i) => (
+    <View style={[styles.line, { width, height: lineHeight }]}>
+      {composed ? <Text allowFontScaling={false} style={[...textStyle, styles.composedCopy]}>{text}</Text> : chars.map((char, i) => (
         <Animated.Text key={i} allowFontScaling={false} style={[...textStyle, {
           opacity: values[i].interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
           transform: [{ translateY: values[i].interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
@@ -112,7 +112,9 @@ function Hint({ text, reduced }: { text: string; reduced: boolean }) {
   );
 }
 
-export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDone: () => void }) {
+export function Intro({ fontsLoaded, language = 'es', onDone }: {
+  fontsLoaded: boolean; language: 'es' | 'en'; onDone: () => void;
+}) {
   const reduced = useReducedMotion();
   const { width, height } = useWindowDimensions();
   const artScale = Math.min(1, Math.max(.1, (width - 32) / 316), height / 485);
@@ -121,7 +123,8 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   const [laidOut, setLaidOut] = useState(false);
   const [badgeSettled, setBadgeSettled] = useState(false);
   const [readinessTimedOut, setReadinessTimedOut] = useState(false);
-  const ready = (laidOut && badgeSettled) || readinessTimedOut;
+  const typographyReady = fontsLoaded || readinessTimedOut;
+  const ready = (laidOut && badgeSettled && fontsLoaded) || readinessTimedOut;
   const [phase, setPhase] = useState<'playing' | 'waiting' | 'done'>('playing');
   const [step, setStep] = useState(0);
   const [breathe, setBreathe] = useState(false);
@@ -158,7 +161,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
     return () => clearTimeout(timeout);
   }, [hideSplash, phase, ready]);
 
-  const composed = phase === 'waiting' || reduced;
+  const composed = typographyReady && (phase === 'waiting' || reduced);
   const play = ready && phase === 'playing' && !reduced;
   useEffect(() => {
     if (!play) return;
@@ -184,7 +187,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   useEffect(() => () => fade.current?.stop(), []);
 
   const tap = () => {
-    if (completed.current || fade.current) return;
+    if (!typographyReady || completed.current || fade.current) return;
     if (reduced) {
       finish();
     } else if (!composed) {
@@ -219,7 +222,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
           <View style={styles.tagline}>
             {tagline.map((line, i) => (
               <RiseLine key={line} text={line} delay={taglineAt + (i ? tagline[0].length * charDelay : 0)}
-                play={play} composed={composed} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
+                play={play} composed={composed} width={wordmarkWidth} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
             ))}
           </View>
           <PixelHeart play={play} composed={composed} reduced={reduced} scale={artScale} />
@@ -244,8 +247,9 @@ const styles = StyleSheet.create({
   finale: { alignItems: 'center', marginTop: 26 },
   tagline: { marginTop: 6 },
   line: { flexDirection: 'row', justifyContent: 'center' },
-  copy: { color: colors.amber, fontWeight: '800', includeFontPadding: false },
+  copy: { color: colors.amber, ...font.extrabold, includeFontPadding: false },
+  composedCopy: { flex: 1, textAlign: 'center' },
   heart: { marginTop: 14 },
   hint: { position: 'absolute', bottom: 34, left: 0, right: 0 },
-  hintText: { color: colors.muted, fontSize: 13, textAlign: 'center' },
+  hintText: { ...font.regular, color: colors.muted, fontSize: 13, textAlign: 'center' },
 });

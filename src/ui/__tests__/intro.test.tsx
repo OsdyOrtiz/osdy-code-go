@@ -53,10 +53,10 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function openIntro(language?: 'es' | 'en') {
+function openIntro(language?: 'es' | 'en', fontsLoaded = true) {
   const onDone = jest.fn();
   // An omitted runtime value falls back to Spanish; typed callers supply the app's selected language.
-  act(() => root.render(<Intro language={language!} onDone={onDone} />));
+  act(() => root.render(<Intro fontsLoaded={fontsLoaded} language={language!} onDone={onDone} />));
   return onDone;
 }
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
@@ -87,6 +87,25 @@ test('keeps the native splash until the mounted SVG badge has an intro layout', 
   expect(hideAsync).not.toHaveBeenCalled();
   expect(find('AnimatedView')[0].props.accessibilityViewIsModal).toBe(true);
   layout();
+  expect(hideAsync).toHaveBeenCalledTimes(1);
+});
+
+test('keeps the splash up until fonts are ready, with the existing deadline if they stall', () => {
+  const onDone = openIntro('es', false);
+  layout();
+  advance(999);
+  expect(hideAsync).not.toHaveBeenCalled();
+  expect(labels()).not.toEqual(expect.arrayContaining(tagline));
+  advance(1);
+  expect(hideAsync).toHaveBeenCalledTimes(1);
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+test('font readiness releases the splash immediately if layout is already ready', () => {
+  const onDone = openIntro('es', false);
+  layout();
+  expect(hideAsync).not.toHaveBeenCalled();
+  act(() => root.render(<Intro fontsLoaded language="es" onDone={onDone} />));
   expect(hideAsync).toHaveBeenCalledTimes(1);
 });
 

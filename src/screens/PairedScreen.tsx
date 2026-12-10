@@ -6,7 +6,7 @@ import { Badge } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
-import { colors, mono, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 type Props = { name: string } & (
@@ -84,12 +84,12 @@ export function PairedScreen(props: Props) {
 const local = StyleSheet.create({
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
-  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '700' },
+  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, ...font.bold },
   topMeta: { flexShrink: 1, color: colors.muted, letterSpacing: 0.48 },
-  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
+  eyebrow: { color: colors.accent, ...font.monoBold, fontSize: 12, lineHeight: 18,
     textTransform: 'uppercase', letterSpacing: 1.08, includeFontPadding: false },
   title: { ...styles.heading, lineHeight: 30, includeFontPadding: false },
-  copy: { color: colors.muted, fontSize: 14, lineHeight: 21, includeFontPadding: false },
+  copy: { color: colors.muted, ...font.regular, fontSize: 14, lineHeight: 21, includeFontPadding: false },
   middle: { flex: 1, justifyContent: 'center', alignSelf: 'center', width: '100%', maxWidth: 640,
     gap: spacing.xl, padding: spacing.xxl },
   art: { alignItems: 'center', gap: spacing.xl },
@@ -100,15 +100,15 @@ const local = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   tile: { width: 44, height: 44, borderRadius: radii.card, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
   desktop: { flex: 1, gap: spacing.xs },
-  name: { color: colors.fg, fontSize: typeSize.body, fontWeight: '800' },
-  meta: { color: colors.muted, fontSize: typeSize.small },
+  name: { color: colors.fg, fontSize: typeSize.body, ...font.extrabold },
+  meta: { color: colors.muted, ...font.regular, fontSize: typeSize.small },
   errorTitle: { color: colors.danger },
   footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: spacing.xxl,
     paddingVertical: spacing.lg, gap: spacing.md },
   cta: { minHeight: 48, paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
     borderRadius: radii.card, overflow: 'hidden', backgroundColor: colors.wordmarkOsdy,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  actionLabel: { color: colors.onAccent, fontSize: 16, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
+  actionLabel: { color: colors.onAccent, fontSize: 16, ...font.extrabold, flexShrink: 1, textAlign: 'center' },
   pressed: { opacity: 0.8 },
   cancel: { minHeight: 48, borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
 });

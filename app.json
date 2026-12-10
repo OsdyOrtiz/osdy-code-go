@@ -56,7 +56,8 @@
           "imageWidth": 144,
           "resizeMode": "contain"
         }
-      ]
+      ],
+      "expo-font"
     ],
     "scheme": "osdycodego",
     "extra": {

@@ -7,7 +7,7 @@ import { strings } from '../strings';
 import { Badge } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
-import { colors } from '../ui/theme';
+import { colors, font } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
 
@@ -151,32 +151,32 @@ const styles = StyleSheet.create({
   desktopChip: { minHeight: 30, maxWidth: '40%', paddingHorizontal: 10, gap: 6,
     flexDirection: 'row', alignItems: 'center', borderRadius: 999, backgroundColor: colors.well,
     borderWidth: 1, borderColor: colors.glassBorder },
-  chipText: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: colors.fg },
+  chipText: { flexShrink: 1, fontSize: 13, ...font.semibold, color: colors.fg },
   dot: { width: 7, height: 7, borderRadius: 4 },
   hero: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
   body: { flex: 1, minWidth: 0 },
-  heading: { color: colors.fg, fontSize: 26, fontWeight: '800' },
+  heading: { color: colors.fg, fontSize: 26, ...font.extrabold },
   accent: { color: colors.accent },
-  hint: { color: colors.muted, marginTop: 4, fontSize: 13.5, fontStyle: 'italic' },
+  hint: { color: colors.muted, marginTop: 4, fontSize: 13.5, ...font.italic },
   summary: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6, flexDirection: 'row', gap: 8 },
   card: { flex: 1, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  count: { fontSize: 22, fontWeight: '800', color: colors.fg },
+  count: { fontSize: 22, ...font.extrabold, color: colors.fg },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  countLabel: { flexShrink: 1, color: colors.muted, fontSize: 11.5 },
+  countLabel: { flexShrink: 1, color: colors.muted, ...font.regular, fontSize: 11.5 },
   notice: { marginHorizontal: 20, marginVertical: 8, color: colors.muted },
   section: { paddingTop: 16, paddingHorizontal: 20, paddingBottom: 8, color: colors.faint,
-    textTransform: 'uppercase', fontSize: 12, fontWeight: '700', letterSpacing: 0.7 },
+    textTransform: 'uppercase', fontSize: 12, ...font.bold, letterSpacing: 0.7 },
   attention: { marginHorizontal: 16, padding: 10, gap: 6, borderRadius: 16, borderWidth: 1,
     borderColor: 'rgba(229,192,123,.35)', backgroundColor: 'rgba(229,192,123,.12)' },
   attentionTop: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingLeft: 4 },
-  attentionAgent: { flex: 1, color: colors.warn, fontWeight: '700', fontSize: 12 },
+  attentionAgent: { flex: 1, color: colors.warn, ...font.bold, fontSize: 12 },
   agent: { marginHorizontal: 16, marginBottom: 8, paddingVertical: 9, paddingHorizontal: 14, gap: 12,
     flexDirection: 'row', alignItems: 'flex-start', borderRadius: 16, borderWidth: 1,
     borderColor: colors.border, backgroundColor: colors.surface },
   tile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised },
-  agentTitle: { color: colors.fg, fontSize: 14.5, fontWeight: '700' },
-  meta: { color: colors.muted, fontSize: 12.5, marginTop: 3 },
+  agentTitle: { color: colors.fg, fontSize: 14.5, ...font.bold },
+  meta: { color: colors.muted, ...font.regular, fontSize: 12.5, marginTop: 3 },
   track: { marginTop: 10, height: 3, borderRadius: 2, backgroundColor: colors.border },
   progress: { height: 3, width: '40%', borderRadius: 2, backgroundColor: colors.wordmarkOsdy },
 });

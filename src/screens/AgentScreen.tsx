@@ -17,7 +17,7 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { colors, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { useWideLayout } from '../ui/useWideLayout';
 import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
@@ -513,8 +513,8 @@ const consoleStyles = StyleSheet.create({
   tabs: { gap: 6, padding: 2, alignItems: 'center' },
   tab: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 44, height: 40, maxWidth: 104,
     paddingHorizontal: 8, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent' },
-  tabTitle: { flexShrink: 1, color: colors.muted, fontSize: 12.5 },
-  selectedTitle: { color: colors.fg, fontSize: 12.5, fontWeight: '600' },
+  tabTitle: { flexShrink: 1, color: colors.muted, ...font.regular, fontSize: 12.5 },
+  selectedTitle: { color: colors.fg, fontSize: 12.5, ...font.semibold },
   selectedTab: { backgroundColor: colors.popover, borderColor: colors.glassBorder,
     boxShadow: '0px 2px 8px rgba(0,0,0,0.35)' },
   fade: { position: 'absolute', right: 0, top: 0, bottom: 0 },
@@ -522,7 +522,7 @@ const consoleStyles = StyleSheet.create({
   subbar: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
   stateSummary: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
-  stateText: { color: colors.accent, fontSize: typeSize.caption, flexShrink: 1 },
+  stateText: { color: colors.accent, ...font.regular, fontSize: typeSize.caption, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
   flex: { flex: 1, minWidth: 0 },
   selectedRow: { backgroundColor: colors.raised, borderRadius: radii.card },
@@ -547,9 +547,9 @@ const consoleStyles = StyleSheet.create({
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
     backgroundColor: colors.popover, boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
-    fontSize: 15 },
+    ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
-  prose: { color: colors.fg, fontSize: 14, lineHeight: 21 },
+  prose: { color: colors.fg, ...font.regular, fontSize: 14, lineHeight: 21 },
   userBubble: {
     alignSelf: 'flex-end', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
     backgroundColor: colors.raised, borderTopLeftRadius: 16, borderTopRightRadius: 16,
@@ -558,17 +558,17 @@ const consoleStyles = StyleSheet.create({
   assistant: { paddingLeft: 12 },
   liveLine: { position: 'absolute', left: 0, top: 4, bottom: 4, width: 2, borderRadius: 2, backgroundColor: '#f7768e' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
-  thinking: { color: colors.muted, fontSize: 13, fontStyle: 'italic' },
+  thinking: { color: colors.muted, fontSize: 13, ...font.italic },
   toolTile: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  stepName: { maxWidth: '40%', color: colors.fg, fontSize: 13, fontWeight: '600' },
+  stepName: { maxWidth: '40%', color: colors.fg, fontSize: 13, ...font.semibold },
   stepCard: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border, overflow: 'hidden' },
   cardHeader: { paddingHorizontal: 12, paddingVertical: 6 },
   well: { backgroundColor: colors.well, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
     paddingVertical: 10, paddingHorizontal: 12, gap: 4 },
-  meta: { color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
+  meta: { color: colors.muted, ...font.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
   notice: { alignItems: 'center' },
   noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   noticeText: { textAlign: 'center', flexShrink: 1 },
-  label: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', textTransform: 'uppercase' },
+  label: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, textTransform: 'uppercase' },
 });

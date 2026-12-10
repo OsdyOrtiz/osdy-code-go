@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-
 export const colors = {
   bg: '#15112b',
   fg: '#c0caf5',
@@ -31,4 +29,15 @@ export const colors = {
 export const radii = { xs: 6, well: 8, card: 12, pane: 16, island: 18, pill: 999 } as const;
 export const spacing = { xs: 4, sm: 6, md: 8, lg: 12, xl: 16, xxl: 20 } as const;
 export const typeSize = { caption: 12, small: 13, label: 14, body: 16, title: 18, heading: 26 } as const;
-export const mono = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+// Explicit families keep the chosen weights even when Android's system font is customized.
+export const font = {
+  regular: { fontFamily: 'Inter_400Regular' },
+  medium: { fontFamily: 'Inter_500Medium' },
+  semibold: { fontFamily: 'Inter_600SemiBold' },
+  bold: { fontFamily: 'Inter_700Bold' },
+  extrabold: { fontFamily: 'Inter_800ExtraBold' },
+  italic: { fontFamily: 'Inter_400Regular_Italic' },
+  extraboldItalic: { fontFamily: 'Inter_800ExtraBold_Italic' },
+  mono: { fontFamily: 'JetBrainsMono_400Regular' },
+  monoBold: { fontFamily: 'JetBrainsMono_700Bold' },
+} as const;

@@ -38,7 +38,7 @@ test('shared screen styles expose the sky and put reading content on a pane', ()
   expect(styles.notice).toMatchObject({ color: '#e5c07b', backgroundColor: '#18142f' });
   expect(styles.error).toMatchObject({ color: '#e06c75', backgroundColor: '#18142f' });
   expect(styles.disclosure.color).toBe('#bb9af7');
-  expect(styles.code.fontFamily).toBe('monospace');
+  expect(styles.code.fontFamily).toBe('JetBrainsMono_400Regular');
 });
 
 test('muted text on glass stays AA even over a white scene pixel', () => {

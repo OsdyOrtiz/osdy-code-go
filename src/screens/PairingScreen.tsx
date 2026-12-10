@@ -4,7 +4,7 @@ import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
-import { colors, mono, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 export function PairingScreen({ name, status, saving, onCancel }: {
@@ -61,14 +61,14 @@ export function PairingScreen({ name, status, saving, onCancel }: {
 const local = StyleSheet.create({
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
-  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '700' },
+  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, ...font.bold },
   topMeta: { color: colors.muted, flexShrink: 1, letterSpacing: 0.48 },
   middle: { flex: 1, justifyContent: 'center', gap: spacing.xl, paddingVertical: spacing.xxl },
   heading: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: spacing.xxl, gap: spacing.md },
-  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
+  eyebrow: { color: colors.accent, ...font.monoBold, fontSize: 12, lineHeight: 18,
     textTransform: 'uppercase', letterSpacing: 1.08, includeFontPadding: false },
   title: { ...styles.heading, lineHeight: 30, includeFontPadding: false },
-  copy: { color: colors.muted, fontSize: 16, lineHeight: 23, includeFontPadding: false },
+  copy: { color: colors.muted, ...font.regular, fontSize: 16, lineHeight: 23, includeFontPadding: false },
   band: { backgroundColor: colors.glass, borderColor: colors.glassBorder, borderTopWidth: 1, borderBottomWidth: 1,
     paddingHorizontal: spacing.xxl, paddingVertical: spacing.xl },
   saving: { paddingHorizontal: spacing.xxl },
@@ -78,11 +78,11 @@ const local = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   tile: { width: 44, height: 44, borderRadius: radii.card, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
   desktop: { flex: 1, gap: spacing.xs },
-  name: { color: colors.fg, fontSize: typeSize.body, fontWeight: '800' },
-  meta: { color: colors.muted, fontSize: typeSize.small },
+  name: { color: colors.fg, fontSize: typeSize.body, ...font.extrabold },
+  meta: { color: colors.muted, ...font.regular, fontSize: typeSize.small },
   progress: { gap: spacing.lg },
   progressRule: { borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.lg },
-  status: { color: colors.accent, fontSize: typeSize.label, fontWeight: '700', flexShrink: 1 },
+  status: { color: colors.accent, fontSize: typeSize.label, ...font.bold, flexShrink: 1 },
   track: { height: 4, borderRadius: radii.pill, backgroundColor: colors.raised },
   bar: { height: '100%', width: '35%', borderRadius: radii.pill, backgroundColor: colors.accent },
   footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg },

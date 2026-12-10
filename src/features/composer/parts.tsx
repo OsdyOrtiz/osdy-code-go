@@ -4,7 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
-import { colors, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { composerCopy } from './copy';
 
@@ -49,8 +49,8 @@ export function PreviewSheet({ title, onClose, closingDisabled, children }: {
 }
 
 export const textStyles = StyleSheet.create({
-  label: { color: colors.fg, fontSize: typeSize.label, fontWeight: '600' },
-  meta: { color: colors.muted, fontSize: typeSize.small },
+  label: { color: colors.fg, fontSize: typeSize.label, ...font.semibold },
+  meta: { color: colors.muted, ...font.regular, fontSize: typeSize.small },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
 });
 
@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg, gap: spacing.md, maxHeight: '90%' },
   wideSheet: { width: 360, margin: spacing.xl },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  heading: { color: colors.fg, fontSize: typeSize.title, fontWeight: '600' },
+  heading: { color: colors.fg, fontSize: typeSize.title, ...font.semibold },
   title: { flex: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: spacing.md },

@@ -9,7 +9,7 @@ import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, mono, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 const reticleColor = '#74cbfd'; // Pairing artboard teal, shared with the badge’s code eyes.
@@ -117,9 +117,9 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
 const local = StyleSheet.create({
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
-  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '700' },
+  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, ...font.bold },
   topMeta: { color: colors.muted, flexShrink: 1, letterSpacing: 0.48 },
-  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
+  eyebrow: { color: colors.accent, ...font.monoBold, fontSize: 12, lineHeight: 18,
     textTransform: 'uppercase', letterSpacing: 1.08, includeFontPadding: false },
   preview: { flex: 1, minHeight: 352, overflow: 'hidden', backgroundColor: colors.sky[1] },
   overlay: { justifyContent: 'center', alignItems: 'center', paddingBottom: 20, backgroundColor: 'rgba(12,10,34,0.15)' },
@@ -129,11 +129,11 @@ const local = StyleSheet.create({
     borderTopLeftRadius: radii.island, borderTopRightRadius: radii.island, gap: spacing.md },
   heading: { gap: spacing.md },
   title: { ...styles.heading, lineHeight: 30, includeFontPadding: false },
-  copy: { color: colors.muted, fontSize: 16, lineHeight: 23, includeFontPadding: false },
-  note: { color: colors.muted, fontSize: 13, lineHeight: 19, includeFontPadding: false },
+  copy: { color: colors.muted, ...font.regular, fontSize: 16, lineHeight: 23, includeFontPadding: false },
+  note: { color: colors.muted, ...font.regular, fontSize: 13, lineHeight: 19, includeFontPadding: false },
   center: { flex: 1, alignSelf: 'center', width: '100%', maxWidth: 640, justifyContent: 'center', padding: spacing.xxl },
   card: { padding: spacing.xl, gap: spacing.md, borderWidth: 1 },
-  state: { color: colors.accent, fontSize: typeSize.label, fontWeight: '700' },
+  state: { color: colors.accent, fontSize: typeSize.label, ...font.bold },
   failure: { color: colors.danger },
   footer: { width: '100%', alignSelf: 'center', paddingHorizontal: spacing.xxl,
     paddingVertical: spacing.lg, gap: spacing.md },

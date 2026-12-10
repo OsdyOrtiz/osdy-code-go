@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, radii, spacing, typeSize } from './theme';
+import { colors, font, radii, spacing, typeSize } from './theme';
 
 const palette = {
   need: { dot: colors.warn, ink: colors.warn, fill: '#362d38' },
@@ -30,5 +30,5 @@ const styles = StyleSheet.create({
     minHeight: 22, paddingHorizontal: spacing.md, paddingVertical: 2, borderRadius: radii.pill,
   },
   dot: { width: 7, height: 7, borderRadius: radii.pill, flexShrink: 0 },
-  label: { fontSize: typeSize.caption, fontWeight: '600', flexShrink: 1 },
+  label: { fontSize: typeSize.caption, ...font.semibold, flexShrink: 1 },
 });

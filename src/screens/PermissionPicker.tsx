@@ -6,7 +6,7 @@ import type { PermissionMode, Results } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
-import { colors, radii, spacing } from '../ui/theme';
+import { colors, font, radii, spacing } from '../ui/theme';
 import { styles } from './styles';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
@@ -112,5 +112,5 @@ const pickerStyles = StyleSheet.create({
   trigger: { minHeight: 44, minWidth: 44, maxWidth: '44%', justifyContent: 'center' },
   chip: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md,
     borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  text: { color: colors.muted, fontSize: 11.5, flexShrink: 1 },
+  text: { color: colors.muted, ...font.regular, fontSize: 11.5, flexShrink: 1 },
 });

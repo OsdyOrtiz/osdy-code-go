@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import type { ComposerEffort, ContextUsage, PreviewAttachment } from '../../preview/composer';
 import { Icon } from '../../ui/Icon';
-import { colors, mono, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { composerCopy } from './copy';
 import { SimulatedChip } from './parts';
 
@@ -111,10 +111,10 @@ const styles = StyleSheet.create({
   pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
     borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  pillText: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', flexShrink: 1 },
-  label: { fontSize: typeSize.caption, color: colors.fg },
-  mono: { fontFamily: mono },
-  percent: { position: 'absolute', textAlign: 'center', color: colors.muted, fontSize: 9, fontVariant: ['tabular-nums'] },
+  pillText: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, flexShrink: 1 },
+  label: { ...font.regular, fontSize: typeSize.caption, color: colors.fg },
+  mono: { ...font.mono },
+  percent: { position: 'absolute', textAlign: 'center', color: colors.muted, ...font.regular, fontSize: 9, fontVariant: ['tabular-nums'] },
   context: { alignItems: 'center', justifyContent: 'center' },
   file: { backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
     flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radii.pill },

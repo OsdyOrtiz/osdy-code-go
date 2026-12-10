@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { strings } from '../strings';
 import { Icon, type IconName } from './Icon';
-import { colors } from './theme';
+import { colors, font } from './theme';
 
 export type ShellTab = 'home' | 'history' | 'desktops' | 'account';
 
@@ -38,7 +38,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', backgroundColor: colors.glass, borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: colors.glassBorder, paddingHorizontal: 8, paddingTop: 8 },
   slot: { flex: 1, minWidth: 0, minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  label: { fontSize: 11 },
+  label: { ...font.regular, fontSize: 11 },
   add: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.wordmarkOsdy, opacity: 0.65,
     marginTop: -26, justifyContent: 'center', alignItems: 'center', elevation: 6 },
 });

@@ -1,5 +1,5 @@
 import { PermissionStatus, useCameraPermissions } from 'expo-camera';
-import { getItemAsync, setItemAsync } from 'expo-secure-store';
+import { useFonts } from 'expo-font';
 import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
@@ -18,6 +18,7 @@ import { ScanScreen } from '../ScanScreen';
 jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions: jest.fn(),
   PermissionStatus: { GRANTED: 'granted', DENIED: 'denied' } }));
 
+jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
 jest.mock('../../desktops', () => ({ listDesktops: jest.fn().mockResolvedValue([]) }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
@@ -374,18 +375,40 @@ test('Escritorios shows the hero and known status without changing open, forget,
   expect(request).not.toHaveBeenCalled();
 });
 
+test('the pairing UI does not mount underneath the intro until fonts are ready', async () => {
+  jest.mocked(useFonts).mockReturnValue([false, null]);
+  await act(async () => root.render(<App />));
+  expect(texts()).not.toContain('Del escritorio al teléfono');
+  jest.mocked(useFonts).mockReturnValue([true, null]);
+  await act(async () => root.render(<App />));
+  expect(texts()).toContain('Del escritorio al teléfono');
+});
+
 test('empty Escritorios guides the first pairing and opens the scanner', () => {
+  mockWidth = 390;
   const onPair = jest.fn();
-  act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
-    notificationsOff={false} onPair={onPair}
-    onForget={jest.fn()} onOpen={onOpen} />));
+  act(() => root.render(<AppSettingsProvider language="es" onLanguageChange={jest.fn()}>
+    <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+      notificationsOff={false} onPair={onPair} onForget={jest.fn()} onOpen={onOpen} />
+  </AppSettingsProvider>));
+  const eyebrow = nodes('Text').find((node) => node.children.join('') === 'SIN ESCRITORIOS VINCULADOS');
+  const title = nodes('Text').find((node) => node.children.join('') === 'Del escritorio al teléfono');
+  expect(eyebrow?.props.style).toMatchObject({ fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1.08 });
+  expect(title?.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: 'Inter_700Bold' }), { fontSize: 26 }]));
+  expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).not.toContain('Ajustes');
+  const card = nodes('View').find(({ props }) => Array.isArray(props.style) &&
+    props.style[0]?.backgroundColor === 'rgba(21, 17, 43, 0.90)' && props.style[1]?.borderRadius === 16);
+  expect(card?.queryAll(({ type, props }) => type === 'Pressable' && props.accessibilityLabel === 'Vincular un escritorio')).toHaveLength(1);
+  expect(card?.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Del escritorio al teléfono')).toHaveLength(1);
+  expect(card?.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Vincular un escritorio')[0]?.props.style)
+    .toMatchObject({ fontFamily: 'Inter_800ExtraBold' });
   expect(texts()).toEqual(expect.arrayContaining([
     'SIN ESCRITORIOS VINCULADOS', 'Del escritorio al teléfono',
     'Si ya tenés el QR listo, podés ir directo a la cámara.', 'Vincular un escritorio',
   ]));
   const note = nodes('Text').find((node) => node.children[0] === 'Abrí ');
   expect(note?.children).toMatchObject(['Abrí ', { type: 'Text', children: ['Acceso remoto'],
-    props: { style: { fontWeight: '700' } } }, ' en Osdy Code Desktop y mostrá el QR de vinculación.']);
+    props: { style: { fontFamily: 'Inter_700Bold' } } }, ' en Osdy Code Desktop y mostrá el QR de vinculación.']);
   for (const extra of ['Conocimiento de Senior,', 'Corazón de Junior', 'ES', 'EN',
     'Primer vínculo', 'Aún no hay escritorios vinculados',
     'Vinculá tu escritorio para seguir tus agentes desde el teléfono.', 'Osdy Code Desktop → Acceso remoto',
@@ -397,57 +420,6 @@ test('empty Escritorios guides the first pairing and opens the scanner', () => {
   expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'radio')).toBe(false);
   press('Vincular un escritorio');
   expect(onPair).toHaveBeenCalledTimes(1);
-});
-
-test('unpaired Ajustes switches both languages and restores the saved choice on relaunch', async () => {
-  let stored: string | null = null;
-  jest.mocked(getItemAsync).mockImplementation(async () => stored);
-  jest.mocked(setItemAsync).mockImplementation(async (_key, value) => { stored = value; });
-  const launch = async () => {
-    await act(async () => root.render(<App />));
-    act(() => nodes('Intro')[0].props.onDone());
-  };
-  await launch();
-  expect(texts()).toContain('Vincular un escritorio');
-  press('Ajustes');
-  expect(nodes('Modal')).toHaveLength(1);
-  expect(texts()).toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Español', 'English']));
-  const isSelected = (label: string) => nodes('Pressable').find(({ props }) =>
-    props.accessibilityRole === 'radio' && props.accessibilityLabel === label)?.props.accessibilityState.checked;
-  expect(isSelected('Español')).toBe(true);
-  for (const radio of nodes('Pressable').filter(({ props }) => props.accessibilityRole === 'radio')) {
-    expect(radio.props.style({ pressed: false })[0]).toMatchObject({ minHeight: 44, minWidth: 44 });
-  }
-  expect(setItemAsync).not.toHaveBeenCalled();
-  press('English');
-  expect(texts()).toEqual(expect.arrayContaining(['Settings', 'Language', 'Pair a desktop',
-    'NO DESKTOPS PAIRED', 'From desktop to phone', 'If your QR code is ready, you can go straight to the camera.', 'Remote access']));
-  expect(texts()).not.toContain('Vincular un escritorio');
-  expect(isSelected('English')).toBe(true);
-  expect(isSelected('Español')).toBe(false);
-  await act(async () => {});
-  expect(setItemAsync).toHaveBeenCalledTimes(1);
-  expect(stored).toBe('en');
-
-  act(() => root.unmount());
-  setLanguage('es'); // Simulate the in-memory default on a fresh launch.
-  root = createRoot({ textComponentTypes: ['Text'] });
-  await launch();
-  expect(texts()).toContain('From desktop to phone');
-  press('Settings');
-  expect(isSelected('English')).toBe(true);
-  expect(setItemAsync).toHaveBeenCalledTimes(1);
-  press('Español');
-  expect(texts()).toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Vincular un escritorio']));
-  expect(texts()).not.toContain('Pair a desktop');
-  expect(isSelected('Español')).toBe(true);
-  expect(isSelected('English')).toBe(false);
-  await act(async () => {});
-  expect(jest.mocked(setItemAsync).mock.calls).toEqual([['language', 'en'], ['language', 'es']]);
-  expect(stored).toBe('es');
-  closeSheet();
-  expect(texts()).toContain('Del escritorio al teléfono');
-  expect(texts()).not.toContain('Idioma');
 });
 
 function cameraPermission(granted: boolean, canAskAgain = true) {

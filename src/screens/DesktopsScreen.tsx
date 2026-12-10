@@ -1,8 +1,8 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
-import { AccountSettingsEntry, AppSettingsEntry } from '../features/account';
+import { AccountSettingsEntry } from '../features/account';
 import type { DesktopInfo } from '../protocol';
 import { strings } from '../strings';
 import { Badge } from '../ui/Brand';
@@ -12,7 +12,7 @@ import { InteractiveBadge } from '../ui/brand/InteractiveBadge';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, mono, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 const statusColor: Record<ConnectionStatus, string> = {
@@ -42,9 +42,30 @@ type Props = {
 export function DesktopsScreen({
   desktops, states, currentDesktop, loading, busy, message, notificationsOff, onPair, onForget, onOpen,
 }: Props) {
+  const { width } = useWindowDimensions();
+  const firstTitleSize = Math.max(20, Math.min(26, 26 - (390 - width) / 10));
   const disabled = loading || busy;
   const empty = !loading && !message && !desktops.length;
   const [guideLead, guideAction, guideTail] = strings.pairingGuide;
+  const pairAction = (
+    <Pressable accessibilityRole="button" accessibilityLabel={strings.pair} accessibilityState={{ disabled }}
+      disabled={disabled} onPress={onPair}
+      style={({ pressed }) => [local.cta, empty && local.firstCta, (pressed || disabled) && local.disabled]}>
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Svg width="100%" height="100%" accessible={false}>
+          <Defs>
+            <LinearGradient id="pair-desktop" x1="0%" y1={empty ? '100%' : '0%'} x2="100%" y2={empty ? '0%' : '100%'}>
+              <Stop offset="0" stopColor={colors.wordmarkOsdy} />
+              <Stop offset="1" stopColor={colors.accent} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#pair-desktop)" />
+        </Svg>
+      </View>
+      <Icon name="grid" size={20} color={colors.onAccent} />
+      <Text style={local.ctaLabel}>{strings.pair}</Text>
+    </Pressable>
+  );
   return (
     <ScrollView contentContainerStyle={[local.content, empty && local.firstContent]}>
       {!empty && <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>}
@@ -112,32 +133,16 @@ export function DesktopsScreen({
           </View>
         );
       })}
-      {empty && <View style={local.instructions}>
+      {empty && <Glass style={local.instructions}>
         <View style={local.firstHeading}>
           <Text style={local.eyebrow}>{strings.pairingEyebrow}</Text>
-          <Text accessibilityRole="header" style={local.firstTitle}>{strings.pairingWelcomeTitle}</Text>
+          <Text accessibilityRole="header" style={[local.firstTitle, { fontSize: firstTitleSize }]}>{strings.pairingWelcomeTitle}</Text>
           <Text style={local.subtitle}>{strings.pairingIntro}</Text>
         </View>
         <Text style={local.guideHint}>{guideLead}<Text style={local.guideAction}>{guideAction}</Text>{guideTail}</Text>
-      </View>}
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.pair} accessibilityState={{ disabled }}
-        disabled={disabled} onPress={onPair}
-        style={({ pressed }) => [local.cta, empty && local.firstCta, (pressed || disabled) && local.disabled]}>
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Svg width="100%" height="100%" accessible={false}>
-            <Defs>
-              <LinearGradient id="pair-desktop" x1="0%" y1={empty ? '100%' : '0%'} x2="100%" y2={empty ? '0%' : '100%'}>
-                <Stop offset="0" stopColor={colors.wordmarkOsdy} />
-                <Stop offset="1" stopColor={colors.accent} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#pair-desktop)" />
-          </Svg>
-        </View>
-        <Icon name="grid" size={20} color={colors.onAccent} />
-        <Text style={local.ctaLabel}>{strings.pair}</Text>
-      </Pressable>
-      {!currentDesktop && <View style={local.settings}><AppSettingsEntry iconOnly /></View>}
+        {pairAction}
+      </Glass>}
+      {!empty && pairAction}
       {!empty && !currentDesktop && <AccountSettingsEntry />}
     </ScrollView>
   );
@@ -146,11 +151,11 @@ export function DesktopsScreen({
 const local = StyleSheet.create({
   content: { alignSelf: 'center', width: '100%', maxWidth: 640, paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.md },
-  heading: { ...styles.heading, fontWeight: '800', paddingHorizontal: spacing.xs },
+  heading: { ...styles.heading, ...font.extrabold, paddingHorizontal: spacing.xs },
   hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
   brand: { alignItems: 'center', gap: spacing.md },
   tagline: { alignItems: 'center' },
-  taglineText: { color: colors.accent, fontSize: 17, fontWeight: '800', textAlign: 'center' },
+  taglineText: { color: colors.accent, fontSize: 17, ...font.extrabold, textAlign: 'center' },
   pane: { padding: spacing.lg, gap: spacing.md },
   desk: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingRight: spacing.sm, backgroundColor: colors.surface,
     borderRadius: radii.pane, borderColor: colors.border, borderWidth: 1 },
@@ -160,31 +165,29 @@ const local = StyleSheet.create({
     backgroundColor: 'rgba(122,162,247,0.14)' },
   offlineTile: { backgroundColor: 'rgba(110,113,148,0.15)' },
   body: { flex: 1, minWidth: 0, gap: 2 },
-  title: { color: colors.fg, fontSize: 15, fontWeight: '700' },
+  title: { color: colors.fg, fontSize: 15, ...font.bold },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  statusLabel: { flexShrink: 1, color: colors.muted, fontSize: typeSize.caption },
+  statusLabel: { ...font.regular, flexShrink: 1, color: colors.muted, fontSize: typeSize.caption },
   forget: { maxWidth: '32%', minHeight: 44, minWidth: 44, paddingHorizontal: spacing.xs,
     alignItems: 'center', justifyContent: 'center', borderRadius: radii.card },
-  forgetLabel: { textAlign: 'center', color: colors.muted, fontSize: typeSize.caption, fontWeight: '600' },
+  forgetLabel: { textAlign: 'center', color: colors.muted, fontSize: typeSize.caption, ...font.semibold },
   pressed: { backgroundColor: colors.hover },
   disabled: { opacity: 0.6 },
   firstContent: { flexGrow: 1, gap: 0, paddingHorizontal: spacing.xxl, paddingTop: spacing.xxl, paddingBottom: spacing.lg },
   firstHero: { gap: spacing.sm, paddingTop: spacing.lg, paddingBottom: 28 },
   firstBrand: { gap: spacing.sm },
-  settings: { position: 'absolute', top: 0, right: spacing.xxl },
-  instructions: { gap: spacing.xl, paddingBottom: spacing.xxl },
-  firstHeading: { gap: spacing.md, marginHorizontal: -spacing.xxl, paddingHorizontal: spacing.xxl,
-    paddingVertical: spacing.xl, backgroundColor: colors.glass, borderColor: colors.glassBorder,
-    borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
-  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
+  instructions: { flexGrow: 1, borderRadius: 16, borderWidth: 1, gap: spacing.xl, padding: 16 },
+  firstHeading: { gap: spacing.md, marginHorizontal: -16, paddingHorizontal: 16, paddingBottom: spacing.xl,
+    borderColor: colors.glassBorder, borderBottomWidth: StyleSheet.hairlineWidth },
+  eyebrow: { ...font.monoBold, color: colors.accent, fontSize: 12, lineHeight: 18,
     includeFontPadding: false, letterSpacing: 1.08, textTransform: 'uppercase' },
-  firstTitle: { color: colors.fg, fontSize: 30, lineHeight: 35, fontWeight: '700', includeFontPadding: false },
-  subtitle: { color: colors.muted, fontSize: 16, lineHeight: 23, includeFontPadding: false },
-  guideHint: { color: colors.muted, fontSize: 13, lineHeight: 19, includeFontPadding: false },
-  guideAction: { fontWeight: '700' },
+  firstTitle: { ...font.bold, color: colors.fg, letterSpacing: -0.5, lineHeight: 30, includeFontPadding: false },
+  subtitle: { ...font.regular, color: colors.muted, fontSize: 16, lineHeight: 23, includeFontPadding: false },
+  guideHint: { ...font.regular, color: colors.muted, fontSize: 13, lineHeight: 19, includeFontPadding: false },
+  guideAction: font.bold,
   cta: { minHeight: 54, marginTop: spacing.lg, padding: spacing.lg, borderRadius: radii.pane, overflow: 'hidden',
     backgroundColor: colors.wordmarkOsdy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   firstCta: { marginTop: 'auto', minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radii.card },
-  ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
+  ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, ...font.extrabold, flexShrink: 1, textAlign: 'center' },
 });

@@ -6,7 +6,7 @@ import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Badge } from '../ui/Brand';
 import { Icon } from '../ui/Icon';
-import { colors } from '../ui/theme';
+import { colors, font } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 
 export type DrawerOpener = { onOpenDrawer?: () => void };
@@ -161,32 +161,32 @@ const styles = StyleSheet.create({
   panel: { width, maxWidth: '92%', height: '100%', backgroundColor: colors.panel, borderRightWidth: 1,
     borderColor: colors.glassBorder, elevation: 16 },
   header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 14, gap: 10, flexDirection: 'row', alignItems: 'center' },
-  wordmark: { color: colors.wordmarkOsdy, fontSize: 22, fontWeight: '800' },
+  wordmark: { color: colors.wordmarkOsdy, fontSize: 22, ...font.extrabold },
   code: { color: colors.accent }, cursor: { color: colors.amber },
   desktop: { marginHorizontal: 12, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 10,
     flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: colors.surface,
     borderWidth: 1, borderColor: colors.border },
   flex: { flex: 1, minWidth: 0 },
-  title: { color: colors.fg, fontSize: 13.5, fontWeight: '600' },
-  meta: { color: colors.muted, fontSize: 11.5 },
+  title: { color: colors.fg, fontSize: 13.5, ...font.semibold },
+  meta: { color: colors.muted, ...font.regular, fontSize: 11.5 },
   search: { marginHorizontal: 12, marginBottom: 12, minHeight: 44, paddingHorizontal: 12, gap: 8,
     flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well },
-  input: { flex: 1, color: colors.fg, fontSize: 13, paddingVertical: 6 },
+  input: { flex: 1, color: colors.fg, ...font.regular, fontSize: 13, paddingVertical: 6 },
   list: { paddingHorizontal: 8 },
   group: { flexDirection: 'row', alignItems: 'center' },
   workspace: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingLeft: 8 },
   avatar: { width: 26, height: 26, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-  avatarLetter: { color: colors.onAccent, fontSize: 12, fontWeight: '800' },
-  count: { color: colors.faint, fontSize: 11 },
+  avatarLetter: { color: colors.onAccent, fontSize: 12, ...font.extrabold },
+  count: { color: colors.faint, ...font.regular, fontSize: 11 },
   add: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.6 },
   tab: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, paddingLeft: 22, paddingRight: 10,
     marginLeft: 12, borderRadius: 10 },
   selectedTab: { backgroundColor: colors.raised },
-  tabTitle: { flex: 1, color: colors.muted, fontSize: 12.5 },
+  tabTitle: { flex: 1, color: colors.muted, ...font.regular, fontSize: 12.5 },
   agentRow: { marginLeft: 28, minHeight: 40 },
   selectedText: { color: colors.fg },
   stripe: { position: 'absolute', top: 12, bottom: 12, left: 6, width: 2, borderRadius: 2, backgroundColor: colors.accent },
   dot: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 3.5 },
-  start: { color: colors.accent, fontSize: 11.5 },
-  error: { color: colors.danger, fontSize: 12, marginLeft: 34 },
+  start: { color: colors.accent, ...font.regular, fontSize: 11.5 },
+  error: { color: colors.danger, ...font.regular, fontSize: 12, marginLeft: 34 },
 });

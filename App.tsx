@@ -1,3 +1,13 @@
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_400Regular_Italic } from '@expo-google-fonts/inter/400Regular_Italic';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
+import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
+import { Inter_800ExtraBold_Italic } from '@expo-google-fonts/inter/800ExtraBold_Italic';
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular';
+import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold';
+import { useFonts } from 'expo-font';
 import type { DevicePushToken } from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +31,19 @@ import { styles } from './src/screens/styles';
 import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
 import { Backdrop } from './src/ui/Backdrop';
 import { Intro } from './src/ui/Intro';
+import { font } from './src/ui/theme';
+
+const fonts = {
+  [font.regular.fontFamily]: Inter_400Regular,
+  [font.medium.fontFamily]: Inter_500Medium,
+  [font.semibold.fontFamily]: Inter_600SemiBold,
+  [font.bold.fontFamily]: Inter_700Bold,
+  [font.extrabold.fontFamily]: Inter_800ExtraBold,
+  [font.italic.fontFamily]: Inter_400Regular_Italic,
+  [font.extraboldItalic.fontFamily]: Inter_800ExtraBold_Italic,
+  [font.mono.fontFamily]: JetBrainsMono_400Regular,
+  [font.monoBold.fontFamily]: JetBrainsMono_700Bold,
+};
 
 type Screen =
   | { kind: 'desktops' | 'scan' }
@@ -36,6 +59,7 @@ const emptyDialogs: DialogQueues = new Map();
 type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
+  const [fontsLoaded] = useFonts(fonts);
   const [stack, setStack] = useState<Screen[]>([root]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const screen = stack[stack.length - 1];
@@ -435,7 +459,7 @@ export default function App() {
     <SafeAreaProvider>
       <Backdrop />
       <StatusBar style="light" />
-      <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
+      {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
         <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
           accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
           {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
@@ -490,8 +514,8 @@ export default function App() {
               />
             ) : desktopsContent()}
         </SafeAreaView>
-      </AppSettingsProvider>
-      {showIntro && <Intro language={language} onDone={() => setShowIntro(false)} />}
+      </AppSettingsProvider>}
+      {showIntro && <Intro fontsLoaded={fontsLoaded} language={language} onDone={() => setShowIntro(false)} />}
     </SafeAreaProvider>
   );
 }

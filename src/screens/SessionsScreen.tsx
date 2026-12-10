@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { useWideLayout } from '../ui/useWideLayout';
 import { isSessionPage, isSessionResumed } from './remoteEvents';
 import { styles } from './styles';
@@ -218,26 +218,26 @@ const local = StyleSheet.create({
   layout: { flex: 1 },
   wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
   content: { paddingTop: spacing.sm, paddingBottom: spacing.xl },
-  heading: { ...styles.heading, fontWeight: '800', paddingHorizontal: spacing.xxl, paddingBottom: spacing.md },
+  heading: { ...styles.heading, ...font.extrabold, paddingHorizontal: spacing.xxl, paddingBottom: spacing.md },
   segments: { flexDirection: 'row', backgroundColor: colors.well, borderRadius: radii.card, borderWidth: 1,
     borderColor: colors.border, marginHorizontal: spacing.xl, marginVertical: spacing.xs, padding: 3 },
   segment: { flex: 1, minHeight: 44, padding: spacing.xs, alignItems: 'center', justifyContent: 'center', borderRadius: radii.well },
   selected: { backgroundColor: colors.surface },
-  segmentLabel: { color: colors.muted, fontSize: typeSize.small, fontWeight: '600', textAlign: 'center' },
+  segmentLabel: { color: colors.muted, fontSize: typeSize.small, ...font.semibold, textAlign: 'center' },
   selectedLabel: { color: colors.fg },
-  day: { color: colors.faint, fontSize: typeSize.caption, fontWeight: '600', paddingHorizontal: spacing.xxl,
+  day: { color: colors.faint, fontSize: typeSize.caption, ...font.semibold, paddingHorizontal: spacing.xxl,
     paddingTop: 14, paddingBottom: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start', paddingVertical: 10,
     paddingHorizontal: spacing.lg, marginHorizontal: spacing.md, marginBottom: 2, minHeight: 44, borderRadius: radii.card },
   tile: { width: 30, height: 30, borderRadius: 9, borderWidth: 1, borderColor: colors.border,
     backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, minWidth: 0 },
-  title: { color: colors.fg, fontSize: typeSize.label, fontWeight: '700' },
-  project: { color: colors.muted, fontSize: typeSize.caption, marginTop: 2 },
-  meta: { color: colors.faint, fontSize: 11, marginTop: spacing.xs },
+  title: { color: colors.fg, fontSize: typeSize.label, ...font.bold },
+  project: { color: colors.muted, ...font.regular, fontSize: typeSize.caption, marginTop: 2 },
+  meta: { color: colors.faint, ...font.regular, fontSize: 11, marginTop: spacing.xs },
   current: { backgroundColor: colors.raised },
   stripe: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 2, borderRadius: 2, backgroundColor: colors.accent },
-  chip: { color: colors.accent, fontSize: 10.5, borderColor: 'rgba(187,154,247,0.4)', borderWidth: 1,
+  chip: { color: colors.accent, ...font.regular, fontSize: 10.5, borderColor: 'rgba(187,154,247,0.4)', borderWidth: 1,
     borderRadius: radii.pill, paddingVertical: 2, paddingHorizontal: spacing.md },
   pressed: { backgroundColor: colors.hover },
   pane: { marginHorizontal: spacing.md, padding: spacing.xl, gap: spacing.md },

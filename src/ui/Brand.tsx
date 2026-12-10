@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View, type ImageProps, type StyleProp, type ViewStyle } from 'react-native';
 import { Badge as AnimatedBadge } from './brand/Badge';
-import { colors, typeSize } from './theme';
+import { colors, font, typeSize } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 // Keep the image callback props for existing callers; bundled SVG has no image error event.
@@ -44,7 +44,7 @@ export function Wordmark({ style, visibleCharacters = Infinity, blinkCursor = tr
 
 const styles = StyleSheet.create({
   wordmark: { flexDirection: 'row', alignItems: 'baseline' },
-  text: { fontWeight: '800', fontStyle: 'italic', fontSize: typeSize.title, letterSpacing: -0.3 },
+  text: { ...font.extraboldItalic, fontSize: typeSize.title, letterSpacing: -0.3 },
   // Official wordmark: "Osdy" blue, "Code" lavender, amber cursor (osdy-code-wordmark.svg).
   osdy: { color: colors.wordmarkOsdy },
   code: { color: colors.accent },

@@ -1,14 +1,13 @@
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
 import { accountPreview, type AccountPreview, type PreviewAccount } from '../../preview/account';
 import { strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
 import { Spinner } from '../../ui/Spinner';
-import { colors, mono, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { accountCopy, formatReset } from './copy';
 
 export type AccountSwitcherProps = { source?: AccountPreview; showRdd?: boolean };
@@ -92,20 +91,9 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: {
   );
 }
 
-export function AppSettingsEntry({ iconOnly = false }: { iconOnly?: boolean }) {
+function AppSettingsEntry() {
   const open = useContext(OpenAppSettings);
-  if (!open) return null;
-  if (!iconOnly) return <Button title={strings.appSettings} variant="ghost" onPress={open} />;
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={strings.appSettings} onPress={open}
-      style={({ pressed }) => [styles.settingsIcon, pressed && styles.pressed]}>
-      <Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke={colors.muted}
-        strokeWidth={1.6} strokeLinejoin="round" accessible={false}>
-        <Path d="M9.5 3h5l.6 2.8 2 .9 2.6-1 2.4 4.2-2.1 1.8v2.6l2.1 1.8-2.4 4.2-2.6-1-2 .9-.6 2.8h-5l-.6-2.8-2-.9-2.6 1-2.4-4.2L4 14.3v-2.6L1.9 9.9l2.4-4.2 2.6 1 2-.9z" transform="translate(0 -1)" />
-        <Circle cx={12} cy={12} r={3} />
-      </Svg>
-    </Pressable>
-  );
+  return open ? <Button title={strings.appSettings} variant="ghost" onPress={open} /> : null;
 }
 
 export function AccountScreen() {
@@ -279,11 +267,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
     paddingHorizontal: spacing.xl, paddingTop: spacing.xs,
   },
-  title: { color: colors.fg, fontSize: typeSize.title, fontWeight: '700', flexShrink: 1 },
+  title: { color: colors.fg, fontSize: typeSize.title, ...font.bold, flexShrink: 1 },
   content: { padding: spacing.xl, paddingTop: spacing.md, gap: spacing.md },
   screen: { alignSelf: 'center', width: '100%', maxWidth: 640, gap: spacing.lg,
     paddingHorizontal: spacing.xxl, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
-  heading: { color: colors.fg, fontSize: typeSize.heading, fontWeight: '800' },
+  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold },
   previewCard: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.surface },
   list: { gap: spacing.md },
   account: {
@@ -295,13 +283,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.surface,
     borderWidth: 1, borderColor: colors.border, borderRadius: radii.card,
   },
-  settingsIcon: { width: 44, height: 44, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
-  check: { color: colors.accent, fontSize: typeSize.label },
+  check: { color: colors.accent, ...font.regular, fontSize: typeSize.label },
   active: { borderColor: colors.accent },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  label: { color: colors.fg, fontSize: typeSize.label, fontWeight: '700', flexShrink: 1 },
-  note: { color: colors.muted, fontSize: typeSize.small, flexShrink: 1 },
-  reset: { color: colors.muted, fontSize: typeSize.caption, fontFamily: mono },
+  label: { color: colors.fg, fontSize: typeSize.label, ...font.bold, flexShrink: 1 },
+  note: { color: colors.muted, ...font.regular, fontSize: typeSize.small, flexShrink: 1 },
+  reset: { color: colors.muted, fontSize: typeSize.caption, ...font.mono },
   track: { height: 6, borderRadius: radii.pill, overflow: 'hidden', backgroundColor: colors.well },
   fill: { height: '100%', backgroundColor: colors.accent },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

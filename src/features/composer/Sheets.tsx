@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ComposerEffort, ComposerModel, ComposerSelection, ContextUsage, QuotaUsage } from '../../preview/composer';
 import { Button } from '../../ui/Button';
-import { colors, mono, radii, spacing } from '../../ui/theme';
+import { colors, font, radii, spacing } from '../../ui/theme';
 import { composerCopy } from './copy';
 import { PreviewSheet, SimulatedChip, UsageBar, textStyles } from './parts';
 
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.hover },
   choiceLabel: { ...textStyles.label, flexShrink: 1 },
   metaLabel: { ...textStyles.meta, flexShrink: 1 },
-  metric: { ...textStyles.label, fontFamily: mono },
+  metric: { ...textStyles.label, ...font.monoBold },
   group: { gap: spacing.xs },
   quota: { padding: spacing.lg, gap: spacing.lg, borderRadius: radii.card, backgroundColor: colors.well },
 });

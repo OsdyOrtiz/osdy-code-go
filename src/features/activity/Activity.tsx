@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button';
 import { Chip, type ChipTone } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
 import { Spinner } from '../../ui/Spinner';
-import { colors, mono, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { activityCopy } from './copy';
 
 export type ActivityGroup = keyof ActivitySnapshot;
@@ -166,26 +166,26 @@ const styles = StyleSheet.create({
   panelContent: { gap: spacing.lg },
   panelPadding: { padding: spacing.lg },
   section: { gap: spacing.xs },
-  sectionTitle: { color: colors.muted, fontSize: typeSize.caption, fontWeight: '600', letterSpacing: 0.7 },
+  sectionTitle: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, letterSpacing: 0.7 },
   row: {
     minWidth: 44, minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, gap: spacing.sm,
     borderRadius: radii.well,
   },
-  rowTitle: { color: colors.fg, fontSize: typeSize.small, fontWeight: '600', flexShrink: 1 },
+  rowTitle: { color: colors.fg, fontSize: typeSize.small, ...font.semibold, flexShrink: 1 },
   pressed: { backgroundColor: colors.hover },
-  meta: { color: colors.muted, fontSize: typeSize.caption },
+  meta: { color: colors.muted, ...font.regular, fontSize: typeSize.caption },
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  statusIcon: { width: 14, backgroundColor: colors.well, fontWeight: '700', textAlign: 'center' },
+  statusIcon: { width: 14, backgroundColor: colors.well, ...font.bold, textAlign: 'center' },
   stack: { gap: spacing.lg },
   detailHeader: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
   },
-  detailTitle: { color: colors.fg, fontSize: typeSize.title, fontWeight: '700' },
+  detailTitle: { color: colors.fg, fontSize: typeSize.title, ...font.bold },
   field: { gap: spacing.xs },
-  value: { color: colors.fg, fontSize: typeSize.label },
-  mono: { fontFamily: mono },
-  code: { backgroundColor: colors.well, fontFamily: mono, borderRadius: radii.well, padding: spacing.md },
+  value: { color: colors.fg, ...font.regular, fontSize: typeSize.label },
+  mono: font.monoBold,
+  code: { backgroundColor: colors.well, ...font.mono, borderRadius: radii.well, padding: spacing.md },
   pill: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignSelf: 'flex-start',
     justifyContent: 'center', gap: spacing.md, minWidth: 44, minHeight: 44, maxWidth: '100%',
