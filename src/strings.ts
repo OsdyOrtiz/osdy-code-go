@@ -201,6 +201,7 @@ const en = {
   output: 'Output',
   unsupportedItem: 'Unsupported item',
   cut: '(cut)',
+  scrollToEnd: 'Jump to the end of the chat',
   light: {
     needs_you: 'Needs you',
     working: 'Working',
@@ -423,6 +424,7 @@ const es = {
   output: 'Salida',
   unsupportedItem: 'Elemento no compatible',
   cut: '(recortado)',
+  scrollToEnd: 'Ir al final del chat',
   light: {
     needs_you: 'Requiere tu atención',
     working: 'Trabajando',

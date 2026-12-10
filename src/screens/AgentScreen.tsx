@@ -165,6 +165,8 @@ export function AgentScreen({
     // Inverted (newest first): viewPosition 1 puts the message at the top of the viewport.
     if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 1, animated: !reducedMotion });
   }
+  // In the inverted list the offset is the distance from the end; past this the jump-to-end button shows.
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
   function pressMark(mark: number) {
     clearTimeout(markTarget.current?.retry);
     markTarget.current = { mark, lastItemIndex };
@@ -275,6 +277,8 @@ export function AgentScreen({
                   // FlatList skips the working header; index 1 also skips the growing newest row so
                   // history stays anchored. Only readers already at offset zero are returned there.
                   maintainVisibleContentPosition={{ minIndexForVisible: 1, autoscrollToTopThreshold: 0 }}
+                  scrollEventThrottle={100}
+                  onScroll={({ nativeEvent }) => setAwayFromEnd(nativeEvent.contentOffset.y > 400)}
                   onViewableItemsChanged={({ viewableItems }) => {
                     // The smallest list index is the newest visible item, at the bottom of the viewport.
                     let newest = Infinity;
@@ -315,6 +319,11 @@ export function AgentScreen({
                     </Fragment>;
                   })}
                 </View>}
+                {awayFromEnd && <Pressable accessibilityRole="button" accessibilityLabel={strings.scrollToEnd}
+                  onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reducedMotion })}
+                  style={({ pressed }) => [consoleStyles.toEnd, pressed && consoleStyles.toEndPressed]}>
+                  <Icon name="down" size={20} color={colors.fg} />
+                </Pressable>}
                 {(!!activity?.todos.length || !!composerState?.context) && (
                   <View testID="todo-row" pointerEvents="box-none" style={consoleStyles.todoOverlay}>
                     {/* The wrapper shrinks so the open island leaves room for the context beside it. */}
@@ -584,6 +593,10 @@ const consoleStyles = StyleSheet.create({
   todoOverlay: { position: 'absolute', top: 8, left: spacing.xl, right: spacing.xl, zIndex: 1, flexDirection: 'row',
     justifyContent: 'center', alignItems: 'flex-start', gap: spacing.sm },
   todoSlot: { flexShrink: 1, minWidth: 0 },
+  toEnd: { position: 'absolute', right: spacing.xl, bottom: spacing.md, width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.popover, borderWidth: 1,
+    borderColor: colors.border, zIndex: 2 },
+  toEndPressed: { opacity: 0.7 },
   // As tall as the island's header (36 + its borders), so the meter stays centered on it when the island opens.
   contextSlot: { minHeight: 38, justifyContent: 'center' },
   transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },

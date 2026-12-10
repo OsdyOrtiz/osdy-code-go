@@ -11,6 +11,7 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 - **S4** (user, L3): "4. seguir el pal que tenga elegido, si no tengo uno que se muestre el icono." — the phone follows the desktop's selected Pal (including imported/custom ones, since it is whatever the desktop has selected); when the desktop has no Pal selected (or Pals disabled), the chat shows the current raccoon icon.
 - **S5** (user, L3): "es que lo hice desde el celular podes ver porqe le puse que type answer y nunca hizo el submit de esa respuesta." — answering an agent questionnaire from the phone with the free-text "Type your answer" entry must submit that answer; today it never submits (the agent received "User cancelled the questionnaire").
 - **S7** (user, L6): "fijate que quiero la funcionalidad para poder cerrar sesiones desde el app" — the phone can close an agent session (a desktop tab) as the desktop's close-tab does; a new remote method documented first in `docs/remote-protocol.md` (there is `new_session`, no close today), implemented in the desktop through its existing close-tab path (`crates/app/src/features/workspace/panes.rs:1413-1560`, `tab_panel.rs:510`), mirrored in phone `src/protocol.ts`. User, L7: "asi como en osdy code desktop que funcione que se puede cerrar desde el Workspace" — the close action lives in the phone's Workspace drawer (`src/screens/WorkspaceDrawer.tsx`), on each session of a workspace, as the desktop closes tabs from its workspace tab list. The phone asks for confirmation before closing (more so when the agent is running), then the session disappears from its lists.
+- **S8** (user, L8): "quiero tener la funcionalidad de bajar hasta abajo del chat  en el chat" — once the reader scrolls up away from the end of the chat, a round 44 dp button (down chevron, label "Ir al final del chat" / "Jump to the end of the chat") floats at the bottom-right of the transcript; pressing it scrolls to the newest message (animated unless reduced motion) and it hides again at the end.
 - **S6** (AGENTS.md, both repos): phone checks before commit `npm run typecheck`, `npm test`, `npx expo-doctor`; desktop `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test`. Unknown events/fields ignored. Touch targets ≥ 44 dp; Spanish default copy with English. No credentials or `auth.json` content travel to the phone.
 
 ## Tasks
@@ -23,6 +24,7 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 | T4 | S3 S4 S6 | worker (desktop) — `remote-protocol.md` + selected Pal id, state and spritesheet transfer, after T2 (same protocol files) | |
 | T5 | S3 S4 S6 | phone — Pal in the chat header with raccoon fallback, after T4 | |
 | T6 | S7 S6 | desktop — `remote-protocol.md` + `close_session` through the close-tab path, after T2 (same protocol files) | |
+| T8 | S8 S6 | inline (phone) — jump-to-end button in `AgentScreen.tsx` | (this commit) |
 | T7 | S7 S6 | phone — close action on each session in the Workspace drawer, with confirmation, after T6 | |
 
 ## Log
@@ -39,3 +41,6 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 - **L5** (evidence, T1): code trace finds the select → "Type something." → input → `answer` path intact on phone (`DialogCard.tsx:75-94`, `dialogs.ts:28-35`) and desktop (`session/state.rs:285-315`, `session/events.rs:679-714`). Live repro from the phone: one question with free text → "(custom) hola"; two questions (one multiSelect) with free text → "(custom) uno", "(custom) dos". Not reproduced; the original 4-question form's cancellation needs the user's exact steps.
 - **L6** (user): "fijate que quiero la funcionalidad para poder cerrar sesiones desde el app" (taken as item 3 of L1 unless the user says otherwise).
 - **L7** (user): "asi como en osdy code desktop que funcione que se puede cerrar desde el Workspace"
+- **L8** (user): "quiero tener la funcionalidad de bajar hasta abajo del chat  en el chat"
+- **L9** (evidence, T2): desktop worker finished `get_profiles` + `profile_action` (doc, core, app); cargo fmt/clippy/test green; uncommitted by the worker, committed by the parent in slices.
+- **L10** (evidence, T8): RED test `promptRail.test.tsx` failed first; GREEN 394/394, typecheck clean.
