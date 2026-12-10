@@ -92,7 +92,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
-| T34 | S49 | F3b desktop worker (upload + prompt attachments) → verify (writes phone data to desktop disk) → app worker (pickers, native rebuild) | |
+| T34 | S49 | F3b desktop worker (upload + prompt attachments) → verify (writes phone data to desktop disk) → app worker (pickers, native rebuild) | desktop a3ae5696, app b381b30 |
 | T33 | S48 | F3a desktop worker (feat/push-language) → app worker — real models, effort, context, compact, quota | desktop 950afda7, app f1abc6a |
 | T31 | S46 | F2 desktop worker (feat/push-language) → app worker — real git, branch, folders | desktop 135113b8, app 6e85b40 |
 | T30 | S45 | worker — native smooth slider + surge | a7d713c |
@@ -171,3 +171,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L56** (user): "dale vamos con eso voy a probarlo todo junto terminemos todos los desarrollos"
 - **L57** (user choice): "Imágenes y archivos (recomendado)" — images go with the message; files are uploaded to a desktop temporary folder and named by path, like the desktop.
 - **L58** (user): "vamos a sacar una version nueva hacelo vos" — choice: release the desktop when everything is done (attachments + Phase 4) as 2.10.0: PR feat/push-language → main, merge, version bump with docs/releases notes, tag v2.10.0 (release workflow publishes).
+- **L59** (agent): Phase 3b desktop a3ae5696 (chunked uploads under <data_dir>/remote-uploads, sanitized names, 8 pending / 100 MiB / 512 KiB chunks, images become prompt images, files named by path; 2,434 tests). Independent verifier unavailable (provider flagged the request; not retried); parent spot check of sanitize_name and the 7-day sweep (lstat metadata, removes links not targets) found no defect; Windows reserved names (CON, NUL) are not renamed — files sit in their own folder, noted for later. App b381b30: Fotos/Cámara/Archivos with expo-image-picker, expo-document-picker, expo-file-system; 325/325. Native rebuild pending: the phone was not connected over adb.
