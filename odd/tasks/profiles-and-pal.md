@@ -21,7 +21,7 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 | T1 | S5 S6 | explore then fix (phone and/or desktop) — questionnaire free-text answer from the phone | |
 | T2 | S1 S2 S6 | worker (desktop) — `remote-protocol.md` + desktop methods for model profiles (`get_profiles`, `profile_action`) | desktop 0114bf2e, 1b5910f9, 5271c84b |
 | T3 | S1 S2 S6 | worker (phone) — `src/protocol.ts` mirror, Cuenta with Cuentas / Perfiles de modelo tabs | f2baa54, c0d653b |
-| T4 | S3 S4 S6 | worker (desktop) — `remote-protocol.md` + selected Pal id, state and spritesheet transfer, after T2 (same protocol files) | |
+| T4 | S3 S4 S6 | worker (desktop) — `pal` event + `pal_sprite` chunks | desktop 22b25080 |
 | T5 | S3 S4 S6 | phone — Pal in the chat header with raccoon fallback, after T4 | |
 | T6 | S7 S6 | desktop — `remote-protocol.md` + `close_session` through the close-tab path, after T2 (same protocol files) | |
 | T8 | S8 S6 | inline (phone) — jump-to-end button in `AgentScreen.tsx` | 77f2001 |
@@ -46,3 +46,4 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 - **L10** (evidence, T8): RED test `promptRail.test.tsx` failed first; GREEN 394/394, typecheck clean.
 - **L11** (evidence, T2): slice boundary — desktop commits 0114bf2e (protocol doc + core), 1b5910f9 (profiles refactor), 5271c84b (app remote + tests); ~2.4k lines incl. tests, past one ~400-line slice: review per commit; delivery shape decided at publish time.
 - **L12** (evidence, T3): worker RED 16/16 failed, GREEN 16/16; parent rerun typecheck clean, 410/410 tests. expo-doctor 18/20: network timeout and react-native 0.88.1 vs 0.88.2, both pre-existing. Not tried on a device; export shares text via the Share sheet (no expo-sharing).
+- **L13** (evidence, T4): worker RED core 4 failed / app 3 failed, GREEN; cargo fmt, clippy 0 warnings, cargo test green. Protocol: event `pal {pal: Pal|null}`, request `pal_sprite {sprite, offset}` → `{data base64 ≤512 KiB, offset, total, mime}`; see desktop docs/remote-protocol.md `### Pal`.
