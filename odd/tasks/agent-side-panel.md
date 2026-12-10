@@ -74,7 +74,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
 | T24 | S37 S38 | worker (mobile) + worker (desktop repo, branch feat/push-language) | |
-| T23 | S31 S32 S33 S34 S35 S36 | explore → worker — Inicio cards/labels, folder chip, greetings, no streaming line, branch indicator | |
+| T23 | S31 S32 S33 S34 S35 S36 | explore → worker — Inicio cards/labels, folder chip, greetings, no streaming line, branch indicator | b9d0a92 |
 | T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | a46157d |
 | T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | 4f9014e |
 | T17 | S24 | worker — desktop placeholders at random with animated dots | 4f9014e |
@@ -124,3 +124,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L37** (user): "otra observacion que el icono de las notificaciones queda super perqueno y que las notificaciones deberian caer en el idioma seleccionado"
 - **L38** (user): "me gustaria que estas salieran el icono tambien en la barra de notificaciones ? o no salen porque no tenemos el apk de verdad verdar?"
 - **L39** (user): "si toca los dos repos pero creale una rama primero en base al main" — desktop branch feat/push-language created from main (7c00dd4d). Explore: no notification icon configured (app.json:39-42; launcher artwork fallback); desktop push text hard-coded English in crates/core/src/remote/push.rs:15-32; register_push params only { expoToken } (mobile src/push.ts:3-5, protocol.ts:33).
+- **L40** (agent): T23 b9d0a92, 254/254; device: folder chip, 'Buenas, llegó el pijama.', En curso/En espera/Tareas, desktop card above EN CURSO; chat branch pill 'feat/desktop-parity-ui · Simulado', no streaming line.
