@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import type { PreviewAttachment } from '../../preview/composer';
+import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { composerCopy, effortName } from './copy';
-import { SimulatedChip } from './parts';
+import { ComposerSheet, UsageBar } from './parts';
+import type { AttachSource } from './pickers';
+import type { AttachmentChip } from './useAttachments';
 
 type AttachProps = {
   onAttach: () => void;
-  /** Disables the attach control while an attachment is being added. */
+  /** Disables the attach control while a picker is open or the desktop has no uploads. */
   attaching?: boolean;
+  attachDisabled?: boolean;
 };
 type ModelEffortProps = {
   /** The selected model's name; without it the button shows a neutral label. */
@@ -32,13 +35,13 @@ export type ComposerBarProps = AttachProps & ModelEffortProps & {
   send?: ReactNode;
 };
 
-export function ComposerBar({ model, effort, context, onAttach, attaching, onModelPress,
+export function ComposerBar({ model, effort, context, onAttach, attaching, attachDisabled, onModelPress,
   onContextPress, permission, send }: ComposerBarProps) {
   const t = composerCopy();
   return (
     <View testID="composer-bar" style={[styles.strip, styles.full]}>
       <View style={[styles.strip, styles.controls]}>
-        <AttachControl onAttach={onAttach} attaching={attaching} />
+        <AttachControl onAttach={onAttach} attaching={attaching} attachDisabled={attachDisabled} />
         <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
         {context && <Control label={`${t.context}: ${contextLabel(context)}`} onPress={onContextPress}>
           <ContextRing percent={context.percent ?? 0} label={contextLabel(context)} />
@@ -51,10 +54,10 @@ export function ComposerBar({ model, effort, context, onAttach, attaching, onMod
   );
 }
 
-function AttachControl({ onAttach, attaching }: AttachProps) {
+function AttachControl({ onAttach, attaching, attachDisabled }: AttachProps) {
   const t = composerCopy();
   return (
-    <Control label={`${attaching ? t.attaching : t.attach} (${t.simulated})`} onPress={onAttach} disabled={attaching}>
+    <Control label={attaching ? t.attaching : t.attach} onPress={onAttach} disabled={attaching || attachDisabled}>
       {attaching ? <Text style={styles.label} accessibilityLiveRegion="polite">…</Text> :
         <Icon name="clip" size={20} color={colors.muted} />}
     </Control>
@@ -101,23 +104,48 @@ function ContextRing({ percent, label }: { percent: number; label: string }) {
   );
 }
 
-export type AttachmentTrayProps = { attachments: readonly PreviewAttachment[]; onRemove: (id: string) => void };
+export type AttachmentTrayProps = { chips: readonly AttachmentChip[]; notice?: string; onRemove: (key: number) => void };
 
-export function AttachmentTray({ attachments, onRemove }: AttachmentTrayProps) {
-  if (!attachments.length) return null;
+/** One chip per picked file: upload progress, how the desktop will send it, or its error. */
+export function AttachmentTray({ chips, notice, onRemove }: AttachmentTrayProps) {
+  if (!chips.length && !notice) return null;
   const t = composerCopy();
   return (
     <View style={styles.tray}>
-      <View style={styles.badge}><SimulatedChip /></View>
-      {attachments.map(({ id, name }) => (
-        <Control key={id} label={`${t.remove} ${name}`} onPress={() => onRemove(id)}>
-          <View style={styles.file}>
-            <Text style={[styles.label, styles.mono, styles.filename]} numberOfLines={1}>{name}</Text>
-            <Text style={styles.label}>×</Text>
+      {chips.map(({ key, name, size, received, status, kind, error }) => {
+        const percent = size ? Math.floor(100 * received / size) : 100;
+        const detail = status === 'uploading' ? t.uploading(percent) : status === 'failed' ? error : kind && t.kinds[kind];
+        return (
+          <View key={key} testID="attachment-chip" style={[styles.file, status === 'failed' && styles.failed]}>
+            <View style={styles.fileText}>
+              <Text style={[styles.label, styles.mono]} numberOfLines={1}>{name}</Text>
+              {!!detail && <Text accessibilityLiveRegion="polite"
+                style={[styles.detail, status === 'failed' && styles.error]}>{detail}</Text>}
+              {status === 'uploading' && <UsageBar percent={percent} />}
+            </View>
+            <Control label={`${t.remove} ${name}`} onPress={() => onRemove(key)}>
+              <Text style={styles.label}>×</Text>
+            </Control>
           </View>
-        </Control>
-      ))}
+        );
+      })}
+      {notice && <Text accessibilityLiveRegion="polite" style={[styles.detail, styles.error]}>{notice}</Text>}
     </View>
+  );
+}
+
+const sources: readonly AttachSource[] = ['library', 'camera', 'files'];
+
+/** Where to attach from: photo library, camera or files. */
+export function AttachSheet({ visible, onPick, onClose }: {
+  visible: boolean; onPick: (source: AttachSource) => void; onClose: () => void;
+}) {
+  if (!visible) return null;
+  const t = composerCopy();
+  return (
+    <ComposerSheet title={t.attachFrom} onClose={onClose}>
+      {sources.map((source) => <Button key={source} title={t.sources[source]} onPress={() => onPick(source)} />)}
+    </ComposerSheet>
   );
 }
 
@@ -137,7 +165,6 @@ const styles = StyleSheet.create({
   full: { flexWrap: 'wrap' },
   controls: { maxWidth: '100%' },
   end: { marginLeft: 'auto' },
-  badge: { alignItems: 'center', flexShrink: 1 },
   target: { minWidth: 44, minHeight: 44, maxWidth: '100%', flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
   tray: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   dim: { opacity: 0.6 },
@@ -149,7 +176,10 @@ const styles = StyleSheet.create({
   mono: { ...font.mono },
   percent: { position: 'absolute', textAlign: 'center', color: colors.muted, ...font.regular, fontSize: 9, fontVariant: ['tabular-nums'] },
   context: { alignItems: 'center', justifyContent: 'center' },
-  file: { backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radii.pill },
-  filename: { flexShrink: 1 },
+  file: { backgroundColor: colors.surface, paddingLeft: spacing.md, paddingVertical: spacing.xs, maxWidth: '100%',
+    flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderRadius: radii.pill },
+  failed: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.danger },
+  fileText: { flexShrink: 1, gap: 2 },
+  detail: { ...font.regular, fontSize: typeSize.caption, color: colors.muted },
+  error: { color: colors.danger },
 });

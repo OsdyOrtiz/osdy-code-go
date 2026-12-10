@@ -32,6 +32,7 @@ jest.mock('../ui/Button', () => ({ Button: 'Button', IconButton: 'Button' }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
   useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('../ui/Intro', () => ({ Intro: 'Intro' }));
+jest.mock('../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 jest.mock('../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));

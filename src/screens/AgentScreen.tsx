@@ -6,7 +6,7 @@ import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '.
 import { RddToggle } from '../features/account';
 import { activityCopy } from '../features/activity/copy';
 import {
-  AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
 } from '../features/composer';
 import { TodoIsland } from '../features/todos';
 import { accountPreview } from '../preview/account';
@@ -69,7 +69,7 @@ export function AgentScreen({
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
   const reducedMotion = useReducedMotion();
-  const attachments = useComposerPreview();
+  const [attachMenu, setAttachMenu] = useState(false);
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
   const generation = connection.generation;
@@ -116,6 +116,8 @@ export function AgentScreen({
   const git = live ? live.git ?? null : undefined;
   const composerState = live ? live.composer ?? null : undefined;
   const composer = useLiveComposer({ composer: composerState, agentId, connection, generation });
+  const attachments = useAttachments({ agentId, connection, generation });
+  const { uploadIds } = attachments;
   const loadJobOutput = useCallback(async (jobId: string) => {
     const result = await connection.request('get_job_output', { agentId, jobId }, { generation });
     if (!isJobOutput(result)) throw new RemoteError('bad_response');
@@ -144,7 +146,8 @@ export function AgentScreen({
   const currentMark = nextMark < 0 ? marks.at(-1) : marks[Math.max(0, nextMark - 1)];
 
   async function command(method: 'prompt' | 'stop') {
-    if (!available || inFlight.current[method] || (method === 'prompt' ? !ready || !draft : !running)) return;
+    if (!available || inFlight.current[method] ||
+      (method === 'prompt' ? !ready || (!draft && !uploadIds.length) || attachments.uploading : !running)) return;
     if (method === 'prompt' && !fitsUtf8(draft, 900_000)) {
       setCommandProblem('promptTooLong');
       return;
@@ -155,15 +158,23 @@ export function AgentScreen({
     setCommandProblem(undefined);
     try {
       if (method === 'prompt') {
-        await connection.request('prompt', { agentId, text: draft }, { generation });
+        // Finished uploads go with the prompt; without any, `attachments` stays absent.
+        await connection.request('prompt',
+          { agentId, text: draft, ...(uploadIds.length && { attachments: uploadIds }) }, { generation });
         // Sending a prompt always returns to the end of the conversation.
         list.current?.scrollToOffset({ offset: 0, animated: true });
         setDraft((current) => current === draft ? '' : current);
+        attachments.sent(uploadIds);
       } else {
         await connection.request('stop', { agentId }, { generation });
       }
     } catch (error) {
       const code = error instanceof RemoteError ? error.code : undefined;
+      // A refused attachment (e.g. a model without image input) keeps the chips with the desktop's message.
+      if (method === 'prompt' && uploadIds.length && code === 'bad_request') {
+        attachments.failed(error);
+        return;
+      }
       setCommandProblem(code === 'too_large' ? 'frameTooLarge' : code === 'not_found' ? 'agentGone' :
         code === 'not_ready' ? 'agentNotReady' : method === 'prompt' ? 'promptFailed' : 'stopFailed');
     } finally {
@@ -183,15 +194,17 @@ export function AgentScreen({
           icon={(color) => <Icon name="stop" size={21} color={color} />}
           onPress={() => void command('stop')} />
       </View>}
-      {(!running || !!draft) &&
-        <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
+      {(!running || !!draft || !!uploadIds.length) &&
+        <IconButton title={running ? strings.steer : strings.send} variant="send"
+          disabled={!ready || sending || (!draft && !uploadIds.length) || attachments.uploading}
           icon={(color) => <Icon name="up" size={21} color={color} />}
           onPress={() => void command('prompt')} />}
     </View>
   );
   const composerControls = {
     model: composerState?.model?.name, effort: composerState?.thinkingLevels ? composer.level : undefined,
-    attaching: attachments.attaching, onAttach: attachments.attach,
+    attaching: attachments.picking, attachDisabled: !available || attachments.unsupported,
+    onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
   };
 
@@ -267,7 +280,7 @@ export function AgentScreen({
         {showConversation && <ChatStatusStrip activity={activity} git={git} mode={currentAgent?.mode ?? null} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
-            <AttachmentTray attachments={attachments.attachments} onRemove={attachments.removeAttachment} />
+            <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
               <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
                 value={draft} editable={ready && !sending} onChangeText={setDraft} />
@@ -285,6 +298,10 @@ export function AgentScreen({
           connection={connection} generation={generation} inline />}
         <RddToggle />
       </ModelEffortSheet>
+      <AttachSheet visible={attachMenu} onClose={() => setAttachMenu(false)} onPick={(source) => {
+        setAttachMenu(false);
+        void attachments.attach(source);
+      }} />
       {composerState && <ContextSheet visible={composer.sheet === 'context'} composer={composerState}
         compacting={composer.compacting} error={composer.errorFor('context')}
         onCompact={() => void composer.compact()} onClose={() => composer.setSheet(null)} />}

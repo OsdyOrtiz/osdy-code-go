@@ -51,6 +51,14 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite que $(PRODUCT_NAME) acceda a tus fotos para adjuntarlas a un mensaje.",
+          "cameraPermission": "Permite que $(PRODUCT_NAME) use la cámara para escanear un código QR y tomar fotos para adjuntar.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#15162A",

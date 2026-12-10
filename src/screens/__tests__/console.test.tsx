@@ -5,9 +5,10 @@ import { act, Fragment, useEffect, useState } from 'react';
 import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
-import type { Connection } from '../../connection';
+import { RemoteError, type Connection } from '../../connection';
 import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
+import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
 import { setLanguage, strings } from '../../strings';
@@ -80,6 +81,7 @@ jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 
 const generation = 3;
 const request = jest.fn();
@@ -204,17 +206,71 @@ function typePrompt(text: string) {
   act(() => input!.props.onChangeText(text));
 }
 
-test('attachments stay local; model, effort, compact, steer and stop send only protocol parameters', async () => {
+// A desktop with uploads: chunk answers wait for `release`; `prompt` answers with `promptResult`.
+function uploadingDesktop(promptResult: () => Promise<unknown> = () => Promise.resolve({})) {
+  const waiting: (() => void)[] = [];
+  request.mockImplementation((method: string, params: Record<string, unknown>) => {
+    if (method === 'upload_begin') return Promise.resolve({ uploadId: 'u1', chunkSize: 524288 });
+    if (method === 'upload_chunk') return new Promise((resolve) => waiting.push(() => resolve({ received: 5 })));
+    if (method === 'upload_end') return Promise.resolve({ kind: 'file', name: 'notas.txt', size: 5 });
+    if (method === 'prompt') return promptResult();
+    return Promise.resolve(method === 'list_agents' ? { workspaces: [workspace] } : {});
+  });
+  jest.mocked(pickFiles).mockResolvedValue([{ uri: 'file:///cache/notas.txt', name: 'notas.txt' }]);
+  jest.mocked(openFile).mockReturnValue({ size: 5, read: async () => new Uint8Array(5), close: jest.fn() });
+  return { release: () => act(async () => { while (waiting.length) waiting.shift()!(); await Promise.resolve(); }) };
+}
+const sendButton = () => nodes('Pressable').find((node) => node.props.accessibilityLabel === strings.send);
+
+test('a prompt carries the finished uploads and clears their chips; send waits while one uploads', async () => {
+  const desktopUploads = uploadingDesktop();
+  renderAgent(other);
+  composerSnapshot(other.id);
+  press('Adjuntar archivo');
+  press('Archivos');
+  await act(async () => {});
+  expect(request).toHaveBeenCalledWith('upload_begin', { agentId: other.id, name: 'notas.txt', size: 5 }, { generation });
+  typePrompt('mira esto');
+  expect(texts()).toEqual(expect.arrayContaining(['notas.txt', 'Subiendo 0%']));
+  expect(sendButton()?.props.disabled).toBe(true);
+  await desktopUploads.release();
+  await act(async () => {});
+  expect(texts()).toEqual(expect.arrayContaining(['notas.txt', 'Archivo']));
+  press(strings.send);
+  await act(async () => {});
+  expect(request).toHaveBeenLastCalledWith('prompt',
+    { agentId: other.id, text: 'mira esto', attachments: ['u1'] }, { generation });
+  expect(texts()).not.toContain('notas.txt');
+  expect(promptInput()?.props.value).toBe('');
+  // The next prompt carries no attachments field at all.
+  typePrompt('otra cosa');
+  press(strings.send);
+  await act(async () => {});
+  expect(request).toHaveBeenLastCalledWith('prompt', { agentId: other.id, text: 'otra cosa' }, { generation });
+});
+
+test("a refused prompt keeps its attachment chips with the desktop's message", async () => {
+  const refusal = 'GPT-5.5 does not accept images. Pick a model with image input.';
+  const desktopUploads = uploadingDesktop(() => Promise.reject(new RemoteError('bad_request', refusal)));
+  renderAgent(other);
+  composerSnapshot(other.id);
+  press('Adjuntar archivo');
+  press('Archivos');
+  await act(async () => {});
+  await desktopUploads.release();
+  await act(async () => {});
+  typePrompt('describe la imagen');
+  press(strings.send);
+  await act(async () => {});
+  expect(texts()).toEqual(expect.arrayContaining(['notas.txt', 'Archivo', refusal]));
+  expect(promptInput()?.props.value).toBe('describe la imagen');
+  expect(sendButton()?.props.disabled).toBe(false);
+});
+
+test('model, effort, compact, steer and stop send only protocol parameters', async () => {
   renderAgent();
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
   composerSnapshot();
-  press('Adjuntar archivo (Simulado)');
-  await advance(250);
-  expect(texts()).toContain('ejemplo.txt');
-  press('Quitar ejemplo.txt');
-  expect(texts()).not.toContain('ejemplo.txt');
-  press('Adjuntar archivo (Simulado)');
-  await advance(250);
 
   press('Modelo: GPT-5.5 · Medio');
   expect(texts()).toContain('Modelo y esfuerzo');
@@ -388,7 +444,7 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo (Simulado)', 'Modelo: GPT-5.5 · Medio', 'Contexto: 43%', strings.send,
+    'Adjuntar archivo', 'Modelo: GPT-5.5 · Medio', 'Contexto: 43%', strings.send,
   ]);
   press('Modelo: GPT-5.5 · Medio');
   composerPatch({ ...liveComposer, model: opus }, idle.id, false);

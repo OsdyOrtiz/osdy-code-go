@@ -38,6 +38,7 @@ jest.mock('../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseR
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn(() => true) }));
 jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 
 class Socket {
   static current: Socket;
@@ -140,7 +141,7 @@ const openSlider = () => {
 
 test('a snapshot composer shows the real model, level, context ring and plan windows', () => {
   snapshot({ composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo (Simulado)', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
   expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
     .toEqual(['Claude Sonnet 4.5', '·', 'Medio', '26%']);
 
@@ -183,12 +184,12 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
 test('a patch with composer replaces it whole; a patch without it keeps it', () => {
   snapshot({ composer: realComposer });
   patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
-  expect(barButtons()).toEqual(['Adjuntar archivo (Simulado)', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
   patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
-  expect(barButtons()).toEqual(['Adjuntar archivo (Simulado)', 'Modelo: GPT-5', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
   patch({ from: 2, agentId: 'other', composer: realComposer });
   patch({ from: 2, epoch: 3, composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo (Simulado)', 'Modelo: GPT-5', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
   // A malformed composer drops the whole frame.
   patch({ from: 2, items: [{ kind: 'message', text: 'Roto' }], composer: { ...realComposer, compacting: 'no' } });
   expect(texts()).not.toContain('Roto');

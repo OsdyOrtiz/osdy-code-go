@@ -1,4 +1,4 @@
-export { AttachmentTray, ComposerBar, type AttachmentTrayProps, type ComposerBarProps } from './ComposerBar';
+export { AttachmentTray, AttachSheet, ComposerBar, type AttachmentTrayProps, type ComposerBarProps } from './ComposerBar';
 export { ContextSheet, ModelEffortSheet, QuotaMeter, type ContextSheetProps, type ModelEffortSheetProps, type QuotaMeterProps } from './Sheets';
-export { useComposerPreview } from './useComposerPreview';
+export { useAttachments, type AttachmentChip } from './useAttachments';
 export { useLiveComposer } from './useLiveComposer';

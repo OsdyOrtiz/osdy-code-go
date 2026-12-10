@@ -1,12 +1,16 @@
 import { act } from 'react';
 import { Animated, Text } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import type { Connection } from '../../../connection';
+import { RemoteError, type Connection } from '../../../connection';
 import type { Composer as ComposerState } from '../../../protocol';
 import { language, setLanguage } from '../../../strings';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
-import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview, useLiveComposer } from '..';
+import { useState } from 'react';
+import {
+  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+} from '..';
 import { EffortSurge, surgeLevel } from '../EffortSurge';
+import { openFile, pickFiles } from '../pickers';
 
 jest.mock('react-native', () => {
   // A stand-in Animated value: setValue is observable and interpolations keep their config.
@@ -37,6 +41,8 @@ jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn() }
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
 }));
+// The native pickers and file reads are replaced; the upload protocol runs for real against `request`.
+jest.mock('../pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 
 const NOW = Date.UTC(2026, 6, 15, 12, 0);
 const gpt = { id: 'gpt-5.5', name: 'gpt-5.5', provider: 'openai-codex' };
@@ -55,13 +61,17 @@ const desktop: ComposerState = {
 const request = jest.fn();
 const connection = { generation: 1, request } as unknown as Connection;
 
-function Harness({ composer }: { composer: ComposerState }) {
-  const attachments = useComposerPreview();
+function Harness({ composer, generation = 1 }: { composer: ComposerState; generation?: number }) {
+  const attachments = useAttachments({ agentId: 'a1', connection, generation });
+  const [menu, setMenu] = useState(false);
   const live = useLiveComposer({ composer, agentId: 'a1', connection, generation: 1 });
   return <>
-    <AttachmentTray attachments={attachments.attachments} onRemove={attachments.removeAttachment} />
+    <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
+    <AttachSheet visible={menu} onClose={() => setMenu(false)}
+      onPick={(source) => { setMenu(false); void attachments.attach(source); }} />
     <ComposerBar model={composer.model?.name} effort={composer.thinkingLevels ? live.level : undefined}
-      context={composer.context} onAttach={attachments.attach} attaching={attachments.attaching}
+      context={composer.context} onAttach={() => setMenu(true)} attaching={attachments.picking}
+      attachDisabled={attachments.unsupported}
       onModelPress={() => live.setSheet('model')}
       onContextPress={() => live.setSheet('context')}
       permission={<Text>Caller permission slot</Text>} send={<Text>Caller send slot</Text>} />
@@ -89,7 +99,8 @@ afterEach(() => {
   setLanguage('es');
 });
 
-const render = (composer = desktop) => act(() => root.render(<Harness composer={composer} />));
+const render = (composer = desktop, generation = 1) =>
+  act(() => root.render(<Harness composer={composer} generation={generation} />));
 const settle = () => act(async () => {});
 const labels = () => root.container.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
 const press = (label: string) => {
@@ -106,7 +117,7 @@ test('one merged button opens the model and effort sheet and reflects both selec
   render();
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
   expect(labels()).not.toContain('Simulado');
-  expect(buttonLabels()).toEqual(['Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%']);
+  expect(buttonLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%']);
   press('Modelo: gpt-5.5 · Medio');
   expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini', 'claude-opus-4.7']));
   expect(labels()).not.toContain('Simulado');
@@ -392,12 +403,138 @@ test('compacting is opt-in, sends compact, and shows compacting until the deskto
   expect(labels()).not.toContain('Simulado');
 });
 
-test('attaching adds a simulated sample chip that can be removed locally', async () => {
+// --- Attachments (docs/remote-protocol.md#uploads) ---
+
+const fileBytes = (size: number) => Uint8Array.from({ length: size }, (_, index) => index % 251);
+function pick(...files: { name: string; size: number }[]) {
+  jest.mocked(pickFiles).mockResolvedValueOnce(files.map(({ name }) => ({ uri: `file:///cache/${name}`, name })));
+  jest.mocked(openFile).mockImplementation((uri) => {
+    const { size } = files.find(({ name }) => uri.endsWith(`/${name}`))!;
+    return { size, read: async (offset, length) => fileBytes(Math.min(length, size - offset)), close: jest.fn() };
+  });
+}
+// A desktop with 4-byte chunks whose chunk answers wait until `release` is called.
+function uploadDesktop({ kind = 'image' as 'image' | 'file' } = {}) {
+  let next = 0;
+  const waiting: (() => void)[] = [];
+  request.mockImplementation((method: string, params: Record<string, unknown>) => {
+    if (method === 'upload_begin') return Promise.resolve({ uploadId: `u${++next}`, chunkSize: 4 });
+    if (method === 'upload_chunk') return new Promise((resolve) => waiting.push(() =>
+      resolve({ received: (params.offset as number) + atob(params.data as string).length })));
+    if (method === 'upload_end') return Promise.resolve({ kind, name: `stored-${params.uploadId}`, size: 8 });
+    return Promise.resolve({});
+  });
+  return { release: () => act(async () => { while (waiting.length) waiting.shift()!(); await Promise.resolve(); }) };
+}
+const attachFrom = async (source: string) => {
+  press('Adjuntar archivo');
+  expect(labels()).toEqual(expect.arrayContaining(['Adjuntar', 'Fotos', 'Cámara', 'Archivos']));
+  press(source);
+  await settle();
+};
+const calls = (method: string) => request.mock.calls.filter(([name]) => name === method);
+
+test('a picked file uploads at once in chunks, shows its progress, then how the desktop will send it', async () => {
+  const desktopUploads = uploadDesktop();
   render();
-  press('Adjuntar archivo (Simulado)');
-  await finishPreviewAction();
-  expect(labels()).toContain('ejemplo.txt');
-  expect(labels().filter((label) => label === 'Simulado')).toHaveLength(1);
-  press('Quitar ejemplo.txt');
-  expect(labels()).not.toContain('ejemplo.txt');
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Fotos');
+  expect(pickFiles).toHaveBeenCalledWith('library');
+  expect(calls('upload_begin')).toEqual([['upload_begin', { agentId: 'a1', name: 'foto.png', size: 8 }, { generation: 1 }]]);
+  expect(labels()).toEqual(expect.arrayContaining(['foto.png', 'Subiendo 0%']));
+  await desktopUploads.release();
+  expect(labels()).toContain('Subiendo 50%');
+  await desktopUploads.release();
+  await settle();
+  expect(calls('upload_chunk').map(([, params]) => [params.offset, atob(params.data).length])).toEqual([[0, 4], [4, 4]]);
+  expect(calls('upload_end')).toEqual([['upload_end', { uploadId: 'u1' }, { generation: 1 }]]);
+  // The chip takes the name the desktop stored and says it goes as an image.
+  expect(labels()).toEqual(expect.arrayContaining(['stored-u1', 'Imagen']));
+  expect(labels()).not.toContain('Simulado');
+});
+
+test("a desktop error stays on the chip with the desktop's message until it is removed", async () => {
+  request.mockImplementation((method: string) => method === 'upload_begin'
+    ? Promise.resolve({ uploadId: 'u1', chunkSize: 4 })
+    : method === 'upload_chunk' ? Promise.reject(new RemoteError('bad_request', 'Upload u1 continues at offset 4'))
+      : Promise.resolve({}));
+  render();
+  pick({ name: 'notas.txt', size: 8 });
+  await attachFrom('Archivos');
+  await settle();
+  expect(pickFiles).toHaveBeenCalledWith('files');
+  expect(labels()).toEqual(expect.arrayContaining(['notas.txt', 'Upload u1 continues at offset 4']));
+  press('Quitar notas.txt');
+  // The desktop still holds the half-sent upload: removing the chip cancels it there.
+  expect(calls('upload_cancel')).toEqual([['upload_cancel', { uploadId: 'u1' }, { generation: 1 }]]);
+  expect(labels()).not.toContain('notas.txt');
+});
+
+test('removing an uploading chip cancels the upload and sends no more chunks', async () => {
+  const desktopUploads = uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Cámara');
+  expect(pickFiles).toHaveBeenCalledWith('camera');
+  press('Quitar foto.png');
+  expect(calls('upload_cancel')).toEqual([['upload_cancel', { uploadId: 'u1' }, { generation: 1 }]]);
+  await desktopUploads.release();
+  await desktopUploads.release();
+  expect(calls('upload_chunk')).toHaveLength(1);
+  expect(calls('upload_end')).toHaveLength(0);
+  expect(labels()).not.toContain('foto.png');
+});
+
+test('at most 8 attachments wait at a time and none over 100 MiB starts uploading', async () => {
+  uploadDesktop();
+  render();
+  pick({ name: 'grande.bin', size: 104_857_601 }, { name: 'justo.bin', size: 104_857_600 });
+  await attachFrom('Archivos');
+  expect(labels()).toContain('grande.bin supera los 100 MiB.');
+  expect(calls('upload_begin').map(([, params]) => params.name)).toEqual(['justo.bin']);
+
+  pick(...Array.from({ length: 8 }, (_, index) => ({ name: `f${index}.txt`, size: 8 })));
+  await attachFrom('Archivos');
+  expect(root.container.queryAll((node) => node.props.testID === 'attachment-chip')).toHaveLength(8);
+  expect(calls('upload_begin').map(([, params]) => params.name)).toEqual(
+    ['justo.bin', 'f0.txt', 'f1.txt', 'f2.txt', 'f3.txt', 'f4.txt', 'f5.txt', 'f6.txt']);
+  expect(labels()).toContain('Hasta 8 adjuntos a la vez.');
+});
+
+test('a desktop without uploads says so, keeps no chips and disables attaching', async () => {
+  request.mockImplementation((method: string) => method === 'upload_begin'
+    ? Promise.reject(new RemoteError('unknown_method', 'Unknown method upload_begin')) : Promise.resolve({}));
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Fotos');
+  await settle();
+  expect(labels()).toContain('Adjuntos no disponibles en este escritorio.');
+  expect(labels()).not.toContain('foto.png');
+  expect(root.container.queryAll((node) => node.props.testID === 'attachment-chip')).toHaveLength(0);
+  const attach = root.container.queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Adjuntar archivo');
+  expect(attach[0].props.disabled).toBe(true);
+});
+
+test('a camera without permission explains it and uploads nothing', async () => {
+  render();
+  jest.mocked(pickFiles).mockResolvedValueOnce('denied');
+  await attachFrom('Cámara');
+  expect(labels()).toContain('Sin permiso para usar la cámara.');
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('after a reconnect the uploads of the old connection are dropped with a notice', async () => {
+  const desktopUploads = uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8 });
+  await attachFrom('Fotos');
+  await desktopUploads.release();
+  await desktopUploads.release();
+  await settle();
+  expect(labels()).toContain('stored-u1');
+  render(desktop, 2);
+  expect(labels()).not.toContain('stored-u1');
+  expect(labels()).toContain('Se reconectó con el escritorio: vuelve a adjuntar los archivos.');
+  // Nothing is sent on the new connection for an id that meant something only on the old one.
+  expect(request.mock.calls.filter(([, , options]) => options?.generation === 2)).toEqual([]);
 });

@@ -2,15 +2,10 @@ import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../ui/Button';
-import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { composerCopy } from './copy';
-
-export function SimulatedChip() {
-  return <Chip label={composerCopy().simulated} tone="sub" />;
-}
 
 export function UsageBar({ percent }: { percent: number }) {
   return (

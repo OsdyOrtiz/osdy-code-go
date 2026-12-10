@@ -25,7 +25,8 @@ export type Request =
   | { id: string; method: 'subscribe'; params: { agentId: string } }
   | { id: string; method: 'unsubscribe'; params: { agentId: string } }
   | { id: string; method: 'get_job_output'; params: { agentId: string; jobId: string } }
-  | { id: string; method: 'prompt'; params: { agentId: string; text: string } }
+  /** `attachments`: finished upload ids, distinct, at most 8; absent sends none. */
+  | { id: string; method: 'prompt'; params: { agentId: string; text: string; attachments?: string[] } }
   | { id: string; method: 'stop'; params: { agentId: string } }
   | { id: string; method: 'answer'; params: AnswerParams }
   | { id: string; method: 'set_permission_mode'; params: { agentId: string; mode: PermissionMode } }
@@ -35,7 +36,11 @@ export type Request =
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
   | { id: string; method: 'set_thinking_level'; params: { agentId: string; level: string } }
-  | { id: string; method: 'compact'; params: { agentId: string } };
+  | { id: string; method: 'compact'; params: { agentId: string } }
+  | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
+  | { id: string; method: 'upload_chunk'; params: { uploadId: string; offset: number; data: string } }
+  | { id: string; method: 'upload_end'; params: { uploadId: string } }
+  | { id: string; method: 'upload_cancel'; params: { uploadId: string } };
 
 export type Method = Request['method'];
 
@@ -74,7 +79,22 @@ export type Results = {
   set_thinking_level: { level: string };
   /** Once the compaction was requested; its progress arrives as `Composer.compacting`. */
   compact: Record<string, never>;
+  /** `chunkSize`: most decoded bytes per `upload_chunk` (524288). */
+  upload_begin: { uploadId: string; chunkSize: number };
+  /** Bytes received so far: the next chunk's `offset`. */
+  upload_chunk: { received: number };
+  /** How the desktop will send it, and the name it stored (may differ from the phone's). */
+  upload_end: { kind: 'image' | 'file'; name: string; size: number };
+  upload_cancel: Record<string, never>;
 };
+
+// Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
+// upload_chunk, upload_end, upload_cancel, prompt attachments). Uploads belong to the connection:
+// after a reconnect their ids mean nothing.
+/** Uploads waiting for a prompt on one connection. */
+export const MAX_PENDING_UPLOADS = 8;
+/** Largest `upload_begin` size (100 MiB). */
+export const MAX_UPLOAD_BYTES = 104_857_600;
 
 export type ErrorCode =
   | 'bad_request'
