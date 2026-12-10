@@ -25,7 +25,7 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 | T5 | S3 S4 S6 | worker (phone) — Pal in the chat header with raccoon fallback | 82cdfc3 |
 | T6 | S7 S6 | worker (desktop) — `close_session {tabId}` through the close-tab path | desktop c502b780 |
 | T8 | S8 S6 | inline (phone) — jump-to-end button in `AgentScreen.tsx` | 77f2001 |
-| T7 | S7 S6 | phone — close action on each session in the Workspace drawer, with confirmation, after T6 | |
+| T7 | S7 S6 | worker (phone) — × on each drawer session, confirm, `close_session` | 99cb363 |
 
 ## Log
 
@@ -49,3 +49,4 @@ Branches: phone `feat/next-features`, desktop `feat/next-features` (both from `m
 - **L13** (evidence, T4): worker RED core 4 failed / app 3 failed, GREEN; cargo fmt, clippy 0 warnings, cargo test green. Protocol: event `pal {pal: Pal|null}`, request `pal_sprite {sprite, offset}` → `{data base64 ≤512 KiB, offset, total, mime}`; see desktop docs/remote-protocol.md `### Pal`.
 - **L14** (evidence, T6): `close_session {tabId}` → `{}`; `not_found` "No tab <id>"; `not_ready` for unsaved desktop edits ("This tab has unsaved changes on the desktop; close it there"); running agents close at once; last tab leaves an empty workspace, no dialog. Tests failed to compile first, then green; fmt, clippy, cargo test green.
 - **L15** (evidence, T5): worker RED 7 failed / 2 passed (raccoon-stays already held), GREEN 10/10; parent rerun typecheck clean, 420/420. Not tried on a device (extensionless cached WebP relies on the image loader sniffing bytes).
+- **L16** (evidence, T7): worker RED 7 failed / 1 passed, GREEN 8/8; parent rerun typecheck clean, 428/428. A closed open chat shows the existing "agent gone" notice (no navigation). Not tried on a device.
