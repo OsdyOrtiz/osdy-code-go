@@ -42,9 +42,12 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const active = entries.filter(({ agent }) => agent.light !== 'idle');
   const working = active.filter(({ agent }) => agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs').length;
   const waiting = active.filter(({ agent }) => agent.light === 'needs_you').length;
+  const subagents = active.filter(({ agent }) => agent.light === 'subagents').length;
   const jobs = active.filter(({ agent }) => agent.light === 'jobs').length;
-  const cards = [[working, strings.homeCounts.working, colors.wordmarkOsdy], [waiting, strings.homeCounts.waiting, colors.warn],
-    [jobs, strings.homeCounts.jobs, colors.amber]] as const;
+  const summaryRows = [
+    [[working, strings.homeCounts.working, colors.wordmarkOsdy], [waiting, strings.homeCounts.waiting, colors.warn]],
+    [[subagents, strings.homeCounts.subagents, colors.accent], [jobs, strings.homeCounts.jobs, colors.amber]],
+  ] as const;
   const connected = status === 'connected';
   const hasLive = connected && working > 0;
   const workspaceNotice = !connected ? undefined : loadFailed ? strings.workspacesFailed :
@@ -94,13 +97,17 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       {showInventory && (
         <>
           <View style={styles.summary}>
-            {cards.map(([count, label, color]) => (
-              <View key={label} accessible accessibilityLabel={`${label}: ${count}`} style={[styles.card, styles.body]}>
-                <Text style={styles.count}>{count}</Text>
-                <View style={styles.labelRow}>
-                  <View style={[styles.dot, { backgroundColor: color }]} />
-                  <Text style={styles.countLabel}>{label}</Text>
-                </View>
+            {summaryRows.map((row) => (
+              <View key={row[0][1]} style={styles.summaryRow}>
+                {row.map(([count, label, color]) => (
+                  <View key={label} accessible accessibilityLabel={`${label}: ${count}`} style={[styles.card, styles.body]}>
+                    <Text style={styles.count}>{count}</Text>
+                    <View style={styles.labelRow}>
+                      <View style={[styles.dot, { backgroundColor: color }]} />
+                      <Text style={styles.countLabel}>{label}</Text>
+                    </View>
+                  </View>
+                ))}
               </View>
             ))}
           </View>
@@ -173,7 +180,8 @@ const styles = StyleSheet.create({
   body: { flex: 1, minWidth: 0 },
   heading: { color: colors.fg, fontSize: 26, ...font.extrabold },
   hint: { color: colors.muted, marginTop: 4, fontSize: 13.5, ...font.italic },
-  summary: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6, flexDirection: 'row', gap: 8 },
+  summary: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6, gap: 8 },
+  summaryRow: { flexDirection: 'row', gap: 8 },
   card: { paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   desktopCard: { marginHorizontal: 20, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },

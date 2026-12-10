@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
@@ -9,8 +9,9 @@ import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useCompose
 import { composerCopy } from '../features/composer/copy';
 import { SimulatedChip } from '../features/composer/parts';
 import { TodoIsland } from '../features/todos';
-import { createActivitySource } from '../preview/activity';
-import { branchPreview } from '../preview/project';
+import { accountPreview } from '../preview/account';
+import { createActivitySource, type ActivitySnapshot } from '../preview/activity';
+import { branchPreview, gitChangesPreview } from '../preview/project';
 import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
@@ -241,6 +242,7 @@ export function AgentScreen({
           agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
           onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
         />}
+        {showConversation && <ChatStatusStrip activity={activity} superYolo={currentAgent?.mode === 'super-yolo'} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
             <View accessible accessibilityLabel={`${strings.branchLabel(branchPreview)} (${composerCopy().simulated})`}
@@ -270,6 +272,43 @@ export function AgentScreen({
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
       {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
+  );
+}
+
+const SUBAGENT_LIMIT = 20;
+
+function ChatStatusStrip({ activity, superYolo }: { activity: ActivitySnapshot; superYolo: boolean }) {
+  const { rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
+  const jobs = activity.jobs.filter(({ status }) => status === 'running').length;
+  const subagents = activity.subagents.filter(({ status }) => status === 'running').length;
+  const git = gitChangesPreview.length;
+  const copy = strings.chatStatus;
+  const jobsColor = jobs ? colors.accent : colors.muted;
+  const subagentsColor = subagents ? colors.warn : colors.muted;
+  const labels = [copy.jobs(jobs), copy.git(git), copy.subagents(subagents, SUBAGENT_LIMIT),
+    rdd.enabled ? copy.rddOn : copy.rddOff];
+  if (superYolo) labels.push(strings.mode['super-yolo']);
+
+  return (
+    <View testID="chat-status-strip" accessible accessibilityLabel={labels.join(' · ')}
+      accessibilityHint={copy.simulated} style={consoleStyles.statusStrip}>
+      <View style={[consoleStyles.statusItem, consoleStyles.statusJobs]}>
+        <Icon name="activity" size={13} color={jobsColor} />
+        <Text numberOfLines={1} style={[consoleStyles.statusText, consoleStyles.statusJobs, { color: jobsColor }]}>
+          {copy.running(jobs)}
+        </Text>
+      </View>
+      <View style={consoleStyles.statusItem}>
+        <Text style={[consoleStyles.statusText, { color: colors.faint }]}>±</Text>
+        <Text style={[consoleStyles.statusText, { color: colors.warn }]}>{git}</Text>
+      </View>
+      <View style={consoleStyles.statusItem}>
+        <Icon name="users" size={13} color={subagentsColor} />
+        <Text numberOfLines={1} style={[consoleStyles.statusText, { color: subagentsColor }]}>{`${subagents}/${SUBAGENT_LIMIT}`}</Text>
+      </View>
+      <Icon name={rdd.enabled ? 'eye' : 'eye-off'} size={13} color={rdd.enabled ? colors.muted : colors.warn} />
+      {superYolo && <Icon name="flame" size={13} color={colors.danger} />}
+    </View>
   );
 }
 
@@ -426,6 +465,11 @@ const consoleStyles = StyleSheet.create({
   rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
   railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
+  statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
+    minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
+  statusItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  statusJobs: { flexShrink: 1, minWidth: 0 },
+  statusText: { ...font.mono, fontSize: 11 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
     // Slightly see-through (popover #201b38 at 78%) so the sky shows, with a visible border.
     backgroundColor: 'rgba(32,27,56,0.78)', borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)',

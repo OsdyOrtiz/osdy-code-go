@@ -10,6 +10,7 @@ import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import type { Agent, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
+import { gitChangesPreview } from '../../preview/project';
 import { setLanguage, strings } from '../../strings';
 import { colors } from '../../ui/theme';
 import { AgentScreen } from '../AgentScreen';
@@ -259,6 +260,48 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
   renderAgent(agent, true);
   expect(texts()).toContain(strings.agentGone);
 });
+
+test.each([
+  ['es', '1 en curso', '0 en curso', '1 tarea en curso', `${gitChangesPreview.length} cambios en Git`,
+    '1 de 20 subagentes en curso', '0 de 20 subagentes en curso', 'RDD activado', 'RDD desactivado',
+    'Tareas, cambios en Git, subagentes y RDD simulados.'],
+  ['en', '1 running', '0 running', '1 running job', `${gitChangesPreview.length} Git changes`,
+    '1 of 20 subagents running', '0 of 20 subagents running', 'RDD on', 'RDD off',
+    'Jobs, Git changes, subagents, and RDD are simulated.'],
+] as const)('at 330 dp the %s chat strip shows only ordered session status and updates with its sources',
+  async (lang, running, stopped, jobs, git, helpers, noHelpers, rddOn, rddOff, hint) => {
+    mockWidth = 330;
+    setLanguage(lang);
+    renderAgent();
+    const strip = () => nodes('View').find(({ props }) => props.testID === 'chat-status-strip');
+    const labels = () => strip()?.props.accessibilityLabel;
+    const shown = () => strip()?.queryAll(({ type }) => type === 'Text').map(({ children }) => children.join(''));
+    const iconColors = () => strip()?.queryAll(({ type }) => type === 'Svg').map(({ props }) => props.stroke);
+    expect(strip()?.props.accessibilityHint).toBe(hint);
+    expect(strip()?.props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end' });
+    expect(labels()).toBe([jobs, git, helpers, rddOn].join(' · '));
+    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '1/20']);
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted]);
+
+    renderAgent({ ...agent, mode: 'super-yolo' });
+    expect(labels()).toBe([jobs, git, helpers, rddOn, 'Super YOLO'].join(' · '));
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.danger]);
+    act(() => { accountPreview.setRdd(false); });
+    expect(labels()).toBe([jobs, git, helpers, rddOff, 'Super YOLO'].join(' · '));
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.warn, colors.danger]);
+    const rddIcon = () => strip()?.queryAll(({ type }) => type === 'Svg')[2];
+    const hiddenEye = rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d);
+    act(() => { accountPreview.setRdd(true); });
+    expect(rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d)).not.toEqual(hiddenEye);
+
+    renderAgent({ ...agent, mode: 'yolo' });
+    await advance(6000);
+    expect(labels()).toBe([jobs, git, noHelpers, rddOn].join(' · '));
+    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '0/20']);
+    await advance(6000);
+    expect(shown()).toEqual([stopped, '±', String(gitChangesPreview.length), '0/20']);
+    expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted]);
+  });
 
 test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the full model and effort', () => {
   mockWidth = 330;
@@ -805,9 +848,10 @@ test('Inicio puts a desktop status card directly above the active agents instead
 });
 
 test.each([
-  ['es', 'En curso', 'En espera', 'Tareas'],
-  ['en', 'In progress', 'Waiting', 'Jobs'],
-] as const)('Inicio derives its %s summary from lights across the desktop, not running flags', async (lang, working, waiting, jobs) => {
+  ['es', 'En curso', 'En espera', 'Subagentes', 'Tareas'],
+  ['en', 'In progress', 'Waiting', 'Subagents', 'Jobs'],
+] as const)('Inicio lays out its %s light counts in two rows at 330 dp, ignoring running flags', async (lang, working, waiting, subagents, jobs) => {
+  mockWidth = 330;
   setLanguage(lang);
   request.mockResolvedValueOnce({ workspaces: [workspace, { id: 'w2', name: 'Otro proyecto', root: '/other', tabs: [
     { id: 'more', title: 'Más', started: true, agents: [
@@ -819,10 +863,20 @@ test.each([
   ] }] });
   await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
     listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />));
-  for (const [label, count] of [[working, '3'], [waiting, '1'], [jobs, '1']]) {
-    const card = nodes('View').find((node) => node.props.accessibilityLabel === `${label}: ${count}`);
-    expect(card?.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([count, label]);
-  }
+  const cards = [[working, '3'], [waiting, '1'], [subagents, '1'], [jobs, '1']].map(([label, count]) => {
+    const matches = nodes('View').filter((node) => node.props.accessibilityLabel === `${label}: ${count}`);
+    expect(matches).toHaveLength(1);
+    const [card] = matches;
+    expect(card.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([count, label]);
+    return card;
+  });
+  const [top, , bottom] = cards.map((card) => card.parent);
+  expect(top).toBe(cards[1].parent);
+  expect(bottom).toBe(cards[3].parent);
+  expect(top).not.toBe(bottom);
+  expect(top?.parent).toBe(bottom?.parent);
+  expect(top?.props.style.flexDirection).toBe('row');
+  expect(bottom?.props.style.flexDirection).toBe('row');
   expect(texts()).not.toContain('Listas hoy');
 });
 
