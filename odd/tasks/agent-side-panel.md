@@ -80,3 +80,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L22** (user): "al boton de enviar ponele una animacion mientras el agente esta respondiendo, y qusiera tener las animaciones de trabajando... exporlando..  que tenemos en OSdy Code desktop"
 - **L23** (user): "ponele animacion sutil al fondo"
 - **L24** (agent): T15 (9e90484): explorer hit quota; desktop mapped inline (view.rs working_indicator, ui.rs shimmer). 227/227 tests; on device: paw + shimmering 'Trabajando…' + 0:14 and the stop button ring. The older 'Generando respuesta…' streaming line still shows above the row.
+- **L25** (user): "me gusta la animacion, pero como el boton es circular deberia ser animacion circular." — (agent) ring radius 22 for the 44 dp round button (0ac65dd); seen round on device; not unit-testable (ring renders null under the tests' reduced motion).
