@@ -49,7 +49,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
-| T15 | S22 | inline — working row, stop pulse, breathing sky | |
+| T15 | S22 | inline — working row, stop pulse, breathing sky | 9e90484 |
 | T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | 677ec8d |
 | T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
 | T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
@@ -79,3 +79,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L21** (agent): T14 (677ec8d): 225/225 tests; on device the sky glows behind the chat, the card is bordered and translucent, send/stop at its bottom-right.
 - **L22** (user): "al boton de enviar ponele una animacion mientras el agente esta respondiendo, y qusiera tener las animaciones de trabajando... exporlando..  que tenemos en OSdy Code desktop"
 - **L23** (user): "ponele animacion sutil al fondo"
+- **L24** (agent): T15 (9e90484): explorer hit quota; desktop mapped inline (view.rs working_indicator, ui.rs shimmer). 227/227 tests; on device: paw + shimmering 'Trabajando…' + 0:14 and the stop button ring. The older 'Generando respuesta…' streaming line still shows above the row.
