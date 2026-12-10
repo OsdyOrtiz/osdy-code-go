@@ -232,7 +232,7 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
   expect(texts()).toContain(strings.agentGone);
 });
 
-test('at 330 dp the input row owns send, steer and stop and the bar keeps the full model and effort', () => {
+test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the full model and effort', () => {
   mockWidth = 330;
   const idle = { ...other, mode: 'super-yolo' } as const;
   renderAgent(idle);
@@ -240,9 +240,9 @@ test('at 330 dp the input row owns send, steer and stop and the bar keeps the fu
   const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
     .map((node) => node.props.accessibilityLabel);
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
-  expect(controls('composer-input-row')).toEqual([strings.send]);
+  expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%',
+    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%', strings.send,
   ]);
   press('Modelo: gpt-5.5 · Medio');
   press('claude-opus-4.7 · Simulado');
@@ -253,10 +253,11 @@ test('at 330 dp the input row owns send, steer and stop and the bar keeps the fu
     expect(entry?.[0].props.numberOfLines).toBeUndefined();
   }
   renderAgent({ ...idle, running: true });
-  expect(controls('composer-input-row')).toEqual([strings.stop]);
+  // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
+  expect(controls('composer-input-row')).toEqual([]);
+  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop]);
   typePrompt('borrador');
-  expect(controls('composer-input-row')).toEqual([strings.stop, strings.steer]);
-  expect(controls('composer-bar')).toHaveLength(3);
+  expect(controls('composer-bar')?.slice(3)).toEqual([strings.stop, strings.steer]);
 });
 
 test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
@@ -731,4 +732,13 @@ test('the chat hides the bottom menu; the shell tabs keep it', async () => {
   expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(false);
   await act(async () => root.render(<DesktopScreen {...props} />));
   expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(true);
+});
+
+test('the chat sits on the pairing sky and the editor card is bordered and slightly see-through', () => {
+  renderAgent();
+  expect(nodes('RadialGradient').some((node) => node.props.id === 'pairing-sky')).toBe(true);
+  const card = nodes('View').find((node) => node.queryAll((child) => child.props.testID === 'composer-bar').length === 1 &&
+    [node.props.style].flat().some((style) => style?.borderRadius === 20));
+  expect(Object.assign({}, ...[card?.props.style].flat(Infinity).filter(Boolean)))
+    .toMatchObject({ borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)', backgroundColor: 'rgba(32,27,56,0.78)' });
 });

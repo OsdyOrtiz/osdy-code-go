@@ -30,6 +30,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S20** (L17): "me arrepenti de la pantalla completa, dejalo como antes y en el chat si mejor oculta el menu de abajo" — the status bar is visible again with the original top inset (reverts S14 and S18); the bottom menu is hidden on the agent screen (reverts the S10 bottom-menu part).
 
+- **S21** (L19, L20): "el boton de enviar lo vas a colocar a la derecha inferior de la tarjeta, vas a colocar un borde a la tarjeta del editor.. y el fondo podriamso colocarle algo para que no se vea tan plano? que me recomendas?" + "me referia al fondo como tal o sea al fondo del chat no de la tarjeta, este que tenga cierta transparencia nada mas" — send/steer/stop at the bottom-right of the editor card (end of the bar row); the card has a border and is slightly see-through; the chat background gets the pairing sky (recommended, consistent with Inicio).
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -45,6 +47,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
+| T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | |
 | T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
 | T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
 
@@ -68,3 +71,5 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L16** (agent): T12 inline (f5dbc67): capsule removed (ComposerCapsule deleted), SafeAreaView without the top edge, violet user bubbles; 225/225 tests; on device the header sits at the top, user bubble violet on the right, agent answers blue on the left, full composer.
 - **L17** (user): "me arrepenti de la pantalla completa, dejalo como antes y en el chat si mejor oculta el menu de abajo"
 - **L18** (agent): T13 (aa7b619): 224/224 tests; on device the clock/battery show and the chat ends at the composer without the bottom menu. Leaving the chat: Android back or the raccoon drawer.
+- **L19** (user): "ok mejoremos el diseno de donde escribimos los prompts, lo que vas a hacer es que el boton de enviar lo vas a colocar a la derecha inferior de la tarjeta, vas a colocar un borde a la tarjeta del editor.. y el fondo podriamso colocarle algo para que no se vea tan plano? que me recomendas?"
+- **L20** (user answer): "me referia al fondo como tal o sea al fondo del chat no de la tarjeta, este que tenga cierta transparencia nada mas"

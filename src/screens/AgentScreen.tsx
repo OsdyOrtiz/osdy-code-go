@@ -18,6 +18,7 @@ import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
 import { colors, font, spacing, typeSize } from '../ui/theme';
+import { PairingSky } from '../ui/brand/PairingArt';
 import { AgentPanel } from './AgentPanel';
 import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
@@ -177,6 +178,7 @@ export function AgentScreen({
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
+      <PairingSky />
       <View style={consoleStyles.header}>
         <View style={consoleStyles.headerRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
@@ -242,10 +244,9 @@ export function AgentScreen({
                 style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
                 value={draft} editable={ready && !sending} onChangeText={setDraft}
               />
-              {actions}
             </View>
             <ComposerBar {...composerControls} context={composer.context}
-              onContextPress={() => composer.setSheet('context')} />
+              onContextPress={() => composer.setSheet('context')} send={actions} />
             {commandNotice}
           </Glass>
         )}
@@ -395,7 +396,7 @@ function ItemBody({ item }: { item: Item }) {
 
 const consoleStyles = StyleSheet.create({
   screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
-  header: { backgroundColor: colors.window },
+  header: {},
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingTop: 4 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   workspaceChip: { minWidth: 48, height: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4,
@@ -411,7 +412,9 @@ const consoleStyles = StyleSheet.create({
   railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
-    backgroundColor: colors.popover, boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
+    // Slightly see-through (popover #201b38 at 78%) so the sky shows, with a visible border.
+    backgroundColor: 'rgba(32,27,56,0.78)', borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)',
+    boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
