@@ -19,7 +19,7 @@ import { HomeScreen } from './HomeScreen';
 import { isInventory, isPalData, isSessionResumed, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
-import { dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
+import { closeSession, dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
 
 /** The chat panel docked beside the transcript on an unfolded phone; one at a time. */
 export type DockedPanel = 'workspaces' | 'agent';
@@ -269,6 +269,8 @@ export function DesktopScreen({
     activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
     onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),
     newSession, onNewSession: (id: string) => createSession(id, 'drawer'), onDesktops: () => onDesktops?.(),
+    // A closed tab drops out of the next agents_changed; its open chat then shows as gone.
+    onCloseSession: (tabId: string) => closeSession(connection, generation, tabId),
   };
 
   return (

@@ -33,6 +33,8 @@ export type Request =
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
   | { id: string; method: 'new_session'; params: { workspaceId: string } }
+  /** A `Tab.id`; `not_ready` when the tab has unsaved desktop edits. */
+  | { id: string; method: 'close_session'; params: { tabId: string } }
   | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
@@ -84,6 +86,8 @@ export type Results = {
   resume_session: { tabId: string; agentIds: string[] };
   /** A new agent tab in the workspace's folder, as the desktop's New Tab. */
   new_session: { tabId: string; agentIds: string[] };
+  /** Once the desktop closed the tab; it leaves the inventory in the next `agents_changed`. */
+  close_session: Record<string, never>;
   /** What the desktop's Usage & stats screen shows, from the same sources. */
   usage_stats: { subscription: Subscription; stats: Stats };
   register_push: Record<string, never>;
@@ -283,7 +287,7 @@ export type Review = { state: ReviewState; scope?: 'default' | 'global' | 'repos
 export type ReviewChangeScope = 'repository' | 'global';
 
 // Usage: osdy-code-desktop/docs/remote-protocol.md#usage and #types (Subscription, Stats). A desktop without
-// usage_stats or new_session answers them with `unknown_method`.
+// usage_stats, new_session or close_session answers them with `unknown_method`.
 /** `loading` and `error` come only with an empty `providers`; `others` have no usage endpoint. */
 export type Subscription = {
   providers: UsageProvider[]; others?: string[]; loading?: true; error?: string; truncated?: true;

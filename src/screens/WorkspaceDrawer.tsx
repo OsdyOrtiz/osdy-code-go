@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ConnectionStatus } from '../connection';
+import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { Workspace } from '../protocol';
 import type { NewSessionState, OpenAgent } from './DesktopScreen';
 import { strings } from '../strings';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
+import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { timing } from '../ui/brand/motion';
 import { colors, font } from '../ui/theme';
@@ -31,9 +32,24 @@ type Props = {
   newSession?: NewSessionState;
   /** Resolves with the new agent once the desktop opened it. */
   onNewSession: (workspaceId: string) => Promise<OpenAgent | undefined>;
+  /** Resolves with the message to show under the session, or nothing once closed. */
+  onCloseSession: (tabId: string) => Promise<string | undefined>;
   /** A column beside the chat (unfolded phone): no scrim or slide, and opening an agent keeps it open. */
   docked?: boolean;
 };
+
+/** `close_session` for a tab; the closed tab leaves the inventory in the next `agents_changed`. */
+export async function closeSession(connection: Connection, generation: number, tabId: string): Promise<string | undefined> {
+  try {
+    await connection.request('close_session', { tabId }, { generation });
+  } catch (error) {
+    const code = error instanceof RemoteError ? error.code : undefined;
+    if (code === 'disconnected' || generation !== connection.generation) return;
+    // The desktop's own message, in its language: unsaved edits or a tab already gone.
+    if (code === 'not_ready' || code === 'not_found') return (error as RemoteError).message;
+    return code === 'unknown_method' ? strings.closeSessionOutdated : strings.closeSessionFailed;
+  }
+}
 
 const width = 318;
 /** Width of the drawer docked beside the chat on an unfolded phone. */
@@ -96,8 +112,21 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
 
 export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, activeAgentId, activeTabId,
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
-  newSession, onNewSession, docked = false }: Props) {
+  newSession, onNewSession, onCloseSession, docked = false }: Props) {
   const [query, setQuery] = useState('');
+  // The session whose close waits for the user's answer, those on their way, and their errors.
+  const [confirmClose, setConfirmClose] = useState<string>();
+  const [closingTabs, setClosingTabs] = useState<Record<string, boolean>>({});
+  const [closeErrors, setCloseErrors] = useState<Record<string, string | undefined>>({});
+  const closeTab = (tabId: string) => {
+    setConfirmClose(undefined);
+    setClosingTabs((previous) => ({ ...previous, [tabId]: true }));
+    setCloseErrors((previous) => ({ ...previous, [tabId]: undefined }));
+    void onCloseSession(tabId).then((problem) => {
+      setClosingTabs((previous) => ({ ...previous, [tabId]: false }));
+      setCloseErrors((previous) => ({ ...previous, [tabId]: problem }));
+    });
+  };
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion || docked);
   // Docked, opening another agent or session keeps the drawer beside the chat.
@@ -185,25 +214,45 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                 const disabled = busy || (tab.started && !next);
                 const error = startErrors[tab.id];
                 const action = busy ? strings.startingTab : strings.startTab;
+                const closingTab = !!closingTabs[tab.id];
+                const closeError = closeErrors[tab.id];
                 return (
                   <View key={tab.id}>
-                    <Pressable accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
-                      accessibilityState={{ selected, disabled }} disabled={disabled}
-                      style={[styles.tab, selected && styles.selectedTab]} onPress={() => {
-                        if (!tab.started) {
-                          onSelectWorkspace(workspace.id);
-                          onStartTab(tab.id);
-                        } else if (next) navigate(() => {
-                          onSelectWorkspace(workspace.id);
-                          onOpen({ id: next.id, title: next.title });
-                        });
-                      }}>
-                      {selected && <View style={styles.stripe} />}
-                      {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
-                        <Icon name="paw" size={15} color={colors.faint} />}
-                      <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
-                      {!tab.started && <Text style={styles.start}>{action}</Text>}
-                    </Pressable>
+                    <View style={styles.tabRow}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
+                        accessibilityState={{ selected, disabled }} disabled={disabled}
+                        style={[styles.tab, styles.flex, selected && styles.selectedTab]} onPress={() => {
+                          if (!tab.started) {
+                            onSelectWorkspace(workspace.id);
+                            onStartTab(tab.id);
+                          } else if (next) navigate(() => {
+                            onSelectWorkspace(workspace.id);
+                            onOpen({ id: next.id, title: next.title });
+                          });
+                        }}>
+                        {selected && <View style={styles.stripe} />}
+                        {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
+                          <Icon name="paw" size={15} color={colors.faint} />}
+                        <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
+                        {!tab.started && <Text style={styles.start}>{action}</Text>}
+                      </Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel={strings.closeSession(tab.title)}
+                        accessibilityState={{ disabled: closingTab, busy: closingTab }} disabled={closingTab}
+                        style={[styles.closeTab, closingTab && styles.addPending]}
+                        onPress={() => setConfirmClose(tab.id)}>
+                        <Text style={styles.closeGlyph}>×</Text>
+                      </Pressable>
+                    </View>
+                    {confirmClose === tab.id && !closingTab && <View style={styles.confirm}>
+                      <Text accessibilityLiveRegion="polite" style={styles.meta}>{strings.closeSessionQuestion}</Text>
+                      {(live || tab.agents.some(({ running }) => running)) &&
+                        <Text style={styles.warning}>{strings.closeSessionRunning}</Text>}
+                      <View style={styles.confirmActions}>
+                        <Button title={strings.cancel} variant="ghost" onPress={() => setConfirmClose(undefined)} />
+                        <Button title={strings.closeSessionConfirm} variant="primary" onPress={() => closeTab(tab.id)} />
+                      </View>
+                    </View>}
+                    {closeError && <Text accessibilityLiveRegion="polite" style={styles.error}>{closeError}</Text>}
                     {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
                       const current = item.id === activeAgentId;
                       const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
@@ -281,5 +330,12 @@ const styles = StyleSheet.create({
   stripe: { position: 'absolute', top: 12, bottom: 12, left: 6, width: 2, borderRadius: 2, backgroundColor: colors.accent },
   dot: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 3.5 },
   start: { color: colors.accent, ...font.regular, fontSize: 11.5 },
+  tabRow: { flexDirection: 'row', alignItems: 'center' },
+  closeTab: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  closeGlyph: { color: colors.faint, ...font.regular, fontSize: 18 },
+  confirm: { marginLeft: 34, marginRight: 8, marginVertical: 4, padding: 10, gap: 6, borderRadius: 10,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  warning: { color: colors.warn, ...font.semibold, fontSize: 12 },
+  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   error: { color: colors.danger, ...font.regular, fontSize: 12, marginLeft: 34 },
 });
