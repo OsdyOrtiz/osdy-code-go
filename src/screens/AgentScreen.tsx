@@ -4,6 +4,7 @@ import {
   type FlatListProps, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import { RddToggle } from '../features/account';
 import { useActivity } from '../features/activity';
 import { AttachmentTray, ComposerBar, ComposerCapsule, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
 import { TodoIsland } from '../features/todos';
@@ -168,6 +169,17 @@ export function AgentScreen({
   const fullComposer = wide || editing || !!draft || composer.attachments.length > 0;
   const promptHint = running ? strings.steerPlaceholder : promptHints[hint];
   const commandNotice = commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>;
+  const actions = (
+    <View style={consoleStyles.actions}>
+      {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
+        icon={(color) => <Icon name="stop" size={21} color={color} />}
+        onPress={() => void command('stop')} />}
+      {(!running || !!draft) &&
+        <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
+          icon={(color) => <Icon name="up" size={21} color={color} />}
+          onPress={() => void command('prompt')} />}
+    </View>
+  );
   const composerControls = {
     model: composer.selection.model, effort: composer.selection.effort,
     attaching: composer.attaching, onAttach: composer.attach,
@@ -243,31 +255,26 @@ export function AgentScreen({
                 style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
                 value={draft} editable={ready && !sending} onChangeText={setDraft}
               />
-              <View style={consoleStyles.actions}>
-                {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
-                  icon={(color) => <Icon name="stop" size={21} color={color} />}
-                  onPress={() => void command('stop')} />}
-                {(!running || !!draft) &&
-                  <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
-                    icon={(color) => <Icon name="up" size={21} color={color} />}
-                    onPress={() => void command('prompt')} />}
-              </View>
+              {actions}
             </View>
             <ComposerBar {...composerControls} context={composer.context}
-              onContextPress={() => composer.setSheet('context')}
-              permission={ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
-                connection={connection} generation={generation} /> : undefined} />
+              onContextPress={() => composer.setSheet('context')} />
             {commandNotice}
           </Glass>
         ) : (
           <View style={consoleStyles.capsule}>
-            <ComposerCapsule {...composerControls} placeholder={strings.promptPlaceholder} onExpand={() => setEditing(true)} />
+            <ComposerCapsule {...composerControls} placeholder={strings.promptPlaceholder} onExpand={() => setEditing(true)}
+              send={actions} />
             {commandNotice}
           </View>
         ))}
       </View>
       <ModelEffortSheet visible={composer.sheet === 'model'} models={composer.models} efforts={composer.efforts}
-        selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)} />
+        selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)}>
+        {ready && <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
+          connection={connection} generation={generation} inline />}
+        <RddToggle />
+      </ModelEffortSheet>
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
       {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)} />}
@@ -351,9 +358,8 @@ function Step({ name, subject, detail, detailLabel, status, output, durationMs, 
 function ItemRow({ item }: { item: Item }) {
   return (
     <View style={[styles.stack, item.kind === 'user' && consoleStyles.userBubble,
-      (item.kind === 'assistant' || item.kind === 'message') && consoleStyles.assistantBubble,
+      item.kind === 'message' && consoleStyles.assistantBubble,
       item.kind === 'notice' && consoleStyles.notice]}>
-      {item.kind === 'assistant' && item.streaming && <View style={consoleStyles.liveLine} />}
       <ItemBody item={item} />
       {item.truncated === true && <Text style={styles.notice}>{strings.cut}</Text>}
     </View>
@@ -369,8 +375,14 @@ function ItemBody({ item }: { item: Item }) {
         <>
           {item.blocks.map((block, index) => block.type === 'thinking' ? (
             <Thought key={index} text={block.text} />
-          ) : <Text key={index} selectable accessibilityLabel={strings.assistantMessage(block.text)}
-            style={consoleStyles.prose}>{block.text}</Text>)}
+          ) : (
+            // Only the agent's written answer is a bubble; thinking, tools and notices stay plain rows.
+            <View key={index} testID="assistant-bubble" style={consoleStyles.assistantBubble}>
+              {item.streaming && <View style={consoleStyles.liveLine} />}
+              <Text selectable accessibilityLabel={strings.assistantMessage(block.text)}
+                style={consoleStyles.prose}>{block.text}</Text>
+            </View>
+          ))}
           {item.streaming && <Text accessibilityLiveRegion="polite" style={consoleStyles.meta}>{strings.streaming}</Text>}
           {item.error && <Text selectable style={styles.error}>{item.error}</Text>}
         </>
@@ -432,7 +444,8 @@ const consoleStyles = StyleSheet.create({
   },
   assistantBubble: {
     alignSelf: 'flex-start', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
-    backgroundColor: colors.surface, borderRadius: 16, borderBottomLeftRadius: 6,
+    backgroundColor: 'rgba(122,162,247,0.12)', borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(122,162,247,0.32)', borderRadius: 16, borderBottomLeftRadius: 6,
   },
   liveLine: { position: 'absolute', left: 0, top: 4, bottom: 4, width: 2, borderRadius: 2, backgroundColor: '#f7768e' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },

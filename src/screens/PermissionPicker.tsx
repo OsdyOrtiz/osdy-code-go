@@ -12,13 +12,15 @@ import { styles } from './styles';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
 
-export function PermissionPicker({ agentId, mode, generation, connection, summary }: {
+export function PermissionPicker({ agentId, mode, generation, connection, summary, inline = false }: {
   agentId: string;
   mode: PermissionMode | null;
   generation: number;
   connection: Connection;
   /** Omit in the composer to use the standalone chip and keep its choices off the toolbar. */
   summary?: ReactNode;
+  /** Always show the choices under a heading, e.g. inside the model and effort sheet. */
+  inline?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -95,7 +97,7 @@ export function PermissionPicker({ agentId, mode, generation, connection, summar
     </Pressable>
   );
   const details = <>
-    {expanded && <View style={styles.badges}>
+    {(expanded || inline) && <View style={styles.badges}>
       {modes.map((option) => <Button key={option} title={strings.mode[option]} disabled={busy}
         variant={mode === option ? 'primary' : 'secondary'}
         onPress={() => void choose(option)} />)}
@@ -105,6 +107,13 @@ export function PermissionPicker({ agentId, mode, generation, connection, summar
     </Text>}
     {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
   </>;
+
+  if (inline) return (
+    <View style={styles.stack}>
+      <Text accessibilityRole="header" style={pickerStyles.heading}>{strings.permissionMode}</Text>
+      {details}
+    </View>
+  );
 
   if (compact) return <>
     {trigger}
@@ -130,6 +139,7 @@ export function PermissionPicker({ agentId, mode, generation, connection, summar
 
 const pickerStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  heading: { color: colors.muted, ...font.semibold, fontSize: 12 },
   trigger: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
   headerTrigger: { maxWidth: '44%' },
   chip: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md,

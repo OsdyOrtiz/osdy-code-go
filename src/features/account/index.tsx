@@ -108,7 +108,6 @@ export function AccountScreen() {
       </Glass>
       <Text accessibilityRole="header" style={styles.label}>{t.accounts}</Text>
       <AccountList source={accountPreview} />
-      <RddToggle />
     </ScrollView>
   );
 }

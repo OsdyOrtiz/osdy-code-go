@@ -211,7 +211,8 @@ test('unfolded at 600 dp the full composer is available and does not collapse on
   renderAgent();
   expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
   expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.promptPlaceholder)).toBe(false);
-  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.currentMode(strings.mode.normal))).toBe(true);
+  // S13: the permission modes live in the model and effort sheet, not in the bar.
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.currentMode(strings.mode.normal))).toBe(false);
   act(() => promptInput()!.props.onFocus());
   act(() => promptInput()!.props.onBlur());
   expect(promptInput()).toBeDefined();
@@ -243,7 +244,7 @@ test('the folded composer expands and focuses, and collapses on blur only with n
   expect(showPermission()).toBe(false);
   press(strings.promptPlaceholder);
   expect(promptInput()?.props).toMatchObject({ autoFocus: true, editable: true, value: '' });
-  expect(showPermission()).toBe(true);
+  expect(showPermission()).toBe(false);
   act(() => promptInput()!.props.onBlur());
   expect(promptInput()).toBeUndefined();
   expect(showPermission()).toBe(false);
@@ -294,7 +295,7 @@ test('at 330 dp the input row owns send, steer and stop and the bar keeps the fu
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([strings.send]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%', strings.currentMode(strings.mode['super-yolo']),
+    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%',
   ]);
   press('Modelo: gpt-5.5 · Medio');
   press('claude-opus-4.7 · Simulado');
@@ -308,7 +309,7 @@ test('at 330 dp the input row owns send, steer and stop and the bar keeps the fu
   expect(controls('composer-input-row')).toEqual([strings.stop]);
   typePrompt('borrador');
   expect(controls('composer-input-row')).toEqual([strings.stop, strings.steer]);
-  expect(controls('composer-bar')).toHaveLength(4);
+  expect(controls('composer-bar')).toHaveLength(3);
 });
 
 test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
@@ -390,7 +391,7 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
     node.queryAll((child) => child.props.accessibilityLabel === strings.userMessage(items[0].text!)).length === 1)).toBe(true);
   const leftBubble = (value: string) => nodes('View').find((node) =>
     [node.props.style].flat().some((style) => style?.alignSelf === 'flex-start' && style?.maxWidth === '86%' &&
-      style?.backgroundColor === colors.surface) &&
+      style?.backgroundColor === 'rgba(122,162,247,0.12)') &&
     node.queryAll((child) => child.type === 'Text' && child.children.join('') === value).length === 1);
   expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(1);
   expect(leftBubble('Reply')).toBeDefined();
@@ -420,11 +421,11 @@ test('an idle agent still sends the prompt', async () => {
   ]);
 });
 
-test('the permission choice in the composer still uses the desktop request', async () => {
+test('the model and effort sheet holds the real permission modes and the RDD toggle', async () => {
   renderAgent();
-  press(strings.promptPlaceholder);
+  press('Modelo: gpt-5.5 · Medio');
+  expect(texts()).toEqual(expect.arrayContaining([strings.permissionMode, 'Modo de revisión (RDD)']));
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
-  press(strings.currentMode(strings.mode.normal));
   press(strings.mode.auto);
   await act(async () => {});
   expect(request.mock.calls).toEqual([
@@ -449,7 +450,8 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
   press('Cuenta');
   expect(nodes('Modal')).toHaveLength(0);
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Cuenta')).toBe(true);
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Modo de revisión (RDD)', 'No se enviarán cambios a Osdy Code Desktop.']));
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'No se enviarán cambios a Osdy Code Desktop.']));
+  expect(texts()).not.toContain('Modo de revisión (RDD)');
   expect(texts()).not.toContain(workspace.name);
   expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Cuenta')?.props.accessibilityState.selected).toBe(true);
   press('Ajustes');
@@ -760,4 +762,28 @@ test('the connecting screen uses the pairing sky and a gradient progress sweep',
   expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
   expect(nodes('LinearGradient').map(({ props }) => props.id)).toContain('pairing-sweep');
   expect(nodes('View').find(({ props }) => props.accessibilityRole === 'progressbar')).toBeDefined();
+});
+
+test('the folded capsule shows attach, model and effort, the write area, then send at the right', () => {
+  mockWidth = 330;
+  renderAgent({ ...other, running: false });
+  const capsule = nodes('View').find((node) => node.props.testID === 'composer-capsule');
+  expect(capsule?.queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel))
+    .toEqual(['Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', strings.promptPlaceholder, strings.send]);
+});
+
+test('only the written answer is a bubble; an answer with only thinking shows no bubble', () => {
+  renderAgent();
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const items = [
+    { kind: 'assistant', blocks: [{ type: 'thinking', text: 'pensando' }], streaming: false },
+    { kind: 'assistant', blocks: [{ type: 'thinking', text: 'más' }, { type: 'text', text: 'Respuesta' }], streaming: false },
+  ];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
+  const { renderItem } = nodes('FlatList')[0].props;
+  act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
+  const bubbles = nodes('View').filter((node) => node.props.testID === 'assistant-bubble');
+  expect(bubbles).toHaveLength(1);
+  expect(bubbles[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Respuesta']);
+  expect(texts().filter((text) => text === strings.thought)).toHaveLength(2);
 });

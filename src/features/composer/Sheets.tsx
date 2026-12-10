@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ComposerEffort, ComposerModel, ComposerSelection, ContextUsage, QuotaUsage } from '../../preview/composer';
@@ -13,9 +14,11 @@ export type ModelEffortSheetProps = {
   selection: ComposerSelection;
   onChange: (selection: ComposerSelection) => void;
   onClose: () => void;
+  /** Extra sections after effort, e.g. the real permission modes and the RDD toggle. */
+  children?: ReactNode;
 };
 
-export function ModelEffortSheet({ visible, models, efforts, selection, onChange, onClose }: ModelEffortSheetProps) {
+export function ModelEffortSheet({ visible, models, efforts, selection, onChange, onClose, children }: ModelEffortSheetProps) {
   if (!visible) return null;
   const t = composerCopy();
   return (
@@ -32,6 +35,7 @@ export function ModelEffortSheet({ visible, models, efforts, selection, onChange
             onPress={() => onChange({ ...selection, effort })} />
         ))}
       </View>
+      {children}
     </ComposerSheet>
   );
 }

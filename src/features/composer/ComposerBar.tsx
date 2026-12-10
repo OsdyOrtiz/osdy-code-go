@@ -53,18 +53,21 @@ export type ComposerCapsuleProps = AttachProps & ModelEffortProps & {
   /** Visible placeholder and accessible name for the expand action. */
   placeholder: string;
   onExpand: () => void;
+  /** Caller-owned send/stop action, kept at the right edge. */
+  send?: ReactNode;
 };
 
 export function ComposerCapsule({ model, effort, onAttach, attaching, onModelPress,
-  placeholder, onExpand }: ComposerCapsuleProps) {
+  placeholder, onExpand, send }: ComposerCapsuleProps) {
   return (
-    <View style={[styles.strip, styles.capsule]}>
+    <View testID="composer-capsule" style={[styles.strip, styles.capsule]}>
       <AttachControl onAttach={onAttach} attaching={attaching} />
+      <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
       <Pressable accessibilityRole="button" accessibilityLabel={placeholder} onPress={onExpand}
         style={({ pressed }) => [styles.expand, pressed && styles.dim]}>
         <Text style={styles.placeholder} numberOfLines={1}>{placeholder}</Text>
       </Pressable>
-      <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
+      {send}
     </View>
   );
 }
