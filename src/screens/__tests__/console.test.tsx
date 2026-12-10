@@ -614,3 +614,10 @@ test('the connected card uses the pairing sky, the interactive raccoon and the p
   press('Abrir escritorio');
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
+
+test('the connecting screen uses the pairing sky and a gradient progress sweep', () => {
+  act(() => root.render(<PairingScreen name="Mac" status="connecting" saving={false} onCancel={onBack} />));
+  expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
+  expect(nodes('LinearGradient').map(({ props }) => props.id)).toContain('pairing-sweep');
+  expect(nodes('View').find(({ props }) => props.accessibilityRole === 'progressbar')).toBeDefined();
+});

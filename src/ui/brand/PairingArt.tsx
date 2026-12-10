@@ -1,6 +1,7 @@
+import type React from 'react';
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
-import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 
@@ -55,7 +56,71 @@ export function PixelTrio({ align = 'flex-start' }: { align?: 'flex-start' | 'ce
   );
 }
 
+function useLoop(duration: number, reduced: boolean) {
+  const [value] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(Animated.timing(value, {
+      toValue: 1, duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: true, isInteraction: false,
+    }));
+    loop.start();
+    return () => { loop.stop(); value.setValue(0); };
+  }, [duration, reduced, value]);
+  return value;
+}
+
+/** Indeterminate bar: a blue→violet glowing segment sweeps across the track. */
+export function ProgressSweep() {
+  const reduced = useReducedMotion();
+  const sweep = useLoop(1500, reduced);
+  const [width, setWidth] = useState(0);
+  const segment = Math.max(width * 0.38, 1);
+  const move = !reduced && width > 0 ? { transform: [{ translateX: sweep.interpolate({
+    inputRange: [0, 1], outputRange: [-segment, width] }) }] } : undefined;
+  return (
+    <View style={styles.track} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <Animated.View style={[styles.segment, { width: reduced ? '38%' : segment }, move]}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="pairing-sweep" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={colors.wordmarkOsdy} stopOpacity={0.2} />
+              <Stop offset="0.55" stopColor={colors.wordmarkOsdy} />
+              <Stop offset="1" stopColor={colors.accent} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" rx={3} fill="url(#pairing-sweep)" />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
+}
+
+/** A soft ring that keeps expanding from behind a tile, like a radar ping. */
+export function PulseRing({ size, radius, color = colors.wordmarkOsdy }: { size: number; radius: number; color?: string }) {
+  const reduced = useReducedMotion();
+  const ping = useLoop(1600, reduced);
+  if (reduced) return null;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.ring, { width: size, height: size, borderRadius: radius, borderColor: color,
+      opacity: ping.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }),
+      transform: [{ scale: ping.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] }) }] }]} />
+  );
+}
+
+/** Gentle breathing opacity for small status icons. */
+export function Breathe({ children }: { children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const breath = useLoop(1400, reduced);
+  return (
+    <Animated.View style={reduced ? undefined : { opacity: breath.interpolate({
+      inputRange: [0, 0.5, 1], outputRange: [1, 0.45, 1] }) }}>{children}</Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
+  track: { height: 6, borderRadius: 999, overflow: 'hidden', backgroundColor: colors.raised },
+  segment: { height: '100%', borderRadius: 999, overflow: 'hidden' },
+  ring: { position: 'absolute', borderWidth: 2 },
   row: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 12 },
   heart: { alignSelf: 'flex-start' },
 });

@@ -4,6 +4,7 @@ import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
+import { Breathe, PairingSky, ProgressSweep, PulseRing } from '../ui/brand/PairingArt';
 import { colors, font, radii, spacing, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
@@ -15,6 +16,8 @@ export function PairingScreen({ name, status, saving, onCancel }: {
 }) {
   const progress = saving ? strings.saving : strings.status[status];
   return (
+    <>
+    <PairingSky />
     <ScrollView contentContainerStyle={local.content}>
       <View style={local.header}>
         <Icon name="shield" size={20} color={colors.wordmarkOsdy} />
@@ -29,7 +32,7 @@ export function PairingScreen({ name, status, saving, onCancel }: {
         <View style={saving ? local.saving : local.band}>
           <Glass style={[local.card, saving && local.savingCard]}>
             <View style={local.row}>
-              <View style={local.tile}><Icon name="monitor" size={22} color={colors.wordmarkOsdy} /></View>
+              <View style={local.tileWrap}><PulseRing size={44} radius={radii.card} /><View style={local.tile}><Icon name="monitor" size={22} color={colors.wordmarkOsdy} /></View></View>
               <View style={local.desktop}>
                 <Text style={local.name}>{name}</Text>
                 <Text style={local.meta}>{saving ? strings.pairingConfirmationReceived : strings.pairingWaitingDesktop}</Text>
@@ -38,10 +41,10 @@ export function PairingScreen({ name, status, saving, onCancel }: {
             <View style={[local.progress, !saving && local.progressRule]} accessible accessibilityRole="progressbar" accessibilityState={{ busy: true }}
               accessibilityLabel={progress} accessibilityLiveRegion="polite">
               <View style={local.row}>
-                <Icon name="bolt" size={20} color={colors.accent} />
+                <Breathe><Icon name="bolt" size={20} color={colors.accent} /></Breathe>
                 <Text style={local.status}>{progress}</Text>
               </View>
-              <View style={local.track}><View style={local.bar} /></View>
+              <ProgressSweep />
             </View>
             {saving && <Text style={local.copy}>{strings.pairingSavingHint}</Text>}
           </Glass>
@@ -55,6 +58,7 @@ export function PairingScreen({ name, status, saving, onCancel }: {
         <Button title={strings.cancel} variant="ghost" style={local.cancel} disabled={saving} onPress={onCancel} />
       </View>
     </ScrollView>
+    </>
   );
 }
 
@@ -83,8 +87,7 @@ const local = StyleSheet.create({
   progress: { gap: spacing.lg },
   progressRule: { borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.lg },
   status: { color: colors.accent, fontSize: typeSize.label, ...font.bold, flexShrink: 1 },
-  track: { height: 4, borderRadius: radii.pill, backgroundColor: colors.raised },
-  bar: { height: '100%', width: '35%', borderRadius: radii.pill, backgroundColor: colors.accent },
+  tileWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg },
   cancel: { minHeight: 48, borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
 });
