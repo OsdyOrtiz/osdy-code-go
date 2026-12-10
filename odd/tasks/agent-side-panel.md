@@ -90,7 +90,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
-| T33 | S48 | F3a desktop worker (feat/push-language) → app worker — real models, effort, context, compact, quota | |
+| T33 | S48 | F3a desktop worker (feat/push-language) → app worker — real models, effort, context, compact, quota | desktop 950afda7, app f1abc6a |
 | T31 | S46 | F2 desktop worker (feat/push-language) → app worker — real git, branch, folders | desktop 135113b8, app 6e85b40 |
 | T30 | S45 | worker — native smooth slider + surge | a7d713c |
 | T29 | S44 | worker — effort pill slider like the desktop | |
@@ -164,3 +164,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L52** (user): "el selector de modo solo me muestra el icono de super yolo y normal, o sea se desaparece cuando cambio de estado y y si anda commiteando ahi lo de la app" — authorizes continuing app commits on feat/desktop-parity-ui.
 - **L53** (agent): mode icons per permission mode in the chat strip (desktop permissions.rs: shield/sparkles/bolt/flame) b2e0831. Phase 2 desktop 135113b8 (git on snapshot/patch from the cached GitSnapshot, list_dir with desktop ignore rules; conflicts arrive as M/A/D because the desktop parse_status maps them so), full desktop suite 2,402 passed on the branch; app 6e85b40, 302/302, simulated project data removed. Device checks of T30/T32/F1/F2 wait for an open chat and the desktop running from feat/push-language.
 - **L54** (user): "ok arranca con la tres"
+- **L55** (agent): Phase 3a desktop 950afda7 (composer on snapshot/patch; set_model with optional provider, set_thinking_level, compact through the desktop RPCs; full suite 2,414 passed in an isolated worktree). App f1abc6a: first app worker hit a provider rate limit mid-way; a second worker resumed from its tree (causes: composer mock missing useLiveComposer, model onPress returned a promise into act). 312/312. Remaining simulated: attachments (3b), accounts and RDD (Phase 4).
