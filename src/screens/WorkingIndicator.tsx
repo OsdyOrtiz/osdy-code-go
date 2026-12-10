@@ -1,31 +1,36 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 import type { Item } from '../protocol';
 import { strings } from '../strings';
-import { pixelPaw } from '../ui/brand/PairingArt';
 import { colors, font } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
+import { PawMorph, type ActionKind } from './PawMorph';
 
-export type WorkingKind = keyof typeof strings.workingNow;
+const words: Record<ActionKind, keyof typeof strings.workingNow> = {
+  thinking: 'thinking', read: 'exploring', search: 'exploring', edit: 'editing', command: 'running',
+  web: 'browsing', subagent: 'delegating', other: 'working',
+};
 
-const exploring = ['read', 'grep', 'find', 'ls', 'glob', 'search', 'read_file', 'list_files', 'web_search', 'web_fetch'];
-const editing = ['edit', 'write', 'apply_patch', 'edit_file', 'write_file'];
-const running = ['bash', 'shell', 'exec_command'];
+/** Desktop ActionKind::for_tool, by tool name. */
+export function actionForTool(name: string): ActionKind {
+  const tool = name.toLowerCase();
+  if (tool.startsWith('web')) return 'web';
+  if (['glob', 'grep', 'find', 'search', 'rg'].includes(tool)) return 'search';
+  if (['read', 'read_file', 'ls', 'list_files', 'cat', 'view'].includes(tool)) return 'read';
+  if (['edit', 'write', 'apply_patch', 'edit_file', 'write_file', 'multiedit'].includes(tool)) return 'edit';
+  if (['bash', 'shell', 'command', 'exec_command'].includes(tool)) return 'command';
+  if (['spawn_agent', 'task', 'subagent', 'subagent_run'].includes(tool)) return 'subagent';
+  return 'other';
+}
 
-/** Picks the word from the newest wire item, like the desktop's "Thinking…" / "Working…" row. */
-export function workingKind(items: readonly Item[] | undefined): WorkingKind {
+/** Picks the action from the newest wire item, like the desktop's live paw. */
+export function workingKind(items: readonly Item[] | undefined): ActionKind {
   const last = items?.at(-1);
   if (!last || last.kind === 'user') return 'thinking';
   if (last.kind === 'assistant' && last.streaming && last.blocks.at(-1)?.type === 'thinking') return 'thinking';
-  if (last.kind === 'shell' && last.status === 'running') return 'running';
-  if (last.kind === 'tool' && last.status === 'running') {
-    const name = last.name.toLowerCase();
-    if (exploring.includes(name)) return 'exploring';
-    if (editing.includes(name)) return 'editing';
-    if (running.includes(name)) return 'running';
-  }
-  return 'working';
+  if (last.kind === 'shell' && last.status === 'running') return 'command';
+  if (last.kind === 'tool' && last.status === 'running') return actionForTool(last.name);
+  return 'other';
 }
 
 function useLoop(duration: number, reduced: boolean, native: boolean) {
@@ -47,27 +52,24 @@ function clock(ms: number) {
 }
 
 /**
- * Mirrors the desktop working row (session/view.rs working_indicator): a hopping pixel paw, the word with a light
+ * Mirrors the desktop working row (session/view.rs working_indicator): the paw that morphs into the action, the word with a light
  * band sweeping across it every 2 s (ui::shimmer, spread 0.3), and the elapsed time in faint mono.
  */
-export function WorkingIndicator({ kind, since }: { kind: WorkingKind; since: number }) {
+export function WorkingIndicator({ kind, since }: { kind: ActionKind; since: number }) {
   const reduced = useReducedMotion();
   const sweep = useLoop(2000, reduced, false);
-  const hop = useLoop(900, reduced, true);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const label = strings.workingNow[kind];
+  const label = strings.workingNow[words[kind]];
   const chars = [...label];
   const spread = 0.3;
   return (
     <View accessibilityLiveRegion="polite" accessibilityLabel={label} style={styles.row}>
-      <Animated.View style={!reduced && { transform: [{ translateY: hop.interpolate({
-        inputRange: [0, 0.3, 0.5, 1], outputRange: [0, -3, 0, 0] }) }] }}>
-        <Svg width={15} height={15} viewBox="0 0 9 9" accessible={false}><Path d={pixelPaw} fill={colors.accent} /></Svg>
-      </Animated.View>
+      {/* key: a new action starts a fresh morph cycle, like the desktop. */}
+      <PawMorph key={kind} kind={kind} />
       <Text style={styles.label}>
         {chars.map((char, index) => {
           if (reduced) return char;
