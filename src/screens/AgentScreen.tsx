@@ -315,8 +315,14 @@ export function AgentScreen({
                     </Fragment>;
                   })}
                 </View>}
-                {!!activity?.todos.length && (
-                  <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
+                {(!!activity?.todos.length || !!composerState?.context) && (
+                  <View testID="todo-row" pointerEvents="box-none" style={consoleStyles.todoOverlay}>
+                    {/* The wrapper shrinks so the open island leaves room for the context beside it. */}
+                    {!!activity?.todos.length && <View style={consoleStyles.todoSlot}><TodoIsland tasks={activity.todos} /></View>}
+                    <View style={consoleStyles.contextSlot}>
+                      <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
+                    </View>
+                  </View>
                 )}
               </View>
             )}
@@ -325,11 +331,7 @@ export function AgentScreen({
               agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
               onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
             />}
-            {showConversation && <View testID="chat-status-row" style={consoleStyles.statusRow}>
-              {/* The context sits beside the running item, outside the strip's summary so it stays its own button. */}
-              <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
-              <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />
-            </View>}
+            {showConversation && <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />}
             {showConversation && (
               <Glass style={consoleStyles.composer}>
                 <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
@@ -579,7 +581,11 @@ const consoleStyles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
-  todoOverlay: { position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 },
+  todoOverlay: { position: 'absolute', top: 8, left: spacing.xl, right: spacing.xl, zIndex: 1, flexDirection: 'row',
+    justifyContent: 'center', alignItems: 'flex-start', gap: spacing.sm },
+  todoSlot: { flexShrink: 1, minWidth: 0 },
+  // As tall as the island's header (36 + its borders), so the meter stays centered on it when the island opens.
+  contextSlot: { minHeight: 38, justifyContent: 'center' },
   transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   // Inverted: reserve the resting island at the visual top (the logical bottom).
   todoSpace: { paddingBottom: 54 },
@@ -588,10 +594,8 @@ const consoleStyles = StyleSheet.create({
   railMark: { position: 'absolute', right: 6, width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { right: 4, width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   railTarget: { position: 'absolute', right: 0, width: 44, height: 44, marginTop: -21, zIndex: 2 },
-  statusRow: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
-    minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
   statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
-    flexShrink: 1, minWidth: 0, gap: spacing.md },
+    minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
   statusItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   statusJobs: { flexShrink: 1, minWidth: 0 },
   statusText: { ...font.mono, fontSize: 11 },

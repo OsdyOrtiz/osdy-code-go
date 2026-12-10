@@ -109,7 +109,8 @@ const texts = () => all((node) => node.type === 'Text').map((node) => node.child
 const bar = () => all((node) => node.props.testID === 'composer-bar')[0];
 const barButtons = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
 const meter = () => all((node) => node.props.testID === 'context-meter')[0];
-const statusRow = () => all((node) => node.props.testID === 'chat-status-row')[0];
+const todoRow = () => all((node) => node.props.testID === 'todo-row')[0];
+const island = () => all((node) => node.props.accessibilityLabel === 'Tareas 0 de 1')[0];
 const strip = () => all((node) => node.props.testID === 'chat-status-strip')[0];
 const usageButton = () => bar().queryAll((node) => node.type === 'Pressable' &&
   String(node.props.accessibilityLabel).startsWith('Consumo'))[0];
@@ -322,23 +323,25 @@ test.each([
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
 });
 
-test('the context sits in the status row beside the running item, as a ring and its percent, and opens the context sheet', () => {
-  snapshot({ composer: realComposer, activity: { subagents: [], todos: [], jobs: [
-    { id: 'job-1', label: 'npm test', status: 'running' },
+test('the context sits beside the task island, outside the input card and the status strip, and opens the context sheet', () => {
+  snapshot({ composer: realComposer, activity: { subagents: [], jobs: [], todos: [
+    { id: 1, title: 'Write the parser', status: 'in_progress' },
   ] } });
-  const row = statusRow();
+  const row = todoRow();
   expect(row.queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
-  // Right beside the running item, which leads the status strip.
-  expect(row.children.filter((child) => typeof child !== 'string')).toEqual([meter(), strip()]);
-  expect(nodeTexts(strip())[0]).toBe('1 en curso');
+  // The island first, the context right after it, both in the same row.
+  const [first, second, ...rest] = row.children.filter((child) => typeof child !== 'string');
+  expect(rest).toEqual([]);
+  expect(first.queryAll((node) => node.props.accessibilityLabel === 'Tareas 0 de 1')).toHaveLength(1);
+  expect(second.queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
+  expect(strip().queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
   // No "Contexto" word: only the ring and the percent.
   expect(nodeTexts(meter())).toEqual(['26%']);
   expect(meter().queryAll((node) => node.type === 'Svg')).toHaveLength(1);
   expect(meter().props.accessibilityLabel).toBe('Contexto: 26%');
   expect(meter().props.hitSlop).toEqual({ top: 10, bottom: 10, left: 8, right: 8 });
-  // Nothing above the input any more.
+  // Nothing inside the input card.
   const card = all((node) => node.props.testID === 'composer-input-row')[0].parent!;
-  expect(card.queryAll((node) => node.props.testID === 'composer-bar')).toHaveLength(1);
   expect(card.queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
   expect(nodeTexts(card)).not.toContain('Contexto');
   press('Contexto: 26%');
@@ -347,7 +350,9 @@ test('the context sits in the status row beside the running item, as a ring and 
 
 test('the context item shows while nothing runs, with ~ for an estimate and – without a percent', () => {
   snapshot({ composer: realComposer });
-  expect(statusRow().queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
+  // Without tasks the context keeps the island's place on its own.
+  expect(todoRow().queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
+  expect(island()).toBeUndefined();
   expect(nodeTexts(meter())).toEqual(['26%']);
   patch({ composer: { ...realComposer, context: { tokens: 1200, window: 200000, percent: 1, estimated: true } } });
   expect(nodeTexts(meter())).toEqual(['~1%']);
