@@ -55,8 +55,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
 | T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | |
-| T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | |
-| T17 | S24 | worker — desktop placeholders at random with animated dots | |
+| T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | 4f9014e |
+| T17 | S24 | worker — desktop placeholders at random with animated dots | 4f9014e |
 | T15 | S22 | inline — working row, stop pulse, breathing sky | 9e90484 |
 | T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | 677ec8d |
 | T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
@@ -94,3 +94,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L28** (agent): inline follow fix (uncommitted): `follow()` after layout via requestAnimationFrame, animated after the first load, footer `onLayout`, return to end after sending; 229/229 tests. On device the list now scrolls smoothly but chases the streaming content and does not reach the end (captures /tmp/scroll2-*). Explore diagnosis: VirtualizedList scrollToEnd uses estimated frames (`@react-native/virtualized-lists/Lists/VirtualizedList.js:135-151`).
 - **L29** (user): "en el osdy code destop tenemos mensajes graciosos en el placeholder del input del chat, los podemos traer, estos se muestran al azar .. tambien ya tenemos cuota para los sub agentes" — desktop: 36 lines in `crates/core/src/composer_placeholder.rs:6-43` / `i18n/es/agent_session.rs:532-590`; one per session view (random hash of entity id); shown even while running; dots animate every 400 ms.
 - **L30** (user): "ok vamos a hacer otra cosa quiero que quites el logo del boton para abrir los workspace, y lo pongas al centro con animacion, y hacete los botones de panel derecho y el del workspace mas grandes"
+- **L31** (agent): T17+T18 (4f9014e): 230/230. Device: the inverted chat stays at the newest item while a bash runs; the working row shows the green terminal sprite with 'Ejecutando… 0:27' (T16 morph verified); placeholder 'El TODO de ayer mandó saludos' with dots cycling.
