@@ -58,6 +58,7 @@ export class Connection {
   private attempt = 0;
   private nextId = 0;
   private authenticatedGeneration = 0;
+  private latestPal: unknown;
   private readonly pending = new Map<string, Pending>();
 
   constructor(
@@ -89,6 +90,11 @@ export class Connection {
 
   get generation(): number {
     return this.authenticatedGeneration;
+  }
+
+  /** The data of the last `pal` event since this generation authenticated, unvalidated; undefined before one. */
+  get pal(): unknown {
+    return this.latestPal;
   }
 
   request<M extends Method>(
@@ -154,6 +160,7 @@ export class Connection {
         }
         this.attempt = 0;
         this.authenticatedGeneration++;
+        this.latestPal = undefined;
         this.setStatus('connected');
         if (paired) this.callbacks.onPaired?.(paired.token, paired);
         this.callbacks.onOpened?.(result);
@@ -208,6 +215,8 @@ export class Connection {
     }
     if (!isObject(frame)) return;
     if (typeof frame.event === 'string' && !('id' in frame)) {
+      // Connection-wide and sent right after hello, often before any screen listens.
+      if (frame.event === 'pal') this.latestPal = frame.data;
       this.callbacks.onEvent?.({ ...frame, event: frame.event, data: frame.data });
       return;
     }

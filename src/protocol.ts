@@ -45,6 +45,8 @@ export type Request =
   | { id: string; method: 'usage_stats'; params?: { range?: StatsRange; refresh?: boolean } }
   | { id: string; method: 'get_profiles'; params: { agentId: string } }
   | { id: string; method: 'profile_action'; params: ProfileActionParams }
+  /** `offset`: bytes already received, below the sheet's size. */
+  | { id: string; method: 'pal_sprite'; params: { sprite: string; offset: number } }
   | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
   | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
@@ -100,6 +102,8 @@ export type Results = {
   /** The desktop's Profiles screen (`/gentle:profiles`) for the agent's tab. */
   get_profiles: Profiles;
   profile_action: ProfileActionResult;
+  /** Up to 524288 bytes of the current Pal's sheet from `offset`, base64 in `data`; `total` is its size. */
+  pal_sprite: { data: string; offset: number; total: number; mime: string };
   /** `confirm`: nothing changed yet, show `text` and send `token` back only if approved; `state`: applied. */
   set_review_mode: { confirm: { text: string; token: string } } | { state: ReviewState };
   /** A stale or unknown token is `bad_request`: ask again with `set_review_mode`. */
@@ -161,6 +165,8 @@ export type Events = {
   };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
+  /** Connection-wide: after hello or pair, then whenever the desktop's Pal or its pose changes. */
+  pal: { pal: Pal | null };
 };
 
 export type Event = { [K in keyof Events]: { event: K; data: Events[K] } }[keyof Events];
@@ -412,6 +418,18 @@ export type ProfileActionResult = {
   message?: string;
   confirm?: { text: string; token: string };
   export?: { fileName: string; text: string };
+};
+
+// Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal). Read-only; a desktop without it never sends
+// `pal` and answers `pal_sprite` with `unknown_method`.
+export type PalPose = 'idle' | 'running' | 'waiting' | 'review' | 'jumping' | 'failed';
+
+/**
+ * `sprite`: SHA-256 of the sheet (lowercase hex). The sheet is 8 columns of 192×208 cells, 9 rows in version 1 and
+ * 11 in version 2. `row` is the pose's atlas row; `frames` how long each column shows, in milliseconds, from column 0.
+ */
+export type Pal = {
+  id: string; name: string; version: 1 | 2; sprite: string; pose: PalPose | (string & {}); row: number; frames: number[];
 };
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };

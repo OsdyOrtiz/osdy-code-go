@@ -8,10 +8,11 @@ import {
   AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
   useLiveComposer,
 } from '../features/composer';
+import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
 import { UsageSheet } from '../features/usage';
-import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode, Review } from '../protocol';
+import type { Activity, Agent, Dialog, Git, Item, ItemStatus, Pal, PermissionMode, Review } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -48,6 +49,8 @@ type Props = DrawerOpener & {
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
+  /** The desktop's Pal, shown in place of the raccoon; null or absent keeps the raccoon. */
+  pal?: Pal | null;
 };
 
 const lightTones: Record<Agent['light'], ChipTone> = {
@@ -60,7 +63,7 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 
 export function AgentScreen({
   agentId, gone, agent, inventoryGeneration,
-  dialog, dialogGeneration, onDropDialog, status, connection, listen, onOpenDrawer, dockedPanel, onToggleAgentPanel,
+  dialog, dialogGeneration, onDropDialog, status, connection, listen, pal, onOpenDrawer, dockedPanel, onToggleAgentPanel,
 }: Props) {
   const [received, setReceived] = useState<{ transcript: Transcript; agentId: string; connection: Connection; generation: number }>();
   const transcript = received?.transcript;
@@ -252,11 +255,13 @@ export function AgentScreen({
                 onPress={onOpenDrawer} style={consoleStyles.headerButton}>
                 <Icon name="menu" size={24} />
               </Pressable>
-              {/* The raccoon sits centered and keeps its idle bob and blinks (same badge as the intro). */}
-              <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-                style={consoleStyles.headerBadge}>
-                <AnimatedLogo size={40} />
-              </View>
+              {/* The desktop's Pal sits centered; without one, the raccoon with its idle bob and blinks (intro badge). */}
+              <PalLogo pal={pal} connection={connection} size={40} style={consoleStyles.headerBadge} fallback={
+                <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+                  style={consoleStyles.headerBadge}>
+                  <AnimatedLogo size={40} />
+                </View>
+              } />
               <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
                 accessibilityState={{ expanded: panelOpen || dockedPanel === 'agent' }}
                 onPress={onToggleAgentPanel ?? (() => setPanelOpen(true))} style={consoleStyles.headerButton}>

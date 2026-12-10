@@ -1,6 +1,6 @@
 import { fitsUtf8, type Connection } from '../connection';
 import type { DialogEvent } from '../dialogs';
-import type { Dialog, Model, Results } from '../protocol';
+import type { Dialog, Events, Model, Results } from '../protocol';
 import { strings } from '../strings';
 import type { TranscriptEvent } from '../transcript';
 
@@ -277,6 +277,30 @@ export function isJobOutput(value: unknown): value is Results['get_job_output'] 
   return isRecord(value) && typeof value.output === 'string' && fitsUtf8(value.output, 16 * 1024) &&
     value.output.replace(/\n$/, '').split('\n').length <= 20 &&
     (value.truncated === undefined || value.truncated === true);
+}
+
+/** Atlas rows per sheet version; the sheet has 8 columns. */
+export const palRows = { 1: 9, 2: 11 } as const;
+
+// `sprite` names the cache file, so only a SHA-256 hex digest passes. Unknown poses play their row and frames.
+function isPal(value: unknown): boolean {
+  return isRecord(value) && isActivityId(value.id) && isText(value.name) &&
+    (value.version === 1 || value.version === 2) && typeof value.sprite === 'string' &&
+    /^[0-9a-f]{64}$/.test(value.sprite) && isText(value.pose) &&
+    isIndex(value.row) && (value.row as number) < palRows[value.version] &&
+    Array.isArray(value.frames) && value.frames.length > 0 && value.frames.length <= 8 &&
+    value.frames.every((ms) => isIndex(ms) && ms > 0);
+}
+
+/** The `pal` event's data: the desktop's Pal, or null for none. */
+export function isPalData(value: unknown): value is Events['pal'] {
+  return isRecord(value) && (value.pal === null || isPal(value.pal));
+}
+
+/** One `pal_sprite` chunk. */
+export function isPalSprite(value: unknown): value is Results['pal_sprite'] {
+  return isRecord(value) && isText(value.data) && isIndex(value.offset) && isIndex(value.total) &&
+    isText(value.mime);
 }
 
 export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent {
