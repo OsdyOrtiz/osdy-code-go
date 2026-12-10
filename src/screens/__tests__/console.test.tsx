@@ -323,32 +323,18 @@ test('the desktop placeholder is picked per agent, stays the same while running,
   expect(promptInput()?.props.placeholder).toBe('Well then, there’s more history here than the ticket let on…');
 });
 
-test('the placeholder dots cycle every 400 ms and stop when typing starts', async () => {
+test('the placeholder keeps its desktop line with static dots and hides while typing', async () => {
   jest.spyOn(Math, 'random').mockReturnValue(0);
   mockReducedMotion = false;
-  const setInterval = jest.spyOn(globalThis, 'setInterval');
-  const clearInterval = jest.spyOn(globalThis, 'clearInterval');
   renderAgent(other);
   const placeholder = () => promptInput()?.props.placeholder;
-  expect(placeholder()).toBe('Dale, pues. A cocinar.');
-  await advance(399);
-  expect(placeholder()).toBe('Dale, pues. A cocinar.');
-  await advance(1);
-  expect(placeholder()).toBe('Dale, pues. A cocinar..');
-  await advance(400);
-  expect(placeholder()).toBe('Dale, pues. A cocinar...');
-  await advance(400);
-  expect(placeholder()).toBe('Dale, pues. A cocinar.');
-  await advance(400);
-  expect(placeholder()).toBe('Dale, pues. A cocinar..');
-  const timer = setInterval.mock.results[setInterval.mock.calls.findIndex(([, ms]) => ms === 400)].value;
+  expect(placeholder()).toBe('Dale, pues. A cocinar…');
+  await advance(1200);
+  expect(placeholder()).toBe('Dale, pues. A cocinar…');
   typePrompt('hola');
-  expect(clearInterval).toHaveBeenCalledWith(timer);
-  await advance(800);
   expect(placeholder()).toBeUndefined();
-  expect(promptInput()?.props.value).toBe('hola');
   typePrompt('');
-  expect(placeholder()).toBe('Dale, pues. A cocinar.');
+  expect(placeholder()).toBe('Dale, pues. A cocinar…');
 });
 
 test('the transcript distinguishes prompts, live prose, tool details, and notices using only wire data', () => {

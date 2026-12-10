@@ -267,20 +267,8 @@ export function AgentScreen({
 function PromptInput({ line, value, editable, onChangeText }: {
   line: string; value: string; editable: boolean; onChangeText: (text: string) => void;
 }) {
-  const reducedMotion = useReducedMotion();
-  const animate = !value && !reducedMotion;
-  const [dots, setDots] = useState(1);
-  useEffect(() => {
-    if (!animate) {
-      setDots(1);
-      return;
-    }
-    const timer = setInterval(() => setDots((current) => current % 3 + 1), 400);
-    return () => clearInterval(timer);
-  }, [animate]);
-
-  return <TextInput accessibilityLabel={strings.promptPlaceholder}
-    placeholder={value ? undefined : animate ? `${line.slice(0, -1)}${'.'.repeat(dots)}` : line}
+  // The placeholder keeps its desktop line with static dots (no animation).
+  return <TextInput accessibilityLabel={strings.promptPlaceholder} placeholder={value ? undefined : line}
     style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
     value={value} editable={editable} onChangeText={onChangeText} />;
 }

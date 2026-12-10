@@ -39,6 +39,12 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S25** (L30): "quiero que quites el logo del boton para abrir los workspace, y lo pongas al centro con animacion, y hacete los botones de panel derecho y el del workspace mas grandes" — agent header: the workspace button shows only its menu icon (no raccoon); the raccoon logo sits centered in the header and is animated; the workspace and right-panel buttons are larger.
 
+- **S26** (L33): "quita la animacion de los tres puntos en el placeholder" — the placeholder line shows its static "…".
+- **S27** (L33): "el fondo de la pantalla o sea el color de fondo de la pantalla en la pantalla interior del fold queda solo a la mitad" + "descubri que el fondo solo sale a la mitad cuando inciio la app con el celular doblado y lo expando" — after unfolding (app started on the cover screen), backgrounds (Backdrop, PairingSky) fill the whole new window.
+- **S28** (L33): "en la pantalla de incio colocale mas mensajes graciosos, saludos dependiendo de la hora del dia que sean variados y graciosos" — Inicio greets with varied, funny lines per time of day (morning/afternoon/evening/night), es + en.
+- **S29** (L33): "a la pantalla de Escritorios agregale las aniamciones del logo y el banner.. la pantalla de escritorios igual y quitale el lema de corazon de junior .. y lo de Osdy Gentle ya que quedamos que eso no se va a manejar alli igual a lo del rdd" — Escritorios: animated logo and banner; no "Conocimiento de Senior, Corazón de Junior" tagline; no "Osdy Gentle · RDD" card.
+- **S30** (L33): "a todos los logos y banners de la app les vas a poner las animaciones del cometa  y todo eso que tienen la pantalla de incio" — every raccoon logo and "Osdy Code_" banner in the app uses the intro's animations (comet orbit, idle bob/blink/wink, pixel paws/notes on press; typed wordmark with blinking cursor), sized to each place; reduced motion stays still.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -54,6 +60,9 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
+| T20 | S26 | inline — static placeholder dots | |
+| T21 | S27 | worker — backgrounds refill after unfolding | |
+| T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | |
 | T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | a46157d |
 | T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | 4f9014e |
 | T17 | S24 | worker — desktop placeholders at random with animated dots | 4f9014e |
@@ -96,3 +105,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L30** (user): "ok vamos a hacer otra cosa quiero que quites el logo del boton para abrir los workspace, y lo pongas al centro con animacion, y hacete los botones de panel derecho y el del workspace mas grandes"
 - **L31** (agent): T17+T18 (4f9014e): 230/230. Device: the inverted chat stays at the newest item while a bash runs; the working row shows the green terminal sprite with 'Ejecutando… 0:27' (T16 morph verified); placeholder 'El TODO de ayer mandó saludos' with dots cycling.
 - **L32** (agent): T19 (a46157d): 231/231; device shows 52 dp menu and panel buttons with the animated raccoon (40 dp, idle bob/blinks) centered.
+- **L33** (user): "el fondo de la pantalla o sea el color de fondo de la pantalla en la pantalla interior del fold queda solo a la mitad, tambien quita la animacion de los tres puntos en el placeholder. en la pantalla de incio colocale mas mensajes graciosos, saludos dependiendo de la hora del dia que sean variados y graciosos, a la pantalla de Escritorios agregale las aniamciones del logo y el banner.. la pantalla de escritorios igual y quitale el lema de corazon de junior .. y lo de Osdy Gentle ya que quedamos que eso no se va a manejar alli igual a lo del rdd.. descubri que el fondo solo sale a la mitad cuando inciio la app con el celular doblado y lo expando . a todos los logos y banners de la app les vas a poner las animaciones del cometa  y todo eso que tienen la pantalla de incio"
