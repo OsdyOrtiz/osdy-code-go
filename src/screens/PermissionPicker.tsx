@@ -2,6 +2,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
+import { ComposerSheet } from '../features/composer/parts';
 import type { PermissionMode, Results } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
@@ -16,7 +17,8 @@ export function PermissionPicker({ agentId, mode, generation, connection, summar
   mode: PermissionMode | null;
   generation: number;
   connection: Connection;
-  summary: ReactNode;
+  /** Omit in the composer to use the standalone chip and keep its choices off the toolbar. */
+  summary?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -81,35 +83,55 @@ export function PermissionPicker({ agentId, mode, generation, connection, summar
     }
   }
 
+  const compact = summary === undefined;
+  const trigger = (
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded, disabled: busy }} disabled={busy}
+      accessibilityLabel={mode ? strings.currentMode(strings.mode[mode]) : strings.permissionMode}
+      style={[pickerStyles.trigger, !compact && pickerStyles.headerTrigger]} onPress={() => setExpanded(!expanded)}>
+      <View style={pickerStyles.chip}>
+        <Icon name="shield" size={12} color={colors.muted} />
+        <Text numberOfLines={1} style={pickerStyles.text}>{mode ? strings.mode[mode] : strings.permissionMode}</Text>
+      </View>
+    </Pressable>
+  );
+  const details = <>
+    {expanded && <View style={styles.badges}>
+      {modes.map((option) => <Button key={option} title={strings.mode[option]} disabled={busy}
+        variant={mode === option ? 'primary' : 'secondary'}
+        onPress={() => void choose(option)} />)}
+    </View>}
+    {result && <Text accessibilityLiveRegion="polite" style={styles.text}>
+      {strings.mode[result.mode]} · {result.persisted ? strings.savedAsDefault : strings.notSavedAsDefault}
+    </Text>}
+    {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
+  </>;
+
+  if (compact) return <>
+    {trigger}
+    {(expanded || result) && <ComposerSheet title={strings.permissionMode} closingDisabled={busy} onClose={() => {
+      setExpanded(false);
+      setResult(undefined);
+      setProblem(undefined);
+    }}>
+      {details}
+    </ComposerSheet>}
+  </>;
+
   return (
     <View style={styles.stack}>
       <View style={pickerStyles.row}>
         {summary}
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded, disabled: busy }} disabled={busy}
-          accessibilityLabel={mode ? strings.currentMode(strings.mode[mode]) : strings.permissionMode}
-          style={pickerStyles.trigger} onPress={() => setExpanded(!expanded)}>
-          <View style={pickerStyles.chip}>
-            <Icon name="shield" size={12} color={colors.muted} />
-            <Text numberOfLines={1} style={pickerStyles.text}>{mode ? strings.mode[mode] : strings.permissionMode}</Text>
-          </View>
-        </Pressable>
+        {trigger}
       </View>
-      {expanded && <View style={styles.badges}>
-        {modes.map((option) => <Button key={option} title={strings.mode[option]} disabled={busy}
-          variant={mode === option ? 'primary' : 'secondary'}
-          onPress={() => void choose(option)} />)}
-      </View>}
-      {result && <Text accessibilityLiveRegion="polite" style={styles.text}>
-        {strings.mode[result.mode]} · {result.persisted ? strings.savedAsDefault : strings.notSavedAsDefault}
-      </Text>}
-      {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
+      {details}
     </View>
   );
 }
 
 const pickerStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  trigger: { minHeight: 44, minWidth: 44, maxWidth: '44%', justifyContent: 'center' },
+  trigger: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
+  headerTrigger: { maxWidth: '44%' },
   chip: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md,
     borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   text: { color: colors.muted, ...font.regular, fontSize: 11.5, flexShrink: 1 },

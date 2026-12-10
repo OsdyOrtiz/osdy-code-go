@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { language, setLanguage } from '../../../strings';
 import { composerCapabilities } from '../../../preview/composer';
-import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
+import { AttachmentTray, ComposerBar, ComposerCapsule, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
@@ -20,8 +20,9 @@ function Composer() {
     <AttachmentTray attachments={preview.attachments} onRemove={preview.removeAttachment} />
     <ComposerBar model={preview.selection.model} effort={preview.selection.effort}
       context={preview.context} onAttach={preview.attach} attaching={preview.attaching}
-      onModelPress={() => preview.setSheet('model')} onEffortPress={() => preview.setSheet('model')}
-      onContextPress={() => preview.setSheet('context')} send={<Text>Caller send slot</Text>} />
+      onModelPress={() => preview.setSheet('model')}
+      onContextPress={() => preview.setSheet('context')}
+      permission={<Text>Caller permission slot</Text>} send={<Text>Caller send slot</Text>} />
     <ModelEffortSheet visible={preview.sheet === 'model'} models={preview.models} efforts={preview.efforts}
       selection={preview.selection} onChange={preview.setSelection} onClose={() => preview.setSheet(null)} />
     <ContextSheet visible={preview.sheet === 'context'} context={preview.context} quota={preview.quota}
@@ -52,20 +53,48 @@ const press = (label: string) => {
 };
 const finishPreviewAction = () => act(async () => { await jest.runAllTimersAsync(); });
 
-test('the Spanish preview labels simulated models and reflects selection in the composer strip', () => {
+test('one merged button opens the model and effort sheet and reflects both selections', () => {
   expect(language).toBe('es');
   render();
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
   expect(labels()).not.toContain('Simulado');
-  press('Modelo: gpt-5.5');
+  expect(buttonLabels()).toEqual([
+    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', `Contexto: ${composerCapabilities.context.percent}%`,
+  ]);
+  press('Modelo: gpt-5.5 · Medio');
   expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini · Simulado', 'claude-opus-4.7 · Simulado']));
   press('gpt-5.4-mini · Simulado');
   press('Alto');
   press('Cerrar');
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
   expect(labels()).not.toContain('gpt-5.5');
-  press('Esfuerzo: Alto');
+  press('Modelo: gpt-5.4-mini · Alto');
   expect(labels()).toContain('Modelo y esfuerzo');
+});
+
+const buttonLabels = () => root.container.queryAll((node) => node.type === 'Pressable')
+  .map((node) => node.props.accessibilityLabel);
+
+test('the capsule only offers attach, model and effort, and an area to expand', () => {
+  const onAttach = jest.fn();
+  const onModelPress = jest.fn();
+  const onExpand = jest.fn();
+  act(() => root.render(<ComposerCapsule model="gpt-5.5" effort="medium" placeholder="Escribí un mensaje"
+    onAttach={onAttach} onModelPress={onModelPress} onExpand={onExpand} />));
+  expect(buttonLabels().sort()).toEqual(['Adjuntar archivo (Simulado)', 'Escribí un mensaje', 'Modelo: gpt-5.5 · Medio']);
+  expect(labels()).toContain('Escribí un mensaje');
+  press('Adjuntar archivo (Simulado)');
+  press('Modelo: gpt-5.5 · Medio');
+  expect(onAttach).toHaveBeenCalledTimes(1);
+  expect(onModelPress).toHaveBeenCalledTimes(1);
+  expect(onExpand).not.toHaveBeenCalled();
+  press('Escribí un mensaje');
+  expect(onExpand).toHaveBeenCalledTimes(1);
+});
+
+test('the expanded composer renders the caller-owned permission and send slots', () => {
+  render();
+  expect(labels()).toEqual(expect.arrayContaining(['Caller permission slot', 'Caller send slot']));
 });
 
 test('context and both quota windows show percentages and reset times from the preview source', () => {

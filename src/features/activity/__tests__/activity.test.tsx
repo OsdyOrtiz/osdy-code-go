@@ -40,27 +40,24 @@ const press = (label: string) => {
 };
 const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
 
-test('renders Spanish panel groups, seeded statuses and icons, then updates elapsed and completion from the source', () => {
+test('renders only Spanish subagents with seeded statuses, then updates elapsed and completion', () => {
   const source = createActivitySource();
   function Panel() {
-    return <ActivityPanel activity={useActivity(source)} />;
+    return <ActivityPanel activity={useActivity(source)} group="subagents" />;
   }
 
   act(() => root.render(<Panel />));
   expect(labels()).toEqual(expect.arrayContaining([
-    'Subagentes · 2', 'Tareas · 1', 'Simulado', 'explore · src/screens', 'verify · App.tsx',
-    'npm test', '1:02', 'En ejecución', 'Completado', '✓',
+    'Subagentes · 2', 'Simulado', 'explore · src/screens', 'verify · App.tsx',
+    '1:02', 'En ejecución', 'Completado', '✓',
   ]));
-  expect(nodes('mock-spinner')).toHaveLength(2);
+  expect(labels()).not.toContain('Tareas · 1');
+  expect(labels()).not.toContain('npm test');
+  expect(nodes('mock-spinner')).toHaveLength(1);
   advance(1000);
   expect(labels()).toContain('1:03');
   advance(5000);
   expect(labels()).toContain('1:08');
-  expect(nodes('mock-spinner')).toHaveLength(1);
-  advance(6000);
-  expect(labels()).toEqual(expect.arrayContaining(['Falló', '✕', '1:08']));
-  const failedIcon = nodes('Text').find((node) => node.children.join('') === '✕');
-  expect(Object.assign({}, ...failedIcon?.props.style).backgroundColor).toMatch(/^#[\da-f]{6}$/i);
   expect(labels()).not.toContain('En ejecución');
   expect(nodes('mock-spinner')).toHaveLength(0);
 });
@@ -94,38 +91,44 @@ test('publishes snapshots while subscribed and stops the timer after unsubscribe
   stop();
 });
 
-test('opens the current subagent detail from the wide panel and returns to its grouped rows', () => {
+test('opens subagent detail and returns only to subagent rows', () => {
   const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<ActivityPanel activity={activity} />));
+  act(() => root.render(<ActivityPanel activity={activity} group="subagents" />));
   press('explore · src/screens');
   expect(labels()).toEqual(expect.arrayContaining(['Simulado', 'Rol', 'explore', 'Modelo', 'GPT-5',
     'Último paso', 'src/screens/AgentScreen.tsx']));
   expect(labels()).not.toContain('Tareas · 1');
   press('Volver');
-  expect(labels()).toContain('Tareas · 1');
+  expect(labels()).toContain('Subagentes · 2');
+  expect(labels()).not.toContain('Tareas · 1');
 });
 
-test('the panel shows live job detail with local back behavior', () => {
+test('shows only jobs and keeps live job detail with local back behavior', () => {
   const source = createActivitySource();
   function Live() {
-    return <ActivityPanel activity={useActivity(source)} />;
+    return <ActivityPanel activity={useActivity(source)} group="jobs" />;
   }
 
   act(() => root.render(<Live />));
-  expect(labels()).toEqual(expect.arrayContaining(['Simulado', 'explore · src/screens', 'Tareas · 1']));
+  expect(labels()).toEqual(expect.arrayContaining(['Simulado', 'npm test', 'Tareas · 1']));
+  expect(labels()).not.toContain('Subagentes · 2');
+  expect(labels()).not.toContain('explore · src/screens');
   press('npm test');
   expect(labels()).toEqual(expect.arrayContaining(['Comando', 'Directorio de trabajo',
     '/workspace/OsdyCodeGo', 'Salida', 'RUN  src/screens/AgentScreen.test.tsx', 'Código de salida', '—']));
   advance(12000);
-  expect(labels()).toEqual(expect.arrayContaining(['FAIL src/screens/AgentScreen.test.tsx', '1', 'Falló']));
+  expect(labels()).toEqual(expect.arrayContaining(['FAIL src/screens/AgentScreen.test.tsx', '1', 'Falló', '✕']));
+  const failedIcon = nodes('Text').find((node) => node.children.join('') === '✕');
+  expect(Object.assign({}, ...failedIcon?.props.style).backgroundColor).toMatch(/^#[\da-f]{6}$/i);
   press('Volver');
   expect(labels()).toContain('Tareas · 1');
   expect(labels()).not.toContain('Código de salida');
+  expect(labels()).not.toContain('Subagentes · 2');
 });
 
 test('the Spanish panel uses Tareas, including the empty state', () => {
   const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} />));
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} group="jobs" />));
   expect(labels()).toEqual(expect.arrayContaining(['Tareas · 0', 'No hay tareas.']));
   expect(labels().join(' ')).not.toMatch(/jobs/i);
 });
@@ -139,8 +142,8 @@ test('iOS camera permission explains desktop QR pairing in Spanish by default', 
 test('uses the app language for English headings, status and simulated copy', () => {
   setLanguage('en');
   const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<ActivityPanel activity={activity} />));
-  expect(labels()).toEqual(expect.arrayContaining([
-    'Subagents · 2', 'Jobs · 1', 'Simulated', 'Running', 'Done',
-  ]));
+  act(() => root.render(<ActivityPanel activity={activity} group="subagents" />));
+  expect(labels()).toEqual(expect.arrayContaining(['Subagents · 2', 'Simulated', 'Running', 'Done']));
+  act(() => root.render(<ActivityPanel activity={activity} group="jobs" />));
+  expect(labels()).toEqual(expect.arrayContaining(['Jobs · 1', 'Simulated', 'Running']));
 });

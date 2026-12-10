@@ -15,7 +15,7 @@ jest.mock('react', () => ({ ...jest.requireActual('react'), useCallback: jest.fn
   useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn() }));
 jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Pressable: 'Pressable', ScrollView: 'ScrollView',
   Text: 'Text', TextInput: 'TextInput', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
-  Animated: { View: 'AnimatedView' },
+  Animated: { View: 'AnimatedView' }, Keyboard: { isVisible: () => false },
   AppState: { addEventListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: jest.fn(() => ({ remove() {} })) },
   StyleSheet: { create: (styles: unknown) => styles } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
@@ -358,6 +358,19 @@ test('resuming from agent history opens the resumed agent above history', async 
     expect(desktop().selectedHistory).toBeUndefined();
     desktop().onBack();
     expect(desktop().selectedHistory).toMatchObject({ workspace, generation: 1 });
+  } finally {
+    if (typeof disconnect === 'function') disconnect();
+  }
+});
+
+test('Inicio from a resumed agent returns to desktop home instead of the preceding history route', async () => {
+  const { desktop, disconnect } = await openHistoryFromAgent();
+  try {
+    desktop().selectedHistory!.onResume({ id: 'resumed', title: session.title });
+    expect(desktop().selectedAgent?.id).toBe('resumed');
+    desktop().onBack('home');
+    expect(desktop().selectedAgent).toBeUndefined();
+    expect(desktop().selectedHistory).toBeUndefined();
   } finally {
     if (typeof disconnect === 'function') disconnect();
   }

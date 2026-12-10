@@ -20,8 +20,8 @@ export function UsageBar({ percent }: { percent: number }) {
   );
 }
 
-export function PreviewSheet({ title, onClose, closingDisabled, children }: {
-  title: string; onClose: () => void; closingDisabled?: boolean; children: ReactNode;
+export function ComposerSheet({ title, onClose, closingDisabled, simulated, children }: {
+  title: string; onClose: () => void; closingDisabled?: boolean; simulated?: boolean; children: ReactNode;
 }) {
   const wide = useWideLayout();
   const close = composerCopy().close;
@@ -37,7 +37,7 @@ export function PreviewSheet({ title, onClose, closingDisabled, children }: {
               <Text accessibilityRole="header" style={[styles.heading, styles.title]}>{title}</Text>
               <Button title={close} variant="ghost" disabled={closingDisabled} onPress={onClose} />
             </View>
-            <SimulatedChip />
+            {simulated && <SimulatedChip />}
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
               {children}
             </ScrollView>

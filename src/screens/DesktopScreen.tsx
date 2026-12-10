@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Keyboard, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
@@ -39,7 +39,7 @@ type Props = DrawerOpener & {
   showAccount?: boolean;
   onAccount?: () => void;
   onCloseDrawer?: () => void;
-  onBack: () => void;
+  onBack: (destination?: 'home') => void;
   onDesktops?: () => void;
   onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
   onHistory?: (workspace: Pick<Workspace, 'id' | 'name'> | undefined, generation: number) => void;
@@ -54,6 +54,7 @@ export function DesktopScreen({
   const [loadFailed, setLoadFailed] = useState(false);
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
+  const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
   const generation = connection.generation;
   const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
   const agentWorkspace = selectedAgent && workspaces?.find(({ tabs }) =>
@@ -64,6 +65,12 @@ export function DesktopScreen({
   useLayoutEffect(() => {
     if (agent) seenAgent.current = selectedAgent;
   }, [agent, selectedAgent]);
+
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   useEffect(() => {
     setInventory(undefined);
@@ -117,8 +124,8 @@ export function DesktopScreen({
   if (shown.page !== page) {
     const previous = tabOrder.indexOf(shown.page as ShellTab);
     const next = tabOrder.indexOf(page as ShellTab);
-    // An agent opens from the right and closes back to the left; tabs follow their order in the menu.
-    setShown({ page, from: next === -1 ? 1 : previous === -1 ? -1 : next > previous ? 1 : -1 });
+    // An agent opens from the right and uses Inicio's position when choosing a menu tab.
+    setShown({ page, from: next === -1 || next > Math.max(0, previous) ? 1 : -1 });
   }
 
   function selectWorkspace(id: string) {
@@ -142,6 +149,7 @@ export function DesktopScreen({
   }
 
   function selectTab(tab: ShellTab) {
+    if (selectedAgent && tab === 'home') { onBack('home'); return; }
     if (tab === shellTab) return;
     if (tab === 'account') onAccount?.();
     else if (tab === 'desktops') onDesktops?.();
@@ -157,14 +165,12 @@ export function DesktopScreen({
     content = (
       <AgentScreen
         onOpenDrawer={onOpenDrawer}
-        key={selectedAgent.id} agentId={selectedAgent.id} title={agent?.title ?? selectedAgent.title}
+        key={selectedAgent.id} agentId={selectedAgent.id}
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
-        desktopName={name} workspace={agentWorkspace} onOpen={openAgent}
-        onHistory={onHistory && (() => onHistory(currentWorkspace && { id: currentWorkspace.id, name: currentWorkspace.name }, generation))}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
-        status={status} connection={connection} listen={listen} onBack={onBack}
+        status={status} connection={connection} listen={listen}
       />
     );
   } else if (showAccount) {
@@ -184,7 +190,7 @@ export function DesktopScreen({
     content = reason || !workspace || !workspaces ? (
       <ScrollView contentContainerStyle={desktopStyles.content}>
         <Glass style={desktopStyles.card}>
-          <Button variant="ghost" title={strings.back} onPress={onBack} />
+          <Button variant="ghost" title={strings.back} onPress={() => onBack()} />
           <Text accessibilityRole="header" style={styles.heading}>{strings.history}</Text>
           <Text accessibilityLiveRegion="polite" style={styles.notice}>{reason}</Text>
         </Glass>
@@ -207,7 +213,7 @@ export function DesktopScreen({
         <View style={[desktopStyles.frame, desktopStyles.clip]}>
           <SlideIn key={page} from={shown.page === page ? shown.from : 1}>{content}</SlideIn>
         </View>
-        {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
+        {!keyboardVisible && <TabBar active={selectedAgent ? 'home' : shellTab} onSelect={selectTab} />}
       </View>
       {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
         currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}

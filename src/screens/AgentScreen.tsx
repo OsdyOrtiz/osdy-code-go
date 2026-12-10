@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
   type FlatListProps, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { useActivity } from '../features/activity';
-import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
+import { AttachmentTray, ComposerBar, ComposerCapsule, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
+import { TodoIsland } from '../features/todos';
 import { createActivitySource } from '../preview/activity';
-import type { Agent, Dialog, Item, ItemStatus, Workspace } from '../protocol';
+import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { Badge } from '../ui/Brand';
@@ -16,7 +16,8 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, spacing, typeSize } from '../ui/theme';
+import { useWideLayout } from '../ui/useWideLayout';
 import { AgentPanel } from './AgentPanel';
 import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
@@ -27,11 +28,6 @@ import type { DrawerOpener } from './WorkspaceDrawer';
 
 type Props = DrawerOpener & {
   agentId: string;
-  title: string;
-  desktopName?: string;
-  workspace?: Pick<Workspace, 'name' | 'tabs'>;
-  onHistory?: () => void;
-  onOpen?: (agent: Pick<Agent, 'id' | 'title'>) => void;
   gone: boolean;
   agent?: Agent;
   inventoryGeneration?: number;
@@ -41,7 +37,6 @@ type Props = DrawerOpener & {
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
-  onBack: () => void;
 };
 
 const lightTones: Record<Agent['light'], ChipTone> = {
@@ -53,8 +48,8 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 }
 
 export function AgentScreen({
-  agentId, title, desktopName, workspace, onHistory, onOpen, gone, agent, inventoryGeneration,
-  dialog, dialogGeneration, onDropDialog, status, connection, listen, onBack, onOpenDrawer,
+  agentId, gone, agent, inventoryGeneration,
+  dialog, dialogGeneration, onDropDialog, status, connection, listen, onOpenDrawer,
 }: Props) {
   const [transcript, setTranscript] = useState<Transcript>();
   const [problem, setProblem] = useState<'agentGone' | 'subscribeFailed'>();
@@ -67,6 +62,8 @@ export function AgentScreen({
   const [hint, setHint] = useState(0);
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const wide = useWideLayout();
   const [activitySource] = useState(createActivitySource);
   const activity = useActivity(activitySource);
   const composer = useComposerPreview();
@@ -160,180 +157,115 @@ export function AgentScreen({
   }
 
   const showConversation = !gone && problem !== 'agentGone';
-  const subtitle = [workspace?.name, desktopName].filter(Boolean).join(' · ');
-
-  function openSession(next: Agent) {
-    if (available && generation === connection.generation && next.id !== agentId) {
-      onOpen?.({ id: next.id, title: next.title });
-    }
-  }
-
-  const light = currentAgent?.light;
-  const stateLabel = currentAgent?.state === 'starting' ? strings.startingTab :
-    currentAgent?.state === 'failed' ? strings.itemStatus.failed :
-    light === 'working' ? `${strings.light.working}…` : light && strings.light[light];
-  const summary = (
-    <View style={consoleStyles.stateSummary}>
-      {stateLabel && <>
-        <View style={[consoleStyles.dot, { backgroundColor: currentAgent?.state === 'failed' ? colors.danger :
-          light === 'needs_you' ? colors.warn : light === 'idle' ? colors.faint : colors.accent }]} />
-        <Text numberOfLines={1} style={consoleStyles.stateText}>{stateLabel}</Text>
-      </>}
-      {!!subtitle && <Text numberOfLines={1} style={[consoleStyles.meta, consoleStyles.flex]}>
-        {stateLabel ? `· ${subtitle}` : subtitle}
-      </Text>}
-    </View>
-  );
+  const fullComposer = wide || editing || !!draft || composer.attachments.length > 0;
+  const promptHint = running ? strings.steerPlaceholder : promptHints[hint];
+  const commandNotice = commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>;
+  const composerControls = {
+    model: composer.selection.model, effort: composer.selection.effort,
+    attaching: composer.attaching, onAttach: composer.attach,
+    onModelPress: () => composer.setSheet('model'),
+  };
 
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
       <View style={consoleStyles.header}>
         <View style={consoleStyles.headerRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.back}
-            onPress={onBack} style={consoleStyles.iconButton}>
-            <Icon name="left" size={20} />
-          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
             disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
             onPress={onOpenDrawer} style={consoleStyles.workspaceChip}>
             <Badge size={26} />
             <Icon name="menu" size={14} color={colors.muted} />
           </Pressable>
-          <View style={consoleStyles.tabStrip}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-              contentContainerStyle={consoleStyles.tabs} accessibilityRole="tablist">
-              {workspace?.tabs.length ? workspace.tabs.map((tab) => {
-                const selectedAgent = tab.agents.find((entry) => entry.id === agentId);
-                const next = selectedAgent ?? tab.agents[0];
-                const disabled = !available || !tab.started || !next || !onOpen;
-                return (
-                  <Pressable key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.title}
-                    accessibilityHint={next ? strings.light[next.light] : tab.started ? undefined : strings.notStarted}
-                    accessibilityState={{ selected: !!selectedAgent, disabled }} disabled={disabled}
-                    onPress={() => { if (next) openSession(next); }}
-                    style={[consoleStyles.tab, selectedAgent && consoleStyles.selectedTab]}>
-                    <TabMarker light={next?.light} />
-                    <Text numberOfLines={1} style={[consoleStyles.tabTitle, selectedAgent && consoleStyles.selectedTitle]}>
-                      {tab.title}
-                    </Text>
-                  </Pressable>
-                );
-              }) : <Text accessibilityRole="header" numberOfLines={1} style={consoleStyles.selectedTitle}>{title}</Text>}
-            </ScrollView>
-            {workspace && workspace.tabs.length > 2 && <View pointerEvents="none" style={consoleStyles.fade}>
-              <Svg width={14} height="100%" accessible={false}>
-                <Defs>
-                  <LinearGradient id="tab-fade" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <Stop offset="0" stopColor={colors.window} stopOpacity={0} />
-                    <Stop offset="1" stopColor={colors.window} />
-                  </LinearGradient>
-                </Defs>
-                <Rect width={14} height="100%" fill="url(#tab-fade)" />
-              </Svg>
-            </View>}
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.newSession}
-            accessibilityHint={strings.newSessionOnDesktop} disabled accessibilityState={{ disabled: true }}
-            style={[consoleStyles.iconButton, consoleStyles.add]}>
-            <Icon name="plus" size={20} />
-          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
             accessibilityState={{ expanded: panelOpen }} onPress={() => setPanelOpen(true)} style={consoleStyles.iconButton}>
             <Icon name="grid" size={20} />
           </Pressable>
         </View>
-        <View style={consoleStyles.subbar}>
-          {ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
-            connection={connection} generation={generation} summary={summary} /> : summary}
-        </View>
         {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       </View>
-      <View style={consoleStyles.columns}>
-        <View style={consoleStyles.conversation}>
-          {showConversation && (
-            <View style={consoleStyles.transcript}>
-              <FlatList
-                ref={list}
-                data={items}
-                onViewableItemsChanged={onViewableItemsChanged}
-                contentContainerStyle={consoleStyles.transcriptContent}
-                keyExtractor={(_, index) => `${transcript?.epoch}:${(transcript?.omitted ?? 0) + index}`}
-                renderItem={({ item }) => <ItemRow item={item} />}
-                ListEmptyComponent={!notice ? (
-                  <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
-                ) : undefined}
-                scrollEventThrottle={16}
-                onScroll={(event) => { if (userScrolling.current) trackBottom(event); }}
-                onScrollBeginDrag={() => { userScrolling.current = true; }}
-                onMomentumScrollBegin={() => { userScrolling.current = true; }}
-                onScrollEndDrag={(event) => { trackBottom(event); userScrolling.current = false; }}
-                onMomentumScrollEnd={(event) => { trackBottom(event); userScrolling.current = false; }}
-                onContentSizeChange={() => {
-                  if (atBottom.current && !userScrolling.current) list.current?.scrollToEnd({ animated: false });
-                }}
-              />
-              {marks.length > 0 && <View pointerEvents="none" accessible={false}
-                importantForAccessibility="no-hide-descendants" style={consoleStyles.rail}>
-                {marks.map((mark) => <View key={mark} testID="message-rail-mark" style={[
-                  consoleStyles.railMark, { top: `${100 * (mark / lastItemIndex)}%` },
-                  mark === currentMark && consoleStyles.currentMark,
-                ]} />)}
-              </View>}
-            </View>
-          )}
-          {available && dialog && dialogGeneration === generation && <DialogCard
-            key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
-            agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
-            onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
-          />}
-          {showConversation && (
-            <>
-              <Glass style={consoleStyles.composer}>
-                <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
-                <TextInput
-                  accessibilityLabel={strings.promptPlaceholder}
-                  placeholder={running ? strings.steerPlaceholder : promptHints[hint]}
-                  style={consoleStyles.input} placeholderTextColor={colors.muted} multiline
-                  value={draft} editable={ready && !sending} onChangeText={setDraft}
-                />
-                <ComposerBar model={composer.selection.model} effort={composer.selection.effort}
-                  context={composer.context} attaching={composer.attaching} onAttach={composer.attach}
-                  onModelPress={() => composer.setSheet('model')} onEffortPress={() => composer.setSheet('model')}
-                  onContextPress={() => composer.setSheet('context')}
-                  send={(
-                    <View style={consoleStyles.actions}>
-                      {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
-                        icon={(color) => <Icon name="stop" size={21} color={color} />}
-                        onPress={() => void command('stop')} />}
-                      {(!running || !!draft) &&
-                        <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
-                          icon={(color) => <Icon name="up" size={21} color={color} />}
-                          onPress={() => void command('prompt')} />}
-                    </View>
-                  )} />
-                {commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>}
-              </Glass>
-            </>
-          )}
-        </View>
+      <View style={consoleStyles.conversation}>
+        {showConversation && (
+          <View style={consoleStyles.transcript}>
+            <FlatList
+              ref={list}
+              data={items}
+              onViewableItemsChanged={onViewableItemsChanged}
+              contentContainerStyle={consoleStyles.transcriptContent}
+              keyExtractor={(_, index) => `${transcript?.epoch}:${(transcript?.omitted ?? 0) + index}`}
+              renderItem={({ item }) => <ItemRow item={item} />}
+              ListEmptyComponent={!notice ? (
+                <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
+              ) : undefined}
+              scrollEventThrottle={16}
+              onScroll={(event) => { if (userScrolling.current) trackBottom(event); }}
+              onScrollBeginDrag={() => { userScrolling.current = true; }}
+              onMomentumScrollBegin={() => { userScrolling.current = true; }}
+              onScrollEndDrag={(event) => { trackBottom(event); userScrolling.current = false; }}
+              onMomentumScrollEnd={(event) => { trackBottom(event); userScrolling.current = false; }}
+              onContentSizeChange={() => {
+                if (atBottom.current && !userScrolling.current) list.current?.scrollToEnd({ animated: false });
+              }}
+            />
+            {marks.length > 0 && <View pointerEvents="none" accessible={false}
+              importantForAccessibility="no-hide-descendants" style={consoleStyles.rail}>
+              {marks.map((mark) => <View key={mark} testID="message-rail-mark" style={[
+                consoleStyles.railMark, { top: `${100 * (mark / lastItemIndex)}%` },
+                mark === currentMark && consoleStyles.currentMark,
+              ]} />)}
+            </View>}
+            <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland /></View>
+          </View>
+        )}
+        {available && dialog && dialogGeneration === generation && <DialogCard
+          key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
+          agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
+          onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
+        />}
+        {showConversation && (fullComposer ? (
+          <Glass style={consoleStyles.composer}>
+            <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
+            <TextInput
+              accessibilityLabel={strings.promptPlaceholder}
+              placeholder={promptHint} autoFocus={editing}
+              onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+              style={consoleStyles.input} placeholderTextColor={colors.muted} multiline
+              value={draft} editable={ready && !sending} onChangeText={setDraft}
+            />
+            <ComposerBar {...composerControls} context={composer.context}
+              onContextPress={() => composer.setSheet('context')}
+              permission={ready ? <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
+                connection={connection} generation={generation} /> : undefined}
+              send={(
+                <View style={consoleStyles.actions}>
+                  {running && <IconButton title={strings.stop} variant="stop" disabled={!available || stopping}
+                    icon={(color) => <Icon name="stop" size={21} color={color} />}
+                    onPress={() => void command('stop')} />}
+                  {(!running || !!draft) &&
+                    <IconButton title={running ? strings.steer : strings.send} variant="send" disabled={!ready || sending || !draft}
+                      icon={(color) => <Icon name="up" size={21} color={color} />}
+                      onPress={() => void command('prompt')} />}
+                </View>
+              )} />
+            {commandNotice}
+          </Glass>
+        ) : (
+          <View style={consoleStyles.capsule}>
+            <ComposerCapsule {...composerControls} placeholder={strings.promptPlaceholder} onExpand={() => setEditing(true)} />
+            {commandNotice}
+          </View>
+        ))}
       </View>
       <ModelEffortSheet visible={composer.sheet === 'model'} models={composer.models} efforts={composer.efforts}
         selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)} />
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
-      {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)}
-        onHistory={onHistory && (() => { setPanelOpen(false); onHistory(); })} />}
+      {panelOpen && <AgentPanel activity={activity} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );
 }
 
 const teal = '#7dcfff';
-
-function TabMarker({ light }: { light?: Agent['light'] }) {
-  if (!light || light === 'idle') return <Icon name="paw" size={14} color={colors.faint} />;
-  return <View style={[consoleStyles.dot, { backgroundColor: light === 'needs_you' ? colors.warn : colors.accent }]} />;
-}
 
 function Thought({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -409,7 +341,8 @@ function Step({ name, subject, detail, detailLabel, status, output, durationMs, 
 function ItemRow({ item }: { item: Item }) {
   return (
     <View style={[styles.stack, item.kind === 'user' && consoleStyles.userBubble,
-      item.kind === 'assistant' && consoleStyles.assistant, item.kind === 'notice' && consoleStyles.notice]}>
+      (item.kind === 'assistant' || item.kind === 'message') && consoleStyles.assistantBubble,
+      item.kind === 'notice' && consoleStyles.notice]}>
       {item.kind === 'assistant' && item.streaming && <View style={consoleStyles.liveLine} />}
       <ItemBody item={item} />
       {item.truncated === true && <Text style={styles.notice}>{strings.cut}</Text>}
@@ -460,36 +393,23 @@ function ItemBody({ item }: { item: Item }) {
 const consoleStyles = StyleSheet.create({
   screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
   header: { backgroundColor: colors.window },
-  headerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 4, gap: 4 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingTop: 4 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   workspaceChip: { minWidth: 48, height: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4,
     paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.raised,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
-  tabStrip: { flex: 1, minWidth: 0 },
-  tabs: { gap: 6, padding: 2, alignItems: 'center' },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 44, height: 40, maxWidth: 104,
-    paddingHorizontal: 8, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent' },
-  tabTitle: { flexShrink: 1, color: colors.muted, ...font.regular, fontSize: 12.5 },
-  selectedTitle: { color: colors.fg, fontSize: 12.5, ...font.semibold },
-  selectedTab: { backgroundColor: colors.popover, borderColor: colors.glassBorder,
-    boxShadow: '0px 2px 8px rgba(0,0,0,0.35)' },
-  fade: { position: 'absolute', right: 0, top: 0, bottom: 0 },
-  add: { opacity: 0.45 },
-  subbar: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder },
-  stateSummary: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
-  stateText: { color: colors.accent, ...font.regular, fontSize: typeSize.caption, flexShrink: 1 },
-  dot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
   flex: { flex: 1, minWidth: 0 },
-  columns: { flex: 1, minHeight: 0, flexDirection: 'row' },
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
-  transcriptContent: { paddingTop: 8, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
+  todoOverlay: { position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 },
+  // Reserve the resting island's 38 dp only; the expanded list floats over the transcript.
+  transcriptContent: { paddingTop: 54, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
   railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
     backgroundColor: colors.popover, boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
+  capsule: { marginHorizontal: 12, marginBottom: 12, gap: spacing.xs },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
@@ -499,7 +419,10 @@ const consoleStyles = StyleSheet.create({
     backgroundColor: colors.raised, borderTopLeftRadius: 16, borderTopRightRadius: 16,
     borderBottomRightRadius: 6, borderBottomLeftRadius: 16,
   },
-  assistant: { paddingLeft: 12 },
+  assistantBubble: {
+    alignSelf: 'flex-start', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
+    backgroundColor: colors.surface, borderRadius: 16, borderBottomLeftRadius: 6,
+  },
   liveLine: { position: 'absolute', left: 0, top: 4, bottom: 4, width: 2, borderRadius: 2, backgroundColor: '#f7768e' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
   thinking: { color: colors.muted, fontSize: 13, ...font.italic },

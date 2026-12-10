@@ -1,6 +1,7 @@
 import { PermissionStatus, useCameraPermissions } from 'expo-camera';
 import { useFonts } from 'expo-font';
 import { act, Fragment, useState } from 'react';
+import { Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import type { Connection } from '../../connection';
@@ -8,6 +9,7 @@ import { AppSettingsProvider } from '../../features/account';
 import type { Agent, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
 import { setLanguage, strings } from '../../strings';
+import { colors } from '../../ui/theme';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
@@ -33,6 +35,7 @@ let mockWidth = 392;
 jest.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: jest.fn() }) },
   BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
+  Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
   FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
@@ -100,16 +103,15 @@ function closeSheet() {
   expect(nodes('Modal')).toHaveLength(0);
 }
 const advance = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-function renderAgent(current = agent) {
-  const drawer = { onOpenDrawer };
-  act(() => root.render(<AgentScreen {...drawer} agentId={current.id} title={current.title} agent={current}
-    desktopName="Desktop" workspace={workspace} inventoryGeneration={generation} gone={false}
-    status="connected" connection={connection} listen={listen} onBack={onBack}
-    onDropDialog={onDropDialog} onOpen={onOpen} />));
+function renderAgent(current = agent, gone = false) {
+  act(() => root.render(<AgentScreen onOpenDrawer={onOpenDrawer} agentId={current.id} agent={current}
+    inventoryGeneration={generation} gone={gone} status="connected" connection={connection}
+    listen={listen} onDropDialog={onDropDialog} />));
 }
 
+const promptInput = () => nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder);
 function typePrompt(text: string) {
-  const input = nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder);
+  const input = promptInput();
   expect(input?.props.editable).toBe(true);
   act(() => input!.props.onChangeText(text));
 }
@@ -125,11 +127,11 @@ test('cover preview sheets and attachments stay local; steer and stop still send
   press('Adjuntar archivo (Simulado)');
   await advance(250);
 
-  press('Modelo: gpt-5.5');
+  press('Modelo: gpt-5.5 · Medio');
   expect(texts()).toContain('Modelo y esfuerzo');
   press('gpt-5.4-mini · Simulado');
   closeSheet();
-  press('Esfuerzo: Medio');
+  press('Modelo: gpt-5.4-mini · Medio');
   expect(texts()).toContain('Modelo y esfuerzo');
   press('Alto');
   closeSheet();
@@ -164,70 +166,110 @@ test('cover preview sheets and attachments stay local; steer and stop still send
 const closePanel = () => act(() => nodes('Pressable')
   .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
 
-test('the chat has no activity pill or account switcher; the header opens the agent panel', async () => {
-  const onHistory = jest.fn();
-  act(() => root.render(<AgentScreen onOpenDrawer={onOpenDrawer} agentId={agent.id} title={agent.title} agent={agent}
-    desktopName="Desktop" workspace={workspace} inventoryGeneration={generation} gone={false}
-    status="connected" connection={connection} listen={listen} onBack={onBack}
-    onDropDialog={onDropDialog} onOpen={onOpen} onHistory={onHistory} />));
+test('the panel shows one section at a time, without session history', async () => {
+  renderAgent();
   expect(texts()).not.toContain('2 subagentes · 1 tarea');
   expect(nodes('Pressable').some((node) => String(node.props.accessibilityLabel).startsWith('Cambiar de perfil'))).toBe(false);
   expect(texts()).not.toContain(strings.agentPanel);
 
   press(strings.openAgentPanel);
-  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, strings.sessionHistory, 'Subagentes · 2', 'Tareas · 1',
-    strings.projectFolders, 'src', `${strings.gitChanges} · 3`, 'src/screens/AgentScreen.tsx']));
+  expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
+  expect(texts()).not.toContain('Tareas · 1');
+  expect(texts()).not.toContain(strings.projectFolders);
+  expect(texts()).not.toContain('Historial de sesiones');
   await advance(1000);
   expect(texts()).toContain('1:03');
   press('explore · src/screens');
   expect(texts()).toContain('Último paso');
-  closePanel();
-  expect(texts()).not.toContain(strings.agentPanel);
 
-  press(strings.openAgentPanel);
-  press(strings.sessionHistory);
-  expect(onHistory).toHaveBeenCalledTimes(1);
+  press('Tareas');
+  expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'npm test']));
+  expect(texts()).not.toContain('Subagentes · 2');
+  press('Carpetas');
+  expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
+  expect(texts()).not.toContain('npm test');
+  press('Git');
+  expect(texts()).toEqual(expect.arrayContaining([`${strings.gitChanges} · 3`, 'src/screens/AgentScreen.tsx']));
+  expect(texts()).not.toContain(strings.projectFolders);
+  closePanel();
   expect(texts()).not.toContain(strings.agentPanel);
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test('unfolded at 600 dp the conversation keeps the full width and the panel stays hidden until opened', () => {
+test('unfolded at 600 dp the full composer is available and does not collapse on blur', () => {
   mockWidth = 600;
   renderAgent();
-  expect(texts()).not.toContain('Subagentes · 2');
-  press(strings.openAgentPanel);
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'npm test', strings.projectFolders]));
-  closePanel();
+  expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.promptPlaceholder)).toBe(false);
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.currentMode(strings.mode.normal))).toBe(true);
+  act(() => promptInput()!.props.onFocus());
+  act(() => promptInput()!.props.onBlur());
+  expect(promptInput()).toBeDefined();
   expect(texts()).not.toContain('Subagentes · 2');
 });
 
-test('the phone session shows the workspace tabs, opens the drawer, and cannot create tabs', () => {
+test('the agent header only offers the workspace drawer and panel, but keeps real notices', () => {
   renderAgent();
-  const tab = (label: string) => nodes('Pressable').find((node) => node.props.accessibilityRole === 'tab' &&
-    node.props.accessibilityLabel === label);
-  expect(tab('Primera')?.props.accessibilityState.selected).toBe(true);
-  expect(tab('Segunda')?.props.accessibilityState.selected).toBe(false);
-  press('Segunda');
-  expect(onOpen).toHaveBeenCalledWith({ id: other.id, title: other.title });
+  const labels = nodes('Pressable').map((node) => node.props.accessibilityLabel);
+  expect(labels).toEqual(expect.arrayContaining([strings.switchWorkspace, strings.openAgentPanel]));
+  for (const label of [strings.back, 'Primera', 'Segunda', strings.newSession, strings.currentMode(strings.mode.normal)]) {
+    expect(labels).not.toContain(label);
+  }
+  expect(nodes('ScrollView').some((node) => node.props.accessibilityRole === 'tablist')).toBe(false);
+  for (const line of [agent.title, `${strings.light.working}…`, '· Proyecto · Desktop']) expect(texts()).not.toContain(line);
   press(strings.switchWorkspace);
   expect(onOpenDrawer).toHaveBeenCalledTimes(1);
-  const add = nodes('Pressable').find((node) => node.props.accessibilityLabel === strings.newSession);
-  expect(add?.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true },
-    accessibilityHint: strings.newSessionOnDesktop });
-  expect(add?.props.onPress).toBeUndefined();
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+  renderAgent(agent, true);
+  expect(texts()).toContain(strings.agentGone);
+});
+
+test('the folded composer expands and focuses, and collapses on blur only with no draft or attachments', async () => {
+  mockWidth = 599;
+  renderAgent();
+  const showPermission = () => nodes('Pressable').some((node) =>
+    node.props.accessibilityLabel === strings.currentMode(strings.mode.normal));
+  expect(promptInput()).toBeUndefined();
+  expect(showPermission()).toBe(false);
+  press(strings.promptPlaceholder);
+  expect(promptInput()?.props).toMatchObject({ autoFocus: true, editable: true, value: '' });
+  expect(showPermission()).toBe(true);
+  act(() => promptInput()!.props.onBlur());
+  expect(promptInput()).toBeUndefined();
+  expect(showPermission()).toBe(false);
+
+  press(strings.promptPlaceholder);
+  typePrompt('borrador');
+  act(() => promptInput()!.props.onBlur());
+  expect(promptInput()?.props.value).toBe('borrador');
+  press('Adjuntar archivo (Simulado)');
+  await advance(250);
+  typePrompt('');
+  expect(promptInput()).toBeDefined();
+  expect(texts()).toContain('ejemplo.txt');
+  press('Quitar ejemplo.txt');
+  expect(promptInput()).toBeUndefined();
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
-test('the subbar uses the inventory light rather than the running flag', () => {
+test('the simulated todo island floats above the transcript and expands', () => {
   renderAgent();
-  expect(texts()).toEqual(expect.arrayContaining([`${strings.light.working}…`, '· Proyecto · Desktop']));
-  renderAgent({ ...agent, light: 'needs_you' });
-  expect(texts()).toContain(strings.light.needs_you);
-  expect(texts()).not.toContain(`${strings.light.working}…`);
+  const island = nodes('View').find((node) => node.props.style?.position === 'absolute' &&
+    node.props.pointerEvents === 'box-none' &&
+    node.queryAll((child) => child.props.accessibilityLabel === 'Tareas 1 de 4').length === 1);
+  expect(island).toBeDefined();
+  expect(island?.queryAll((node) => node.type === 'FlatList')).toHaveLength(0);
+  expect(nodes('FlatList')).toHaveLength(1);
+  expect(texts()).toContain('Simulado');
+  press('Tareas 1 de 4');
+  expect(texts()).toContain('Actualizar la vista de conversación');
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
 test('the idle prompt hint rotates without altering the draft; steering retains its hint', async () => {
+  mockWidth = 600;
   renderAgent(other);
   const input = () => nodes('TextInput').find((node) => node.props.accessibilityLabel === strings.promptPlaceholder)?.props;
   expect(input()?.placeholder).toBe(strings.promptPlaceholder);
@@ -249,6 +291,7 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
     { kind: 'tool', callId: '1', name: 'Read', args: '{"file_path":"src/a.ts"}', status: 'done', output: 'Some text', durationMs: 240 },
     { kind: 'shell', command: 'npm test', status: 'running', output: 'Testing…' },
     { kind: 'future_item' },
+    { kind: 'message', text: 'Reply' },
     { kind: 'user', text: 'Second prompt' },
     ...(['error', 'warning', 'info'] as const).map((severity) =>
       ({ kind: 'notice', severity, text: `Transcript ${severity}` })),
@@ -268,7 +311,14 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
   const textStyle = (value: string) => nodes('Text').find((node) => node.children.join('') === value)?.props.style;
   expect(nodes('View').some((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
     node.queryAll((child) => child.props.accessibilityLabel === strings.userMessage(items[0].text!)).length === 1)).toBe(true);
-  expect(nodes('View').some((node) => [node.props.style].flat().some((style) => style?.backgroundColor === '#f7768e'))).toBe(true);
+  const leftBubble = (value: string) => nodes('View').find((node) =>
+    [node.props.style].flat().some((style) => style?.alignSelf === 'flex-start' && style?.maxWidth === '86%' &&
+      style?.backgroundColor === colors.surface) &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === value).length === 1);
+  expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(1);
+  expect(leftBubble('Reply')).toBeDefined();
+  expect(leftBubble('Read')).toBeUndefined();
+  expect(leftBubble(strings.shell)).toBeUndefined();
   expect(texts()).toEqual(expect.arrayContaining(['Reading it now', 'Read', 'src/a.ts', strings.durationMs(240),
     'npm test', 'Testing…', strings.unsupportedItem]));
   expect(texts()).toEqual(expect.arrayContaining((['error', 'warning', 'info'] as const)
@@ -281,21 +331,21 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
     ['unsubscribe', { agentId: agent.id }, { generation }]]);
 });
 
-test('an idle agent still sends the prompt and Back uses the existing callback', async () => {
+test('an idle agent still sends the prompt', async () => {
   renderAgent(other);
+  press(strings.promptPlaceholder);
   typePrompt('hola');
   press(strings.send);
   await act(async () => {});
-  press(strings.back);
-  expect(onBack).toHaveBeenCalledTimes(1);
   expect(request.mock.calls).toEqual([
     ['subscribe', { agentId: other.id }, { generation }],
     ['prompt', { agentId: other.id, text: 'hola' }, { generation }],
   ]);
 });
 
-test('the permission choice in the subbar still uses the desktop request', async () => {
+test('the permission choice in the composer still uses the desktop request', async () => {
   renderAgent();
+  press(strings.promptPlaceholder);
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
   press(strings.currentMode(strings.mode.normal));
   press(strings.mode.auto);
@@ -579,6 +629,37 @@ test('the bottom tabs switch between Inicio, Historial, and Escritorios', async 
   expect(desktopsContent).toHaveBeenLastCalledWith(2);
   press('Inicio');
   expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('the bottom tabs are available from an agent and hide while the keyboard is visible', async () => {
+  const onHistory = jest.fn();
+  const onDesktops = jest.fn();
+  const onAccount = jest.fn();
+  const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
+    selectedAgent: agent, onDropDialog, onBack, onOpen, onHistory, onDesktops, onAccount };
+  const first = { ...workspace, id: 'first-workspace', name: 'Another workspace', tabs: [] };
+  request.mockResolvedValue({ workspaces: [first, workspace] });
+  await act(async () => root.render(<DesktopScreen {...props} />));
+  const tabs = () => nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab');
+  expect(tabs().map((node) => [node.props.accessibilityLabel, node.props.accessibilityState.selected]))
+    .toEqual([['Inicio', true], ['Historial', false], ['Escritorios', false], ['Cuenta', false]]);
+  const emitKeyboard = (name: KeyboardEventName) => {
+    const event = jest.mocked(Keyboard.addListener).mock.calls.find(([eventName]) => eventName === name);
+    expect(event).toBeDefined();
+    act(() => event![1]({} as KeyboardEvent));
+  };
+  emitKeyboard('keyboardDidShow');
+  expect(tabs()).toHaveLength(0);
+  emitKeyboard('keyboardDidHide');
+  expect(tabs()).toHaveLength(4);
+  press('Inicio');
+  press('Historial');
+  press('Escritorios');
+  press('Cuenta');
+  expect(onBack).toHaveBeenCalledWith('home');
+  expect(onHistory).toHaveBeenCalledWith({ id: workspace.id, name: workspace.name }, generation);
+  expect(onDesktops).toHaveBeenCalledTimes(1);
+  expect(onAccount).toHaveBeenCalledTimes(1);
 });
 
 test('the phone drawer can open a second idle agent in one started tab', async () => {

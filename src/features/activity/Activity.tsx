@@ -12,12 +12,6 @@ import { activityCopy } from './copy';
 export type ActivityGroup = keyof ActivitySnapshot;
 export type ActivitySelection = Pick<ActivityItem, 'kind' | 'id'>;
 
-export function selectedItem(activity: ActivitySnapshot, selection: ActivitySelection | null) {
-  if (!selection) return;
-  const group = selection.kind === 'subagent' ? activity.subagents : activity.jobs;
-  return group.find(({ id }) => id === selection.id);
-}
-
 function title(item: ActivityItem) {
   return item.kind === 'subagent' ? `${item.role} · ${item.name}` : item.command;
 }
@@ -122,19 +116,19 @@ function ActivitySection({ title, children }: { title: string; children: ReactNo
   );
 }
 
-export function ActivityPanel({ activity, embedded = false }: { activity: ActivitySnapshot; embedded?: boolean }) {
+export function ActivityPanel({ activity, group, embedded = false }: {
+  activity: ActivitySnapshot; group: ActivityGroup; embedded?: boolean;
+}) {
   const copy = activityCopy();
   const [selection, setSelection] = useState<ActivitySelection | null>(null);
-  const item = selectedItem(activity, selection);
+  const items = activity[group];
+  const item = items.find(({ id, kind }) => id === selection?.id && kind === selection.kind);
 
   const content = item ? <ActivityDetail item={item} onBack={() => setSelection(null)} /> : (
     <>
       <SimulatedChip />
-      <ActivitySection title={`${copy.groups.subagents} · ${activity.subagents.length}`}>
-        <ActivityRows group="subagents" items={activity.subagents} onSelect={setSelection} />
-      </ActivitySection>
-      <ActivitySection title={`${copy.groups.jobs} · ${activity.jobs.length}`}>
-        <ActivityRows group="jobs" items={activity.jobs} onSelect={setSelection} />
+      <ActivitySection title={`${copy.groups[group]} · ${items.length}`}>
+        <ActivityRows group={group} items={items} onSelect={setSelection} />
       </ActivitySection>
     </>
   );

@@ -4,7 +4,7 @@ import type { ComposerEffort, ComposerModel, ComposerSelection, ContextUsage, Qu
 import { Button } from '../../ui/Button';
 import { colors, font, radii, spacing } from '../../ui/theme';
 import { composerCopy } from './copy';
-import { PreviewSheet, SimulatedChip, UsageBar, textStyles } from './parts';
+import { ComposerSheet, SimulatedChip, UsageBar, textStyles } from './parts';
 
 export type ModelEffortSheetProps = {
   visible: boolean;
@@ -19,7 +19,7 @@ export function ModelEffortSheet({ visible, models, efforts, selection, onChange
   if (!visible) return null;
   const t = composerCopy();
   return (
-    <PreviewSheet title={t.modelEffort} onClose={onClose}>
+    <ComposerSheet title={t.modelEffort} onClose={onClose} simulated>
       <Text accessibilityRole="header" style={textStyles.label}>{t.model}</Text>
       {models.map(({ id, label }) => (
         <Choice key={id} label={`${label} · ${t.simulated}`} selected={id === selection.model}
@@ -32,7 +32,7 @@ export function ModelEffortSheet({ visible, models, efforts, selection, onChange
             onPress={() => onChange({ ...selection, effort })} />
         ))}
       </View>
-    </PreviewSheet>
+    </ComposerSheet>
   );
 }
 
@@ -70,7 +70,7 @@ function ContextDetails({ context, quota, onCompact, onClose }: Omit<ContextShee
   }
 
   return (
-    <PreviewSheet title={t.contextUsage} onClose={onClose} closingDisabled={phase === 'working'}>
+    <ComposerSheet title={t.contextUsage} onClose={onClose} closingDisabled={phase === 'working'} simulated>
       <Text style={styles.metric}>{`${context.percent}%`}</Text>
       <UsageBar percent={context.percent} />
       {[
@@ -100,7 +100,7 @@ function ContextDetails({ context, quota, onCompact, onClose }: Omit<ContextShee
         </>
       )}
       <QuotaMeter quota={quota} />
-    </PreviewSheet>
+    </ComposerSheet>
   );
 }
 

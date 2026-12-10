@@ -7,46 +7,90 @@ import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { composerCopy } from './copy';
 import { SimulatedChip } from './parts';
 
-export type ComposerBarProps = {
+type AttachProps = {
+  onAttach: () => void;
+  /** Disables the attach control while an attachment is being added. */
+  attaching?: boolean;
+};
+type ModelEffortProps = {
   model: string;
   effort: ComposerEffort;
-  context: ContextUsage;
-  onAttach: () => void;
-  attaching?: boolean;
+  /** Opens the shared model and effort sheet. */
   onModelPress: () => void;
-  onEffortPress: () => void;
+};
+
+/** Controls for the expanded editor; the caller owns the input and sheets. */
+export type ComposerBarProps = AttachProps & ModelEffortProps & {
+  context: ContextUsage;
   onContextPress: () => void;
+  /** Optional compact permission picker, without the header summary. */
+  permission?: ReactNode;
+  /** Caller-owned send, stop, or steer actions. */
   send: ReactNode;
 };
 
-export function ComposerBar({ model, effort, context, onAttach, attaching, onModelPress, onEffortPress,
-  onContextPress, send }: ComposerBarProps) {
+export function ComposerBar({ model, effort, context, onAttach, attaching, onModelPress,
+  onContextPress, permission, send }: ComposerBarProps) {
   const t = composerCopy();
-  const percent = `${context.percent}%`;
   return (
-    <View style={styles.strip}>
-      <Control label={`${attaching ? t.attaching : t.attach} (${t.simulated})`} onPress={onAttach} disabled={attaching}>
-        {attaching ? <Text style={styles.label} accessibilityLiveRegion="polite">…</Text> :
-          <Icon name="clip" size={20} color={colors.muted} />}
-      </Control>
-      <Control label={`${t.model}: ${model}`} onPress={onModelPress}>
-        <View style={styles.pill}>
-          <Text style={styles.pillText} numberOfLines={1}>{model}</Text>
-          <Icon name="down" size={12} color={colors.muted} />
-        </View>
-      </Control>
-      <Control label={`${t.effort}: ${t.efforts[effort]}`} onPress={onEffortPress}>
-        <View style={styles.pill}>
-          <Icon name="bolt" size={12} color={colors.muted} />
-          <Text style={styles.pillText} numberOfLines={1}>{t.efforts[effort]}</Text>
-        </View>
-      </Control>
-      <Control label={`${t.context}: ${percent}`} onPress={onContextPress}>
-        <ContextRing percent={context.percent} />
-      </Control>
-      {/* The sheets and the attach label already say the preview is simulated; a chip here crowds the narrow cover screen. */}
+    <View style={[styles.strip, styles.full]}>
+      <View style={[styles.strip, styles.controls]}>
+        <AttachControl onAttach={onAttach} attaching={attaching} />
+        <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
+        <Control label={`${t.context}: ${context.percent}%`} onPress={onContextPress}>
+          <ContextRing percent={context.percent} />
+        </Control>
+        {permission}
+      </View>
+      {/* Move the actions together if the controls and actions cannot all fit on one line. */}
       <View style={styles.end}>{send}</View>
     </View>
+  );
+}
+
+/** Collapsed editor for narrow screens; the caller owns expansion and input focus. */
+export type ComposerCapsuleProps = AttachProps & ModelEffortProps & {
+  /** Visible placeholder and accessible name for the expand action. */
+  placeholder: string;
+  onExpand: () => void;
+};
+
+export function ComposerCapsule({ model, effort, onAttach, attaching, onModelPress,
+  placeholder, onExpand }: ComposerCapsuleProps) {
+  return (
+    <View style={[styles.strip, styles.capsule]}>
+      <AttachControl onAttach={onAttach} attaching={attaching} />
+      <Pressable accessibilityRole="button" accessibilityLabel={placeholder} onPress={onExpand}
+        style={({ pressed }) => [styles.expand, pressed && styles.dim]}>
+        <Text style={styles.placeholder} numberOfLines={1}>{placeholder}</Text>
+      </Pressable>
+      <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
+    </View>
+  );
+}
+
+function AttachControl({ onAttach, attaching }: AttachProps) {
+  const t = composerCopy();
+  return (
+    <Control label={`${attaching ? t.attaching : t.attach} (${t.simulated})`} onPress={onAttach} disabled={attaching}>
+      {attaching ? <Text style={styles.label} accessibilityLiveRegion="polite">…</Text> :
+        <Icon name="clip" size={20} color={colors.muted} />}
+    </Control>
+  );
+}
+
+function ModelEffortControl({ model, effort, onModelPress }: ModelEffortProps) {
+  const t = composerCopy();
+  const effortLabel = t.efforts[effort];
+  return (
+    <Control label={`${t.model}: ${model} · ${effortLabel}`} onPress={onModelPress}>
+      <View style={styles.pill}>
+        <Text style={styles.pillText} numberOfLines={1}>{model}</Text>
+        <Text style={styles.pillText} accessible={false}>·</Text>
+        <Icon name="bolt" size={12} color={colors.muted} />
+        <Text style={styles.pillText} numberOfLines={1}>{effortLabel}</Text>
+      </View>
+    </Control>
   );
 }
 
@@ -100,13 +144,18 @@ function Control({ label, onPress, disabled, children }: {
 
 const styles = StyleSheet.create({
   strip: { flexDirection: 'row', alignItems: 'center', columnGap: spacing.xs },
-  end: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'flex-end', gap: spacing.xs, flexShrink: 1 },
+  full: { flexWrap: 'wrap' },
+  controls: { maxWidth: '100%' },
+  end: { marginLeft: 'auto' },
+  capsule: { paddingRight: spacing.sm, backgroundColor: colors.popover,
+    borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  expand: { flex: 1, minWidth: 44, minHeight: 44, justifyContent: 'center' },
+  placeholder: { color: colors.muted, ...font.regular, fontSize: typeSize.label },
   badge: { alignItems: 'center', flexShrink: 1 },
   target: { minWidth: 44, minHeight: 44, maxWidth: '100%', flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
   tray: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   dim: { opacity: 0.6 },
-  pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
+  pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 2,
     borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   pillText: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, flexShrink: 1 },
