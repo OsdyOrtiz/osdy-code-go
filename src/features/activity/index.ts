@@ -1,1 +1,1 @@
-export { ActivityPanel, SimulatedChip, type LoadJobOutput } from './Activity';
+export { ActivityPanel, type LoadJobOutput } from './Activity';

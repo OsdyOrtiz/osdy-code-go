@@ -8,8 +8,7 @@ import { activityCopy } from '../features/activity/copy';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
 import { TodoIsland } from '../features/todos';
 import { accountPreview } from '../preview/account';
-import { gitChangesPreview } from '../preview/project';
-import type { Activity, Agent, Dialog, Item, ItemStatus, PermissionMode } from '../protocol';
+import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -25,7 +24,7 @@ import { WorkingIndicator, workingKind } from './WorkingIndicator';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
 import { promptPlaceholder, randomPlaceholderIndex } from './promptPlaceholders';
-import { isJobOutput, isTranscriptEvent, type Listen } from './remoteEvents';
+import { isDirListing, isJobOutput, isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
 import type { DrawerOpener } from './WorkspaceDrawer';
 
@@ -108,11 +107,19 @@ export function AgentScreen({
 
   const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem && strings[problem];
   const available = status === 'connected' && !gone && problem !== 'agentGone';
-  const activity = available && received?.agentId === agentId && received.connection === connection &&
-    received.generation === generation ? received.transcript.activity ?? null : undefined;
+  const live = available && received?.agentId === agentId && received.connection === connection &&
+    received.generation === generation ? received.transcript : undefined;
+  // undefined: waiting for the snapshot; null: this desktop does not send it.
+  const activity = live ? live.activity ?? null : undefined;
+  const git = live ? live.git ?? null : undefined;
   const loadJobOutput = useCallback(async (jobId: string) => {
     const result = await connection.request('get_job_output', { agentId, jobId }, { generation });
     if (!isJobOutput(result)) throw new RemoteError('bad_response');
+    return result;
+  }, [agentId, connection, generation]);
+  const listDir = useCallback(async (path: string) => {
+    const result = await connection.request('list_dir', { agentId, path }, { generation });
+    if (!isDirListing(result)) throw new RemoteError('bad_response');
     return result;
   }, [agentId, connection, generation]);
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
@@ -253,7 +260,7 @@ export function AgentScreen({
           agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
           onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
         />}
-        {showConversation && <ChatStatusStrip activity={activity} mode={currentAgent?.mode ?? null} />}
+        {showConversation && <ChatStatusStrip activity={activity} git={git} mode={currentAgent?.mode ?? null} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
@@ -275,7 +282,7 @@ export function AgentScreen({
       </ModelEffortSheet>
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
-      {panelOpen && <AgentPanel activity={activity} loadJobOutput={loadJobOutput}
+      {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );
@@ -289,18 +296,20 @@ const modeIcons: Record<PermissionMode, { icon: IconName; color: string }> = {
   'super-yolo': { icon: 'flame', color: colors.danger },
 };
 
-function ChatStatusStrip({ activity, mode }: { activity: Activity | null | undefined; mode: PermissionMode | null }) {
+function ChatStatusStrip({ activity, git, mode }: {
+  activity: Activity | null | undefined; git: Git | null | undefined; mode: PermissionMode | null;
+}) {
   const { rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
   const jobs = activity?.jobs.filter(({ status }) => status === 'running').length;
   const subagents = activity?.subagents.filter(({ status }) => status === 'running').length;
-  const git = gitChangesPreview.length;
+  const changes = git?.changes.length;
   const copy = strings.chatStatus;
   const liveCopy = activityCopy();
   const jobsColor = jobs ? colors.accent : colors.muted;
   const subagentsColor = subagents ? colors.warn : colors.muted;
   const labels = [
     ...(jobs !== undefined ? [copy.jobs(jobs)] : activity === null ? [liveCopy.unavailable] : []),
-    copy.git(git),
+    ...(changes !== undefined ? [copy.git(changes)] : git === null ? [strings.gitUnavailable] : []),
     ...(subagents !== undefined ? [liveCopy.subagentsRunning(subagents)] : []),
     rdd.enabled ? copy.rddOn : copy.rddOff,
   ];
@@ -309,7 +318,7 @@ function ChatStatusStrip({ activity, mode }: { activity: Activity | null | undef
 
   return (
     <View testID="chat-status-strip" accessible accessibilityLabel={labels.join(' · ')}
-      accessibilityHint={liveCopy.simulatedStatus} style={consoleStyles.statusStrip}>
+      accessibilityHint={copy.rddSimulated} style={consoleStyles.statusStrip}>
       {jobs !== undefined && <View style={[consoleStyles.statusItem, consoleStyles.statusJobs]}>
         <Icon name="activity" size={13} color={jobsColor} />
         <Text numberOfLines={1} style={[consoleStyles.statusText, consoleStyles.statusJobs, { color: jobsColor }]}>
@@ -319,10 +328,11 @@ function ChatStatusStrip({ activity, mode }: { activity: Activity | null | undef
       {activity === null && <Text style={[consoleStyles.statusText, consoleStyles.statusJobs, { color: colors.muted }]}>
         {liveCopy.unavailable}
       </Text>}
-      <View style={consoleStyles.statusItem}>
+      {changes !== undefined && <View style={consoleStyles.statusItem}>
         <Text style={[consoleStyles.statusText, { color: colors.faint }]}>±</Text>
-        <Text style={[consoleStyles.statusText, { color: colors.warn }]}>{git}</Text>
-      </View>
+        {/* A truncated list holds only the desktop's first changes, so the count is a lower bound. */}
+        <Text style={[consoleStyles.statusText, { color: colors.warn }]}>{git?.truncated ? `${changes}+` : changes}</Text>
+      </View>}
       {subagents !== undefined && <View style={consoleStyles.statusItem}>
         <Icon name="users" size={13} color={subagentsColor} />
         <Text numberOfLines={1} style={[consoleStyles.statusText, { color: subagentsColor }]}>{subagents}</Text>

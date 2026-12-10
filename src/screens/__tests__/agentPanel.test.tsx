@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import type { Activity } from '../../protocol';
+import type { Activity, Git } from '../../protocol';
 import { setLanguage } from '../../strings';
 import { AgentPanel } from '../AgentPanel';
 
@@ -29,20 +29,25 @@ afterEach(() => {
   setLanguage('es');
 });
 
+const listDir = jest.fn();
 const renderPanel = (onClose = jest.fn()) => {
   const activity: Activity = {
     subagents: [{ id: 'review', name: 'reviewer', status: 'running' }],
     jobs: [{ id: 'test', label: 'npm test', status: 'running' }],
     todos: [],
   };
-  act(() => root.render(<AgentPanel activity={activity} loadJobOutput={jest.fn()} onClose={onClose} reducedMotion />));
+  const git: Git = { branch: 'main', changes: [{ path: 'src/ui/TabBar.tsx', status: 'modified', added: 6, removed: 2 }] };
+  listDir.mockReset();
+  listDir.mockResolvedValue({ entries: [{ name: 'package.json', kind: 'file' }] });
+  act(() => root.render(<AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={jest.fn()}
+    onClose={onClose} reducedMotion />));
 };
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
 const tabs = () => nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab');
 const labels = () => tabs().map((node) => node.props.accessibilityLabel);
 
-test('shows accessible tabs in order and switches between one section at a time; only folders and Git remain simulated', () => {
+test('shows accessible tabs in order and switches between one section at a time, none simulated', async () => {
   renderPanel();
   expect(nodes('View').filter((node) => node.props.accessibilityRole === 'tablist')).toHaveLength(1);
   expect(labels()).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
@@ -54,14 +59,15 @@ test('shows accessible tabs in order and switches between one section at a time;
 
   const sectionRows = ['reviewer', 'npm test', 'package.json', 'src/ui/TabBar.tsx'];
   for (const [index, visible] of sectionRows.entries()) {
-    if (index > 0) act(() => tabs()[index].props.onPress());
+    if (index > 0) await act(async () => tabs()[index].props.onPress());
     expect(tabs().map((node) => node.props.accessibilityState.selected)).toEqual(
       sectionRows.map((_, other) => other === index),
     );
     expect(texts().filter((text) => sectionRows.includes(text))).toEqual([visible]);
     const [content] = nodes('ScrollView');
-    expect(content.queryAll((node) => node.type === 'Text' && node.children.join('') === 'Simulado')).toHaveLength(index < 2 ? 0 : 1);
+    expect(content.queryAll((node) => node.type === 'Text' && node.children.join('') === 'Simulado')).toHaveLength(0);
   }
+  expect(listDir.mock.calls).toEqual([['']]);
 });
 
 test('reduced motion closes the panel immediately and ignores duplicate requests', () => {

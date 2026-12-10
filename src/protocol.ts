@@ -31,7 +31,8 @@ export type Request =
   | { id: string; method: 'set_permission_mode'; params: { agentId: string; mode: PermissionMode } }
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
-  | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } };
+  | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
+  | { id: string; method: 'list_dir'; params: { agentId: string; path: string } };
 
 export type Method = Request['method'];
 
@@ -62,6 +63,8 @@ export type Results = {
   list_sessions: { sessions: Session[]; nextCursor?: string };
   resume_session: { tabId: string; agentIds: string[] };
   register_push: Record<string, never>;
+  /** One folder level, folders first; at most 500 entries, `truncated` when more were left out. */
+  list_dir: { entries: Entry[]; truncated?: true };
 };
 
 export type ErrorCode =
@@ -92,8 +95,8 @@ export type Response =
 
 export type Events = {
   agents_changed: { workspaces: Workspace[] };
-  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity };
-  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean; activity?: Activity };
+  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git };
+  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean; activity?: Activity; git?: Git };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
 };
@@ -147,6 +150,22 @@ export type Todo = {
   status: 'pending' | 'in_progress' | 'done' | 'blocked' | 'dropped';
   note?: string;
 };
+
+// Phase 2 git and folders: osdy-code-desktop/docs/remote-protocol.md#types (Git, Change, Entry),
+// #events and #requests (list_dir). A snapshot without git is unsupported; a patch without it keeps the last one.
+/** `branch` is null on a detached HEAD, outside a repository, or before the desktop's first read. */
+export type Git = { branch: string | null; changes: GitChange[]; truncated?: true };
+
+export type GitChange = {
+  /** Relative to the repository's top level, `/`-separated. */
+  path: string;
+  status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked';
+  /** Line counts against HEAD; omitted for binary files and when unknown. */
+  added?: number;
+  removed?: number;
+};
+
+export type Entry = { name: string; kind: 'dir' | 'file' };
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

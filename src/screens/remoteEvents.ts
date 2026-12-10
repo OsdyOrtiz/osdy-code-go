@@ -120,6 +120,25 @@ function isActivity(value: unknown): boolean {
       (row.note === undefined || typeof row.note === 'string'));
 }
 
+const gitStatuses = ['modified', 'added', 'deleted', 'renamed', 'untracked'];
+
+// Desktop sends at most the first 100 changes (docs/remote-protocol.md#types, Git).
+function isGit(value: unknown): boolean {
+  return isRecord(value) && (value.branch === null || typeof value.branch === 'string') &&
+    (value.truncated === undefined || value.truncated === true) &&
+    Array.isArray(value.changes) && value.changes.length <= 100 && value.changes.every((change: unknown) =>
+      isRecord(change) && typeof change.path === 'string' && gitStatuses.includes(change.status as string) &&
+      (change.added === undefined || isIndex(change.added)) && (change.removed === undefined || isIndex(change.removed)));
+}
+
+/** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */
+export function isDirListing(value: unknown): value is Results['list_dir'] {
+  return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
+    Array.isArray(value.entries) && value.entries.length <= 500 && value.entries.every((entry: unknown) =>
+      isRecord(entry) && typeof entry.name === 'string' && entry.name.length > 0 &&
+      (entry.kind === 'dir' || entry.kind === 'file'));
+}
+
 export function isJobOutput(value: unknown): value is Results['get_job_output'] {
   return isRecord(value) && typeof value.output === 'string' && fitsUtf8(value.output, 16 * 1024) &&
     value.output.replace(/\n$/, '').split('\n').length <= 20 &&
@@ -130,6 +149,6 @@ export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent 
   const { event, data } = frame;
   return (event === 'snapshot' || event === 'patch') && isRecord(data) && typeof data.agentId === 'string' &&
     isIndex(data.epoch) && Array.isArray(data.items) && data.items.every(isRenderableItem) &&
-    (data.activity === undefined || isActivity(data.activity)) &&
+    (data.activity === undefined || isActivity(data.activity)) && (data.git === undefined || isGit(data.git)) &&
     (event === 'snapshot' ? isIndex(data.omitted) : isIndex(data.from) && typeof data.running === 'boolean');
 }

@@ -2,13 +2,11 @@ import { language, strings } from '../../strings';
 
 const copy = {
   es: {
-    simulated: 'Simulado',
     unavailable: 'Actividad no disponible en este escritorio.',
     activityLoading: 'Esperando actividad del escritorio…',
     emptySubagents: 'No hay subagentes.',
     emptyJobs: 'No hay tareas.',
     subagentsRunning: (count: number) => `${count} ${count === 1 ? 'subagente' : 'subagentes'} en curso`,
-    simulatedStatus: 'Cambios en Git y RDD simulados.',
     model: 'Modelo',
     lastStep: 'Último paso',
     started: 'Inicio',
@@ -22,13 +20,11 @@ const copy = {
     outputEmpty: 'Sin salida.',
   },
   en: {
-    simulated: 'Simulated',
     unavailable: 'Activity is not available on this desktop.',
     activityLoading: 'Waiting for desktop activity…',
     emptySubagents: 'No subagents.',
     emptyJobs: 'No jobs.',
     subagentsRunning: (count: number) => `${count} ${count === 1 ? 'subagent' : 'subagents'} running`,
-    simulatedStatus: 'Git changes and RDD are simulated.',
     model: 'Model',
     lastStep: 'Last step',
     started: 'Started',

@@ -78,3 +78,20 @@ it('keeps activity beside the transcript and replaces it only in the current epo
   expect(replaced?.items).toBe(state?.items);
   expect(reduceTranscript(replaced, snapshot(2, 0, []))?.activity).toBeUndefined();
 });
+
+it('keeps git beside the transcript: a patch with git replaces it, without git keeps it', () => {
+  const git = { branch: 'main', changes: [{ path: 'src/main.rs', status: 'modified' as const, added: 3, removed: 1 }] };
+  const frame = snapshot(1, 12, [first, second]);
+  const state = reduceTranscript(undefined, { ...frame, data: { ...frame.data, git } });
+  expect(state?.git).toEqual(git);
+  expect(reduceTranscript(state, patch(1, 14, [], false))).toBe(state);
+  expect(reduceTranscript(state, patch(1, 14, [replacement], false))?.git).toEqual(git);
+  const detached = { branch: null, changes: [] };
+  const wrong = patch(2, 14, [], false);
+  expect(reduceTranscript(state, { ...wrong, data: { ...wrong.data, git: detached } })).toBe(state);
+  const update = patch(1, 14, [], false);
+  const replaced = reduceTranscript(state, { ...update, data: { ...update.data, git: detached } });
+  expect(replaced?.git).toEqual(detached);
+  expect(replaced?.items).toBe(state?.items);
+  expect(reduceTranscript(replaced, snapshot(2, 0, []))?.git).toBeUndefined();
+});

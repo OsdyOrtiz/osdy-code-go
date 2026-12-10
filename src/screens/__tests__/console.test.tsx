@@ -8,9 +8,8 @@ import App from '../../../App';
 import type { Connection } from '../../connection';
 import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
-import type { Activity, Agent, Workspace } from '../../protocol';
+import type { Activity, Agent, Git, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
-import { gitChangesPreview } from '../../preview/project';
 import { setLanguage, strings } from '../../strings';
 import type { TranscriptEvent } from '../../transcript';
 import { colors } from '../../ui/theme';
@@ -164,8 +163,13 @@ function emitTranscript(frame: TranscriptEvent) {
     for (const [, receive] of listen.mock.calls) receive(frame);
   });
 }
-const activitySnapshot = (activity: Activity) => emitTranscript({
-  event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity },
+const liveGit: Git = { branch: 'feat/desktop-parity-ui', changes: [
+  { path: 'src/screens/AgentScreen.tsx', status: 'modified', added: 42, removed: 18 },
+  { path: 'src/ui/TabBar.tsx', status: 'modified', added: 6, removed: 2 },
+  { path: 'src/screens/__tests__/liveGit.test.tsx', status: 'untracked', added: 24, removed: 0 },
+] };
+const activitySnapshot = (activity: Activity, git: Git | undefined = liveGit) => emitTranscript({
+  event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity, ...(git && { git }) },
 });
 const activityPatch = (activity: Activity) => emitTranscript({
   event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: true, activity },
@@ -236,7 +240,9 @@ test('cover preview sheets and attachments stay local; steer and stop still send
 const closePanel = () => act(() => nodes('Pressable')
   .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
 
-test('the panel shows one section at a time, without session history', () => {
+test('the panel shows one section at a time, without session history', async () => {
+  request.mockImplementation((method: string) => Promise.resolve(method === 'list_dir'
+    ? { entries: [{ name: 'src', kind: 'dir' }] } : { workspaces: [workspace] }));
   renderAgent();
   activitySnapshot(activity);
   expect(texts()).not.toContain('2 subagentes · 1 tarea');
@@ -260,6 +266,7 @@ test('the panel shows one section at a time, without session history', () => {
   expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'npm test']));
   expect(texts()).not.toContain('Subagentes · 2');
   press('Carpetas');
+  await act(async () => {});
   expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
   expect(texts()).not.toContain('npm test');
   press('Git');
@@ -267,7 +274,8 @@ test('the panel shows one section at a time, without session history', () => {
   expect(texts()).not.toContain(strings.projectFolders);
   closePanel();
   expect(texts()).not.toContain(strings.agentPanel);
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
+    ['list_dir', { agentId: agent.id, path: '' }, { generation }]]);
 });
 
 test('unfolded at 600 dp the full composer is available without a permission chip', () => {
@@ -298,12 +306,12 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
 });
 
 test.each([
-  ['es', '1 en curso', '0 en curso', '1 tarea en curso', '0 tareas en curso', `${gitChangesPreview.length} cambios en Git`,
+  ['es', '1 en curso', '0 en curso', '1 tarea en curso', '0 tareas en curso', `${liveGit.changes.length} cambios en Git`,
     '1 subagente en curso', '0 subagentes en curso', 'RDD activado', 'RDD desactivado',
-    'Cambios en Git y RDD simulados.'],
-  ['en', '1 running', '0 running', '1 running job', '0 running jobs', `${gitChangesPreview.length} Git changes`,
+    'RDD simulado.'],
+  ['en', '1 running', '0 running', '1 running job', '0 running jobs', `${liveGit.changes.length} Git changes`,
     '1 subagent running', '0 subagents running', 'RDD on', 'RDD off',
-    'Git changes and RDD are simulated.'],
+    'RDD is simulated.'],
 ] as const)('at 330 dp the %s chat strip shows only ordered session status and updates with its sources',
   (lang, running, stopped, jobs, noJobs, git, helpers, noHelpers, rddOn, rddOff, hint) => {
     mockWidth = 330;
@@ -318,7 +326,7 @@ test.each([
     expect(strip()?.props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end' });
     // Every permission mode has its own icon and color, like the desktop (normal: muted shield).
     expect(labels()).toBe([jobs, git, helpers, rddOn, strings.mode.normal].join(' · '));
-    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '1']);
+    expect(shown()).toEqual([running, '±', String(liveGit.changes.length), '1']);
     expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.muted]);
 
     renderAgent({ ...agent, mode: 'auto' });
@@ -341,10 +349,10 @@ test.each([
     activityPatch(subagentsDone);
     expect(labels()).toBe([jobs, git, noHelpers, rddOn, strings.mode.yolo].join(' · '));
     expect(iconColors()?.at(-1)).toBe(colors.warn);
-    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '0']);
+    expect(shown()).toEqual([running, '±', String(liveGit.changes.length), '0']);
     activityPatch({ ...subagentsDone, jobs: [{ ...activity.jobs[0], status: 'exited', exitCode: 1 }] });
     expect(labels()).toBe([noJobs, git, noHelpers, rddOn, strings.mode.yolo].join(' · '));
-    expect(shown()).toEqual([stopped, '±', String(gitChangesPreview.length), '0']);
+    expect(shown()).toEqual([stopped, '±', String(liveGit.changes.length), '0']);
     expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted, colors.warn]);
   });
 
@@ -1095,12 +1103,13 @@ test('the chat sits on the pairing sky and the editor card is bordered and sligh
 });
 
 test.each([
-  ['es', 'Rama: feat/desktop-parity-ui (Simulado)', 'Simulado'],
-  ['en', 'Branch: feat/desktop-parity-ui (Simulated)', 'Simulated'],
-] as const)('the cover-width chat shows the %s simulated branch only in the panel footer', (lang, label, badge) => {
+  ['es', 'Rama: feat/desktop-parity-ui'],
+  ['en', 'Branch: feat/desktop-parity-ui'],
+] as const)('the cover-width chat shows the %s live branch only in the panel footer', (lang, label) => {
   mockWidth = 330;
   setLanguage(lang);
   renderAgent();
+  activitySnapshot(activity);
   expect(texts()).not.toContain('feat/desktop-parity-ui');
   press(strings.openAgentPanel);
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
@@ -1115,10 +1124,10 @@ test.each([
     expect(inputRow.parent?.queryAll(({ props }) => props.accessibilityLabel === label)).toHaveLength(0);
     const [content] = panel.queryAll(({ type }) => type === 'ScrollView');
     expect(content.parent?.children.indexOf(content)).toBeLessThan(content.parent!.children.indexOf(pill.parent!));
-    const [branchName, chip] = pill.queryAll(({ type }) => type === 'Text');
+    const [branchName, ...rest] = pill.queryAll(({ type }) => type === 'Text');
     expect(branchName.children.join('')).toBe('feat/desktop-parity-ui');
     expect(branchName.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
-    expect(chip.children.join('')).toBe(badge);
+    expect(rest).toEqual([]);
     expect(pill.queryAll(({ type }) => type === 'Circle')).toHaveLength(3);
   }
 });

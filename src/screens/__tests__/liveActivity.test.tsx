@@ -117,9 +117,9 @@ const openJob = () => {
 
 test('a snapshot renders only the desktop lists and running counts', () => {
   snapshot({ activity: realActivity });
-  expect(statusText()).toEqual(['1 en curso', '±', '3', '1']);
+  expect(statusText()).toEqual(['1 en curso', '1']);
   expect(status()?.props.accessibilityLabel).toContain('1 subagente en curso');
-  expect(status()?.props.accessibilityHint).toBe('Cambios en Git y RDD simulados.');
+  expect(status()?.props.accessibilityHint).toBe('RDD simulado.');
   press('Tareas 0 de 1');
   expect(texts()).toEqual(expect.arrayContaining(['0/1', 'Run tests', 'En curso', 'Check the core crate first']));
   expect(texts()).not.toContain('Simulado');
@@ -131,7 +131,7 @@ test('a snapshot renders only the desktop lists and running counts', () => {
   expect(texts()).not.toContain('ignore me');
   press('Tareas');
   expect(texts()).toEqual(expect.arrayContaining(['Tareas · 2', 'cargo test', 'cargo fmt']));
-  expect(texts().filter((text) => text === 'Simulado')).toHaveLength(1); // Only the branch footer.
+  expect(texts()).not.toContain('Simulado');
 });
 
 test('an activity-only patch replaces all lists without replacing transcript items', () => {
@@ -139,7 +139,7 @@ test('an activity-only patch replaces all lists without replacing transcript ite
   press('Tareas 0 de 1');
   openPanel();
   patch({ activity: { ...newActivity, truncated: true } });
-  expect(statusText()).toEqual(['0 en curso', '±', '3', '0', strings.cut]);
+  expect(statusText()).toEqual(['0 en curso', '0', strings.cut]);
   expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 1', 'builder', 'paused', '1/1', 'Build core']));
   expect(texts()).not.toContain('reviewer');
   expect(texts()).not.toContain('Run tests');
@@ -154,7 +154,7 @@ test('a transcript-only patch keeps all activity; a different agent or epoch can
   patch({ items: [{ kind: 'message', text: 'New message' }] });
   patch({ agentId: 'other', activity: newActivity });
   patch({ epoch: 3, activity: newActivity });
-  expect(statusText()).toEqual(['1 en curso', '±', '3', '1']);
+  expect(statusText()).toEqual(['1 en curso', '1']);
   expect(nodes('FlatList')[0].props.data[0]).toEqual({ kind: 'message', text: 'New message' });
   press('Tareas 0 de 1');
   openPanel();
@@ -168,12 +168,12 @@ test('an empty view is supported, but a later snapshot without activity removes 
   snapshot({ activity: { subagents: [], jobs: [], todos: [] } });
   openPanel();
   expect(texts()).toContain('No hay subagentes.');
-  expect(statusText()).toEqual(['0 en curso', '±', '3', '0']);
+  expect(statusText()).toEqual(['0 en curso', '0']);
   snapshot({ activity: realActivity }, 3);
   expect(texts()).toContain('reviewer');
   expect(texts()).toContain('0/1');
   snapshot({}, 4);
-  expect(statusText()).toEqual([notAvailable, '±', '3']);
+  expect(statusText()).toEqual([notAvailable]);
   expect(texts()).not.toContain('reviewer');
   expect(texts()).not.toContain('0/1');
   press('Tareas');
@@ -204,5 +204,5 @@ test.each([
   expect(texts()).toContain(message);
   expect(texts()).not.toContain('Cargando salida…');
   expect(texts()).not.toContain(strings.cut);
-  expect(statusText()).toEqual(['1 en curso', '±', '3', '1']);
+  expect(statusText()).toEqual(['1 en curso', '1']);
 });

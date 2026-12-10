@@ -1,23 +1,31 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityPanel, SimulatedChip, type LoadJobOutput } from '../features/activity';
-import { composerCopy } from '../features/composer/copy';
-import { SimulatedChip as BranchChip } from '../features/composer/parts';
-import { branchPreview, gitChangesPreview, projectFoldersPreview } from '../preview/project';
-import type { Activity } from '../protocol';
+import { RemoteError } from '../connection';
+import { ActivityPanel, type LoadJobOutput } from '../features/activity';
+import type { Activity, Entry, Git, GitChange, Results } from '../protocol';
 import { strings } from '../strings';
 import { Icon } from '../ui/Icon';
 import { colors, font, spacing, typeSize } from '../ui/theme';
 import { useOverlayTransition } from './WorkspaceDrawer';
 
+export type ListDir = (path: string) => Promise<Results['list_dir']>;
+
 const width = 318;
-const statusColors = { M: colors.warn, A: colors.ok, D: colors.danger };
+// Desktop git badges (crates/core/src/git/status.rs): A, M, D, R, `?` untracked.
+const statusBadges: Record<GitChange['status'], { letter: string; color: string }> = {
+  modified: { letter: 'M', color: colors.warn },
+  added: { letter: 'A', color: colors.ok },
+  deleted: { letter: 'D', color: colors.danger },
+  renamed: { letter: 'R', color: colors.accent },
+  untracked: { letter: '?', color: colors.muted },
+};
 const tabs = ['subagents', 'jobs', 'folders', 'git'] as const;
 
-/** Right-side drawer for live agent activity and simulated project sections. */
-export function AgentPanel({ activity, loadJobOutput, onClose, reducedMotion }: {
-  activity: Activity | null | undefined; loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean;
+/** Right-side drawer for the agent's live activity, project folders and Git state. */
+export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, reducedMotion }: {
+  activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
+  loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion);
   const [tab, setTab] = useState<(typeof tabs)[number]>('subagents');
@@ -55,50 +63,133 @@ export function AgentPanel({ activity, loadJobOutput, onClose, reducedMotion }: 
           {(tab === 'subagents' || tab === 'jobs') &&
             <ActivityPanel activity={activity} group={tab} loadJobOutput={loadJobOutput} embedded />}
           {tab === 'folders' && (
-            <Section title={strings.projectFolders}>
-              {projectFoldersPreview.map((entry) => (
-                <View key={`${entry.depth}:${entry.name}`} style={[styles.row, { paddingLeft: 8 + entry.depth * 16 }]}>
-                  <Icon name={entry.kind === 'folder' ? 'grid' : 'file'} size={14}
-                    color={entry.kind === 'folder' ? colors.amber : colors.muted} />
-                  <Text numberOfLines={1} style={[styles.text, styles.flex]}>{entry.name}</Text>
-                </View>
-              ))}
-            </Section>
+            <Section title={strings.projectFolders}><FolderTree listDir={listDir} /></Section>
           )}
-          {tab === 'git' && (
-            <Section title={`${strings.gitChanges} · ${gitChangesPreview.length}`}>
-              {gitChangesPreview.map((change) => (
-                <View key={change.path} accessible accessibilityLabel={`${change.status} ${change.path} +${change.added} −${change.removed}`}
-                  style={styles.row}>
-                  <Text style={[styles.status, { color: statusColors[change.status] }]}>{change.status}</Text>
-                  <Text numberOfLines={1} ellipsizeMode="head" style={[styles.code, styles.flex]}>{change.path}</Text>
-                  <Text style={[styles.code, { color: colors.ok }]}>+{change.added}</Text>
-                  <Text style={[styles.code, { color: colors.danger }]}>−{change.removed}</Text>
-                </View>
-              ))}
+          {tab === 'git' && (!git ? (
+            <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>
+          ) : (
+            <Section title={`${strings.gitChanges} · ${git.changes.length}`}>
+              {git.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
+              {!git.changes.length && <Text style={styles.meta}>{strings.noGitChanges}</Text>}
+              {git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
             </Section>
-          )}
+          ))}
         </ScrollView>
         <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
-          <View accessible accessibilityLabel={`${strings.branchLabel(branchPreview)} (${composerCopy().simulated})`}
-            style={styles.branchPill}>
-            <Icon name="branch" size={14} color={colors.muted} />
-            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.branchName}>{branchPreview}</Text>
-            <BranchChip />
-          </View>
+          {git !== undefined && <BranchPill git={git} />}
         </View>
       </Animated.View>
     </View>
   );
 }
 
+function BranchPill({ git }: { git: Git | null }) {
+  const name = git === null ? strings.gitUnavailable : git.branch ?? strings.noBranch;
+  return (
+    <View testID="branch-pill" accessible
+      accessibilityLabel={git?.branch ? strings.branchLabel(git.branch) : name} style={styles.branchPill}>
+      <Icon name="branch" size={14} color={colors.muted} />
+      <Text numberOfLines={1} ellipsizeMode="tail"
+        style={[styles.branchName, !git?.branch && { color: colors.muted }]}>{name}</Text>
+    </View>
+  );
+}
+
+function ChangeRow({ change }: { change: GitChange }) {
+  const { letter, color } = statusBadges[change.status];
+  const counts = [change.added !== undefined && `+${change.added}`, change.removed !== undefined && `−${change.removed}`]
+    .filter((count): count is string => !!count);
+  return (
+    <View testID="git-change" accessible
+      accessibilityLabel={[strings.gitStatus[change.status], change.path, ...counts].join(' ')} style={styles.row}>
+      <Text style={[styles.status, { color }]}>{letter}</Text>
+      <Text numberOfLines={1} ellipsizeMode="head" style={[styles.code, styles.flex]}>{change.path}</Text>
+      {change.added !== undefined && <Text style={[styles.code, { color: colors.ok }]}>+{change.added}</Text>}
+      {change.removed !== undefined && <Text style={[styles.code, { color: colors.danger }]}>−{change.removed}</Text>}
+    </View>
+  );
+}
+
+type Listing =
+  | { state: 'loading' }
+  | { state: 'ready'; entries: Entry[]; truncated: boolean }
+  | { state: 'error'; message: string };
+
+function folderError(error: unknown): string {
+  const code = error instanceof RemoteError ? error.code : undefined;
+  return code === 'not_found' ? strings.folderMissing : code === 'not_ready' ? strings.folderTooLarge :
+    code === 'unknown_method' ? strings.foldersUnavailable : strings.folderFailed;
+}
+
+/** Lazy project tree: the root on open, then one `list_dir` per folder the first time it expands. */
+function FolderTree({ listDir }: { listDir: ListDir }) {
+  const [listings, setListings] = useState<Record<string, Listing>>({});
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const active = useRef(true);
+  useEffect(() => () => { active.current = false; }, []);
+
+  const load = useCallback((path: string) => {
+    const settle = (listing: Listing) => {
+      if (active.current) setListings((current) => ({ ...current, [path]: listing }));
+    };
+    settle({ state: 'loading' });
+    listDir(path).then(
+      ({ entries, truncated }) => settle({ state: 'ready', entries, truncated: truncated === true }),
+      (error: unknown) => settle({ state: 'error', message: folderError(error) }),
+    );
+  }, [listDir]);
+  useEffect(() => { load(''); }, [load]);
+
+  const toggle = (path: string) => {
+    const opening = !expanded.has(path);
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (opening) next.add(path); else next.delete(path);
+      return next;
+    });
+    if (opening && !listings[path]) load(path);
+  };
+
+  const level = (path: string, depth: number): ReactNode => {
+    const listing = listings[path];
+    const indent = { paddingLeft: 8 + depth * 16 };
+    if (!listing || listing.state === 'loading') return <Text style={[styles.meta, indent]}>{strings.folderLoading}</Text>;
+    if (listing.state === 'error') return <Text style={[styles.meta, indent]}>{listing.message}</Text>;
+    return (
+      <>
+        {!listing.entries.length && <Text style={[styles.meta, indent]}>{strings.folderEmpty}</Text>}
+        {listing.entries.map(({ name, kind }) => {
+          const child = path ? `${path}/${name}` : name;
+          if (kind === 'file') return (
+            <View key={`f:${name}`} style={[styles.row, indent]}>
+              <Icon name="file" size={14} color={colors.muted} />
+              <Text numberOfLines={1} style={[styles.text, styles.flex]}>{name}</Text>
+            </View>
+          );
+          const open = expanded.has(child);
+          return (
+            <View key={`d:${name}`}>
+              <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ expanded: open }}
+                onPress={() => toggle(child)} style={({ pressed }) => [styles.row, indent, pressed && styles.pressed]}>
+                <Icon name={open ? 'down' : 'right'} size={12} color={colors.faint} />
+                <Icon name="folder" size={14} color={colors.amber} />
+                <Text numberOfLines={1} style={[styles.text, styles.flex]}>{name}</Text>
+              </Pressable>
+              {open && level(child, depth + 1)}
+            </View>
+          );
+        })}
+        {listing.truncated && <Text style={[styles.meta, indent]}>{strings.cut}</Text>}
+      </>
+    );
+  };
+  return level('', 0);
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={[styles.label, styles.flex]}>{title}</Text>
-        <SimulatedChip />
-      </View>
+      <Text accessibilityRole="header" style={styles.label}>{title}</Text>
       {children}
     </View>
   );
@@ -126,7 +217,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.well, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   branchName: { flexShrink: 1, minWidth: 0, color: colors.fg, ...font.mono, fontSize: typeSize.caption },
   section: { gap: 6 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  meta: { color: colors.muted, ...font.regular, fontSize: 13 },
   label: { color: colors.muted, fontSize: 12, ...font.semibold, textTransform: 'uppercase', letterSpacing: 0.7 },
   row: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
   flex: { flex: 1, minWidth: 0 },

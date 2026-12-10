@@ -1,4 +1,4 @@
-import type { Activity, Event, Item } from './protocol';
+import type { Activity, Event, Git, Item } from './protocol';
 
 export type TranscriptEvent = Extract<Event, { event: 'snapshot' | 'patch' }>;
 
@@ -8,25 +8,27 @@ export type Transcript = {
   items: Item[];
   running: boolean;
   activity?: Activity;
+  git?: Git;
 };
 
 export function reduceTranscript(state: Transcript | undefined, frame: TranscriptEvent): Transcript | undefined {
   if (frame.event === 'snapshot') {
-    const { epoch, omitted, items, activity } = frame.data;
-    return { epoch, omitted, items, running: state?.running ?? false, ...(activity && { activity }) };
+    const { epoch, omitted, items, activity, git } = frame.data;
+    return { epoch, omitted, items, running: state?.running ?? false, ...(activity && { activity }), ...(git && { git }) };
   }
 
-  const { epoch, from, items, running, activity } = frame.data;
+  const { epoch, from, items, running, activity, git } = frame.data;
   if (!state || epoch !== state.epoch) return state;
 
   const offset = from - state.omitted;
   if (offset < 0 || offset > state.items.length) return state;
   const unchangedItems = offset === state.items.length && items.length === 0;
-  if (unchangedItems && running === state.running && activity === undefined) return state;
+  if (unchangedItems && running === state.running && activity === undefined && git === undefined) return state;
   return {
     ...state,
     items: unchangedItems ? state.items : [...state.items.slice(0, offset), ...items],
     running,
     ...(activity && { activity }),
+    ...(git && { git }),
   };
 }
