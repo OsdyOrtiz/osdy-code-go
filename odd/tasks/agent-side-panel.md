@@ -72,6 +72,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S48** (L54): "ok arranca con la tres" — Phase 3a: the composer's model list + selected model, thinking levels available for the model + selected level, context usage %, plan quota windows (when the desktop has them) and compaction become real: state over the protocol (snapshot/patch) and commands from the phone (set model, set thinking level, compact) with the desktop's own validation/optimistic rules; the effort surge plays after the desktop accepts the level; the model/effort/context sheets drop their "Simulado" marks. Phase 3b (later): attachments.
 
+- **S49** (L56–L57): "dale vamos con eso voy a probarlo todo junto terminemos todos los desarrollos" + choice "Imágenes y archivos (recomendado)" — Phase 3b: real attachments from the phone. Images (gallery/camera) and files (document picker) are uploaded to the desktop in chunks under the 1 MiB frame cap; a prompt references the uploads; the desktop treats images like its own image attachments (sent with the prompt) and other files like its own file attachments (named by path, stored in a desktop temporary folder). Chips show progress, errors and removal; no simulated marks remain for attachments. Then Phase 4 (accounts, RDD) finishes the plan.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -90,6 +92,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
+| T34 | S49 | F3b desktop worker (upload + prompt attachments) → verify (writes phone data to desktop disk) → app worker (pickers, native rebuild) | |
 | T33 | S48 | F3a desktop worker (feat/push-language) → app worker — real models, effort, context, compact, quota | desktop 950afda7, app f1abc6a |
 | T31 | S46 | F2 desktop worker (feat/push-language) → app worker — real git, branch, folders | desktop 135113b8, app 6e85b40 |
 | T30 | S45 | worker — native smooth slider + surge | a7d713c |
@@ -165,3 +168,5 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L53** (agent): mode icons per permission mode in the chat strip (desktop permissions.rs: shield/sparkles/bolt/flame) b2e0831. Phase 2 desktop 135113b8 (git on snapshot/patch from the cached GitSnapshot, list_dir with desktop ignore rules; conflicts arrive as M/A/D because the desktop parse_status maps them so), full desktop suite 2,402 passed on the branch; app 6e85b40, 302/302, simulated project data removed. Device checks of T30/T32/F1/F2 wait for an open chat and the desktop running from feat/push-language.
 - **L54** (user): "ok arranca con la tres"
 - **L55** (agent): Phase 3a desktop 950afda7 (composer on snapshot/patch; set_model with optional provider, set_thinking_level, compact through the desktop RPCs; full suite 2,414 passed in an isolated worktree). App f1abc6a: first app worker hit a provider rate limit mid-way; a second worker resumed from its tree (causes: composer mock missing useLiveComposer, model onPress returned a promise into act). 312/312. Remaining simulated: attachments (3b), accounts and RDD (Phase 4).
+- **L56** (user): "dale vamos con eso voy a probarlo todo junto terminemos todos los desarrollos"
+- **L57** (user choice): "Imágenes y archivos (recomendado)" — images go with the message; files are uploaded to a desktop temporary folder and named by path, like the desktop.
