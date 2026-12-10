@@ -83,8 +83,10 @@ const Comet = memo(function Comet({ size, landed, phase, discY }: {
   );
 });
 
-export function Badge({ size = 30, onLoadEnd, landed = false, comet = false }: {
+export function Badge({ size = 30, onLoadEnd, landed = false, comet = false, winkKey = 0 }: {
   size?: number; onLoadEnd?: () => void; landed?: boolean; comet?: boolean;
+  /** Each new value plays one wink (e.g. when the badge is released). */
+  winkKey?: number;
 }) {
   const reduced = useReducedMotion();
   const notified = useRef(false);
@@ -140,10 +142,18 @@ export function Badge({ size = 30, onLoadEnd, landed = false, comet = false }: {
     };
   }, [hop, landed, reduced]);
 
+  const [pressWink, setPressWink] = useState(false);
+  useEffect(() => {
+    if (reduced || !winkKey) return;
+    setPressWink(true);
+    const unwink = setTimeout(() => setPressWink(false), 650);
+    return () => clearTimeout(unwink);
+  }, [reduced, winkKey]);
+
   return (
     <View style={{ width: size, height: size, flexShrink: 0 }}>
       <Animated.View style={reduced ? undefined : { transform: [{ translateY: discY }] }}>
-        <BadgeArt size={size} eyes={reduced ? 'open' : landingWink ? 'wink' : idleEyes} />
+        <BadgeArt size={size} eyes={reduced ? 'open' : landingWink || pressWink ? 'wink' : idleEyes} />
       </Animated.View>
       {!reduced && comet && <Comet size={size} landed={landed} phase={bob} discY={discY} />}
     </View>

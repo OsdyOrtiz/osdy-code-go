@@ -279,3 +279,16 @@ test('the ordinary wordmark still renders both words and starts the cursor blink
   expect(find('AnimatedText').map((node) => node.children.join(''))).toEqual(['_']);
   expect(jest.mocked(Animated.loop).mock.results.at(-1)?.value.start).toHaveBeenCalledTimes(1);
 });
+
+test('the raccoon winks when the badge is released, without starting the app', () => {
+  const onDone = openIntro('es');
+  layout();
+  press();
+  advance(1000);
+  expect(paths()).not.toContain('M135 219 H155');
+  act(() => badgeButton('es')!.props.onPressOut());
+  expect(paths()).toContain('M135 219 H155');
+  advance(650);
+  expect(paths()).not.toContain('M135 219 H155');
+  expect(onDone).not.toHaveBeenCalled();
+});

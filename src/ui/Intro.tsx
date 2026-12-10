@@ -158,6 +158,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   const [step, setStep] = useState(0);
   const [breathe, setBreathe] = useState(false);
   const [burst, setBurst] = useState<{ id: number; hopTime: number }>();
+  const [winkKey, setWinkKey] = useState(0);
   const keyLandedAt = useRef(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
@@ -244,11 +245,12 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
             if (reduced) return;
             const hopTime = landed ? Date.now() - keyLandedAt.current : Infinity;
             setBurst((previous) => ({ id: (previous?.id ?? 0) + 1, hopTime }));
-          }}>
+          }}
+          onPressOut={() => setWinkKey((key) => key + 1)}>
           <Animated.View pointerEvents="none" {...decorative} style={composed ? undefined : { opacity: entrance, transform: [{
             scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [.9, 1] }),
           }] }}>
-            <Badge size={logoSize} onLoadEnd={() => setBadgeSettled(true)} landed={landed} comet />
+            <Badge size={logoSize} onLoadEnd={() => setBadgeSettled(true)} landed={landed} comet winkKey={winkKey} />
           </Animated.View>
         </Pressable>
         <View pointerEvents="none" {...decorative} style={styles.wordmark}>
