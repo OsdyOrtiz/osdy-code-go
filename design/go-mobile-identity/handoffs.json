@@ -3,11 +3,12 @@
   "chosen": "03-neon-console.html",
   "handoffs": {
     "03-neon-console.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-09T16:23:31.510Z",
       "startedAt": "2026-12-09T16:23:49.613Z",
-      "implementedAt": null
+      "implementedAt": "2026-12-09T16:45:30.241Z",
+      "note": "Implemented in RN on feat/ux-ui-osdy-identity (fe58fb3..fccb8f8). 128 tests pass. Needs native rebuild (npm run android) to check on the Fold; no loopback preview."
     }
   }
 }
