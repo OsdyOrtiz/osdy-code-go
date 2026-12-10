@@ -6,16 +6,15 @@ import { Icon, type IconName } from '../../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { composerCopy } from './copy';
+import { EffortSurge, ROSE, SPARKLE, WINE, surgeDuration, surgeEnd, surgeLevel, surgeShake } from './EffortSurge';
 
 const TRACK_HEIGHT = 40;
 const KNOB_INSET = 3;
 const KNOB_SIZE = TRACK_HEIGHT - 2 * KNOB_INSET;
 const TARGET = 44;
-const GLIDE_MS = 420;
-// The desktop's Gentleman-Cute rose and the wine and pale sparkles derived from its HSL.
-const ROSE = '#f095c8';
-const WINE = '#5f1d42';
-const SPARKLE = '#fdddef';
+// The desktop's 420 ms ui::spring with ~3% overshoot: damping ratio 0.75 (e^(-ζπ/√(1-ζ²)) ≈ 0.03)
+// and ωn ≈ 13 rad/s, so it peaks near 320 ms and settles within ~2% by 420 ms.
+const SPRING = { stiffness: 170, damping: 19.5, mass: 1 } as const;
 
 const effortIcons: Record<ComposerEffort, IconName> = {
   off: 'moon', minimal: 'feather', low: 'leaf', medium: 'brain', high: 'brain-circuit', xhigh: 'zap',
@@ -31,11 +30,6 @@ const pixels = [
 const twinkleSteps = Array.from({ length: 17 }, (_, i) => i / 16);
 const twinkle = (phase: number) => 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(2 * Math.PI * phase));
 
-// Desktop's ease-out-back curve, with the coefficient set for a 3% peak overshoot.
-function glide(t: number) {
-  return 1 + 1.9 * (t - 1) ** 3 + 0.9 * (t - 1) ** 2;
-}
-
 export function EffortSlider({ levels, value, onChange }: {
   levels: readonly ComposerEffort[];
   value: ComposerEffort;
@@ -45,59 +39,99 @@ export function EffortSlider({ levels, value, onChange }: {
   const reduced = useReducedMotion();
   const [width, setWidth] = useState(0);
   const index = Math.max(0, levels.indexOf(value));
-  const level = levels[index];
   const last = Math.max(0, levels.length - 1);
   const fraction = index / Math.max(1, last);
   const span = Math.max(0, width - TRACK_HEIGHT);
+  // The stop under the finger while dragging: the headline and labels follow it before the release commits it.
+  const [hover, setHover] = useState<number | null>(null);
+  const shown = hover ?? index;
+  const level = levels[shown];
+
+  // One value (0 at the first stop, 1 at the last) drives the knob and the fill, all on the native driver.
+  const [position] = useState(() => new Animated.Value(fraction));
+  const aim = useRef(fraction);
+  const moveTo = useCallback((to: number) => {
+    aim.current = to;
+    // setValue and a new spring both stop the running animation.
+    if (reduced) {
+      position.setValue(to);
+      return;
+    }
+    Animated.spring(position, { toValue: to, ...SPRING, useNativeDriver: true, isInteraction: false }).start();
+  }, [position, reduced]);
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (!dragging.current && aim.current !== fraction) moveTo(fraction);
+  }, [fraction, moveTo]);
+
+  // Each confirmed change plays its level's surge; a new change restarts it.
+  const [surge, setSurge] = useState<{ run: number; effort: ComposerEffort; at: number } | null>(null);
+  const [clock] = useState(() => new Animated.Value(0));
+  const effort = surge?.effort;
+  const surging = useMemo(() => effort ? surgeLevel(effort) : null, [effort]);
+  const shake = useMemo(() => surging ? surgeShake(surging, clock) : undefined, [surging, clock]);
+  useEffect(() => {
+    if (!surge || !surging) return;
+    clock.setValue(0);
+    const play = Animated.timing(clock, { toValue: surgeEnd(surging), duration: surgeDuration(surging),
+      easing: Easing.linear, useNativeDriver: true, isInteraction: false });
+    play.start(({ finished }) => {
+      if (finished) setSurge((playing) => playing?.run === surge.run ? null : playing);
+    });
+    return () => play.stop();
+  }, [clock, surge, surging]);
 
   // The same responder must own the whole drag, even as selection changes re-render the sheet.
   const current = useRef({ value, onChange });
   useLayoutEffect(() => { current.current = { value, onChange }; }, [value, onChange]);
   const select = useCallback((stop: number) => {
-    const next = levels[Math.max(0, Math.min(last, stop))];
-    if (next !== undefined && next !== current.current.value) {
-      current.current.value = next;
-      current.current.onChange(next);
-    }
-  }, [levels, last]);
+    const at = Math.max(0, Math.min(last, stop));
+    const next = levels[at];
+    if (next === undefined || next === current.current.value) return;
+    current.current.value = next;
+    current.current.onChange(next);
+    // Simulated effort: the surge plays on the local selection. With real effort (phase 3) it
+    // should play once the desktop accepts the level, as the desktop does after set_thinking_level.
+    if (!reduced) setSurge((playing) => surgeLevel(next)
+      ? { run: (playing?.run ?? 0) + 1, effort: next, at: at / Math.max(1, last) } : null);
+  }, [levels, last, reduced]);
   const pan = useMemo(() => {
     let startX = 0;
-    const selectAt = (x: number) => select(span ? Math.round((x - TRACK_HEIGHT / 2) * last / span) : 0);
+    const fractionAt = (x: number) => span ? Math.max(0, Math.min(1, (x - TRACK_HEIGHT / 2) / span)) : 0;
+    const stopAt = (x: number) => Math.round(fractionAt(x) * last);
+    // Commits on the snap only: each commit will become a set_thinking_level request (phase 3) and
+    // restarts the surge, so crossing stops previews them (headline, labels) instead of selecting each one.
+    const snap = (x: number) => {
+      dragging.current = false;
+      setHover(null);
+      const stop = stopAt(x);
+      moveTo(stop / Math.max(1, last));
+      select(stop);
+    };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => span > 0 && last > 0,
       onPanResponderGrant: ({ nativeEvent }) => {
         startX = nativeEvent.locationX;
-        selectAt(startX);
+        dragging.current = true;
       },
-      onPanResponderMove: (_, { dx }) => selectAt(startX + dx),
+      onPanResponderMove: (_, { dx }) => {
+        position.setValue(fractionAt(startX + dx));
+        setHover(stopAt(startX + dx));
+      },
+      onPanResponderRelease: (_, { dx }) => snap(startX + dx),
+      onPanResponderTerminate: (_, { dx }) => snap(startX + dx),
     });
-  }, [last, span, select]);
+  }, [last, span, select, moveTo, position]);
 
-  const [fill] = useState(() => new Animated.Value(fraction));
-  const [knob] = useState(() => new Animated.Value(fraction));
-  const previousFraction = useRef(fraction);
-  useEffect(() => {
-    const changed = previousFraction.current !== fraction;
-    previousFraction.current = fraction;
-    if (reduced || !changed) {
-      fill.setValue(fraction);
-      knob.setValue(fraction);
-      return;
-    }
-    const config = { toValue: fraction, duration: GLIDE_MS, easing: glide, isInteraction: false };
-    // Width is JS-driven; translation on a separate Animated.View stays native.
-    const fillMove = Animated.timing(fill, { ...config, useNativeDriver: false });
-    const knobMove = Animated.timing(knob, { ...config, useNativeDriver: true });
-    fillMove.start();
-    knobMove.start();
-    return () => { fillMove.stop(); knobMove.stop(); };
-  }, [fill, knob, fraction, reduced]);
-
-  const fillWidth = useMemo(() => fill.interpolate({ inputRange: [0, 1], outputRange: [TRACK_HEIGHT, TRACK_HEIGHT + span] }), [fill, span]);
-  const knobOffset = useMemo(() => knob.interpolate({ inputRange: [0, 1], outputRange: [0, span] }), [knob, span]);
+  const knobOffset = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [0, span] }), [position, span]);
+  // The fill is a full-track pill slid left inside the clipped track (its right end follows the knob);
+  // its paint slides back the same amount so the gradient and sparkles stay fixed to the track.
+  const fillShift = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [-span, 0], extrapolate: 'clamp' }), [position, span]);
+  const paintShift = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [span, 0], extrapolate: 'clamp' }), [position, span]);
   if (level === undefined) return null;
 
   const { title, detail } = t.effortSlider[level];
+  const glow = shown / Math.max(1, last);
   const labelWidth = width && last ? Math.min(TARGET, span / last) : TARGET;
   return (
     <View style={styles.slider}>
@@ -109,56 +143,65 @@ export function EffortSlider({ levels, value, onChange }: {
         <Text style={styles.detail}>{detail}</Text>
       </View>
       <View {...pan.panHandlers} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-        accessible accessibilityRole="adjustable" accessibilityLabel={t.effort} accessibilityValue={{ text: t.efforts[level] }}
+        accessible accessibilityRole="adjustable" accessibilityLabel={t.effort} accessibilityValue={{ text: t.efforts[levels[index] ?? level] }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={({ nativeEvent }) => {
           if (nativeEvent.actionName === 'increment') select(index + 1);
           if (nativeEvent.actionName === 'decrement') select(index - 1);
         }} style={styles.target}>
-        <View pointerEvents="none" style={styles.track}>
+        <Animated.View testID="effort-shake" pointerEvents="none"
+          style={[styles.stage, shake ? { transform: shake } : null]}>
+          <View style={styles.track}>
+            {width > 0 && (
+              <Animated.View testID="effort-fill" style={[styles.fill, { width, transform: [{ translateX: fillShift }] }]}>
+                <Animated.View testID="effort-fill-paint" style={{ width, height: TRACK_HEIGHT, transform: [{ translateX: paintShift }] }}>
+                  {/* Sized numerically and re-keyed on the measured width: on Android, react-native-svg
+                      keeps its first measured size (src/ui/Backdrop.tsx). */}
+                  <Svg key={width} width={Math.max(width, 1)} height={TRACK_HEIGHT} accessible={false}>
+                    <Defs>
+                      <LinearGradient id="effort-fill" x1="0%" x2="100%" y1="0%" y2="0%">
+                        <Stop offset="0" stopColor={WINE} />
+                        <Stop offset="1" stopColor={ROSE} />
+                      </LinearGradient>
+                    </Defs>
+                    <Rect width="100%" height={TRACK_HEIGHT} fill="url(#effort-fill)" />
+                  </Svg>
+                  {pixels.map(([x, y, size, phase], i) => (
+                    <Sparkle key={x} x={x * width} y={y} size={size} phase={phase}
+                      duration={1400 + i % 5 * 260} reduced={reduced} />
+                  ))}
+                </Animated.View>
+              </Animated.View>
+            )}
+          </View>
           {width > 0 && (
-            <Animated.View style={[styles.fill, { width: reduced ? TRACK_HEIGHT + span * fraction : fillWidth }]}>
-              {/* Fixed to the whole track and clipped by the animated fill: on Android, react-native-svg
-                  keeps its first measured size, so a "100%" SVG inside a growing view never widens;
-                  re-keyed on the measured width like the backgrounds (src/ui/Backdrop.tsx). */}
-              <Svg key={width} width={Math.max(width, 1)} height={TRACK_HEIGHT} accessible={false}>
+            <Animated.View testID="effort-knob" style={[styles.knobPosition, { transform: [{ translateX: knobOffset }] }]}>
+              <Svg style={styles.glow} width={64} height={64} accessible={false}>
                 <Defs>
-                  <LinearGradient id="effort-fill" x1="0%" x2="100%" y1="0%" y2="0%">
-                    <Stop offset="0" stopColor={WINE} />
-                    <Stop offset="1" stopColor={ROSE} />
-                  </LinearGradient>
+                  <RadialGradient id="effort-glow">
+                    <Stop offset="0.45" stopColor={ROSE} stopOpacity={0.2 + 0.4 * glow} />
+                    <Stop offset="1" stopColor={ROSE} stopOpacity={0} />
+                  </RadialGradient>
                 </Defs>
-                <Rect width="100%" height={TRACK_HEIGHT} fill="url(#effort-fill)" />
+                <Rect width={64} height={64} fill="url(#effort-glow)" />
               </Svg>
-              {pixels.map(([x, y, size, phase], i) => (
-                <Sparkle key={x} x={x * width} y={y} size={size} phase={phase}
-                  duration={1400 + i % 5 * 260} reduced={reduced} />
-              ))}
+              <View style={styles.knob}>
+                <Icon name={effortIcons[level]} size={16} color={WINE} />
+              </View>
             </Animated.View>
           )}
-        </View>
-        {width > 0 && (
-          <Animated.View pointerEvents="none" style={[styles.knobPosition, { transform: [{ translateX: reduced ? span * fraction : knobOffset }] }]}>
-            <Svg style={styles.glow} width={64} height={64} accessible={false}>
-              <Defs>
-                <RadialGradient id="effort-glow">
-                  <Stop offset="0.45" stopColor={ROSE} stopOpacity={0.2 + 0.4 * fraction} />
-                  <Stop offset="1" stopColor={ROSE} stopOpacity={0} />
-                </RadialGradient>
-              </Defs>
-              <Rect width={64} height={64} fill="url(#effort-glow)" />
-            </Svg>
-            <View style={styles.knob}>
-              <Icon name={effortIcons[level]} size={16} color={WINE} />
-            </View>
-          </Animated.View>
-        )}
+          {width > 0 && surge && surging && (
+            <EffortSurge key={surge.run} level={surging} clock={clock}
+              track={{ width, height: TRACK_HEIGHT, top: (TARGET - TRACK_HEIGHT) / 2 }}
+              center={{ x: TRACK_HEIGHT / 2 + span * surge.at, y: TARGET / 2 }} />
+          )}
+        </Animated.View>
       </View>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.labels}>
         {levels.map((stop, i) => (
           <Pressable key={stop} accessible={false} onPress={() => select(i)}
             style={[styles.label, { left: `${100 * i / Math.max(1, last)}%`, width: labelWidth, marginLeft: -labelWidth / 2 }]}>
-            <Text numberOfLines={1} style={[styles.stop, i === index && styles.selected]}>{t.effortSlider[stop].stop}</Text>
+            <Text numberOfLines={1} style={[styles.stop, i === shown && styles.selected]}>{t.effortSlider[stop].stop}</Text>
           </Pressable>
         ))}
       </View>
@@ -192,6 +235,7 @@ const styles = StyleSheet.create({
   title: { ...font.semibold, fontSize: typeSize.body, color: colors.fg, flexShrink: 1 },
   detail: { ...font.regular, fontSize: typeSize.small, color: colors.muted },
   target: { height: TARGET, justifyContent: 'center' },
+  stage: { height: TARGET, justifyContent: 'center' },
   track: { height: TRACK_HEIGHT, borderRadius: radii.pill, backgroundColor: colors.well, overflow: 'hidden' },
   fill: { height: TRACK_HEIGHT, borderRadius: radii.pill, overflow: 'hidden' },
   sparkle: { position: 'absolute', backgroundColor: SPARKLE },

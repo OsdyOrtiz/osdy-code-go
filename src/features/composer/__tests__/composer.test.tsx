@@ -5,22 +5,33 @@ import { language, setLanguage } from '../../../strings';
 import { composerCapabilities } from '../../../preview/composer';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
+import { EffortSurge, surgeLevel } from '../EffortSurge';
 
-jest.mock('react-native', () => ({
-  Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
-  StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
-  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
-  PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
-  Animated: {
-    View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
-    timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })),
-    loop: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })),
-  },
-  Easing: { linear: (n: number) => n },
-}));
+jest.mock('react-native', () => {
+  // A stand-in Animated value: setValue is observable and interpolations keep their config.
+  class Value {
+    value: number;
+    constructor(value: number) { this.value = value; }
+    setValue(value: number) { this.value = value; }
+    interpolate(config: object) { return { animated: this, config }; }
+  }
+  const animation = () => ({ start: jest.fn(), stop: jest.fn() });
+  return {
+    Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
+    Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
+    PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+    Animated: {
+      View: 'AnimatedView', Value,
+      timing: jest.fn(animation), spring: jest.fn(animation), loop: jest.fn(animation),
+    },
+    Easing: { linear: (n: number) => n },
+  };
+});
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg',
   Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop' }));
 jest.mock('../../../ui/Icon', () => ({ Icon: 'Icon' }));
+jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
 jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
@@ -133,19 +144,6 @@ test('a label and adjustable actions update the selected effort and the composer
   expectEffort('Muy alto');
 });
 
-test('touching a stop and dragging through the track zones selects the effort under the finger', () => {
-  openSlider();
-  layoutTrack(300);
-  const tapX = 41;
-  expect(slider().props.onStartShouldSetPanResponder()).toBe(true);
-  act(() => slider().props.onPanResponderGrant({ nativeEvent: { locationX: tapX } }));
-  expectEffort('Desactivado');
-  for (const [x, label] of [[72, 'Mínimo'], [124, 'Bajo'], [176, 'Medio'], [228, 'Alto'], [280, 'Muy alto'], [123, 'Bajo']] as const) {
-    act(() => slider().props.onPanResponderMove({}, { dx: x - tapX }));
-    expectEffort(label);
-  }
-});
-
 test('the headline, detail and header icon follow the selected effort', () => {
   openSlider();
   const header = () => root.container.queryAll((node) => node.props.testID === 'effort-header')[0];
@@ -158,21 +156,144 @@ test('the headline, detail and header icon follow the selected effort', () => {
   expect(icon()).toEqual(['moon']);
 });
 
-test('reduced motion applies effort changes without spring or sparkle animations', () => {
+type Interpolation = { animated: { value: number }; config: { inputRange: number[]; outputRange: number[] } };
+// Evaluates a mocked interpolation like Animated does with clamped extrapolation at both ends.
+const valueOf = (node: unknown): number => {
+  if (typeof node === 'number') return node;
+  const { animated, config } = node as Interpolation;
+  const { inputRange: inputs, outputRange: outputs } = config;
+  const x = Math.min(inputs[inputs.length - 1], Math.max(inputs[0], animated.value));
+  const i = Math.max(1, inputs.findIndex((input) => input >= x));
+  const span = inputs[i] - inputs[i - 1];
+  return span ? outputs[i - 1] + (outputs[i] - outputs[i - 1]) * (x - inputs[i - 1]) / span : outputs[i];
+};
+const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id);
+const flat = (style: unknown): Record<string, unknown> => Array.isArray(style)
+  ? Object.assign({}, ...style.map(flat)) : (style ?? {}) as Record<string, unknown>;
+const translateX = (id: string) => {
+  const [node] = byId(id);
+  return valueOf((flat(node.props.style).transform as { translateX: unknown }[])[0].translateX);
+};
+// Knob offset from its rest inset, the fill's shift and its counter-shifted gradient.
+const geometry = () => ({ knob: translateX('effort-knob'), fill: translateX('effort-fill'), paint: translateX('effort-fill-paint') });
+const header = () => root.container.queryAll((node) => node.props.testID === 'effort-header')[0]
+  .queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+const drag = (from: number, moves: number[]) => {
+  act(() => slider().props.onPanResponderGrant({ nativeEvent: { locationX: from } }));
+  for (const x of moves) act(() => slider().props.onPanResponderMove({}, { dx: x - from }));
+};
+const release = (from: number, x: number) => act(() => slider().props.onPanResponderRelease({}, { dx: x - from }));
+const springs = () => jest.mocked(Animated.spring).mock.calls.map(([, config]) => config);
+const beats = () => ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'surge-wink', 'effort-shake']
+  .filter((id) => byId(id).some((node) => id !== 'effort-shake' || flat(node.props.style).transform));
+
+// Track 300 wide: the knob travels 260 dp and the stops sit 52 dp apart, from x = 20 (off) to 280 (xhigh).
+test('dragging moves the knob and fill with the finger and springs to the nearest stop on release', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
   openSlider();
   layoutTrack(300);
-  const position = () => slider().queryAll((node) => node.type === 'AnimatedView' &&
-    (node.props.style[1]?.transform || node.props.style[0].overflow === 'hidden'))
-    .map(({ props }) => props.style[1].width ?? props.style[1].transform[0].translateX);
-  expect(position()).toEqual([196, 156]);
-  press('alto');
+  expect(geometry()).toEqual({ knob: 156, fill: -104, paint: 104 });
+  drag(176, [126]);
+  expect(geometry()).toEqual({ knob: 106, fill: -154, paint: 154 });
+  expect(header()).toContain('Razonamiento ligero');
+  expect(slider().props.accessibilityValue).toEqual({ text: 'Medio' });
+  drag(176, [126, 102]);
+  expect(geometry()).toEqual({ knob: 82, fill: -178, paint: 178 });
+  expect(springs()).toEqual([]);
+  release(176, 102);
+  expectEffort('Bajo');
+  expect(header()).toContain('Razonamiento ligero');
+  expect(springs()).toEqual([expect.objectContaining({ toValue: 0.4, stiffness: 170, damping: 19.5, mass: 1, useNativeDriver: true })]);
+  // The fill can't trail past the track's ends while the knob overshoots there.
+  drag(176, [400]);
+  expect(geometry()).toEqual({ knob: 260, fill: 0, paint: 0 });
+});
+
+test('touching the track or a stop label springs the knob and fill to that stop', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  drag(270, []);
+  release(270, 270);
+  expectEffort('Muy alto');
+  press('mín');
+  expectEffort('Mínimo');
+  expect(springs().map(({ toValue }) => toValue)).toEqual([1, 0.2]);
+  expect(jest.mocked(Animated.spring).mock.calls.every(([value]) => value === jest.mocked(Animated.spring).mock.calls[0][0])).toBe(true);
+});
+
+test('every slider and surge animation runs on the native driver and animates only transform or opacity', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  drag(176, [240, 280]);
+  release(176, 280);
+  expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'effort-shake']);
+  const configs = [Animated.spring, Animated.timing].flatMap((animate) => jest.mocked(animate).mock.calls.map(([, config]) => config));
+  expect(configs.length).toBeGreaterThan(16);
+  expect(configs.every(({ useNativeDriver }) => useNativeDriver === true)).toBe(true);
+  const animated = (value: unknown) => typeof value === 'object' && value !== null && 'animated' in value;
+  const views = slider().queryAll((node) => node.type === 'AnimatedView');
+  expect(views.length).toBeGreaterThan(20);
+  for (const view of views) {
+    const props = Object.entries(flat(view.props.style)).filter(([, value]) => animated(value) ||
+      Array.isArray(value) && value.some((entry) => Object.values(entry).some(animated)));
+    for (const [prop] of props) expect(['opacity', 'transform']).toContain(prop);
+  }
+});
+
+test('each confirmed change plays its level surge, none for off, and a new change restarts it', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false);
+  openSlider();
+  layoutTrack(300);
+  expect(beats()).toEqual([]);
+  const cases = [
+    ['mín', ['surge-comet'], 1100],
+    ['bajo', ['surge-comet', 'surge-flare'], 2100],
+    ['med', ['surge-comet', 'surge-flare', 'surge-core', 'effort-shake'], 2220],
+    ['alto', ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'effort-shake'], 3000],
+    ['m.alto', ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'effort-shake'], 3000],
+  ] as const;
+  let previous: { stop: jest.Mock } | undefined;
+  for (const [label, expected, duration] of cases) {
+    const before = jest.mocked(Animated.timing).mock.results.length;
+    press(label);
+    expect(beats()).toEqual(expected);
+    const runs = jest.mocked(Animated.timing).mock.calls.slice(before).map(([, config]) => config);
+    expect(runs).toEqual([expect.objectContaining({ duration, useNativeDriver: true })]);
+    if (previous) expect(previous.stop).toHaveBeenCalled();
+    previous = jest.mocked(Animated.timing).mock.results[before].value;
+  }
+  press('no');
+  expectEffort('Desactivado');
+  expect(beats()).toEqual([]);
+  // Max adds the wink to xhigh's show (no phone level offers it yet).
+  expect(surgeLevel('off')).toBeNull();
+  expect(surgeLevel('max')).toEqual({ ...surgeLevel('xhigh'), wink: true });
+  act(() => root.render(<EffortSurge level={surgeLevel('max')!} clock={new Animated.Value(0)}
+    track={{ width: 300, height: 40, top: 2 }} center={{ x: 150, y: 22 }} />));
+  expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'surge-wink']);
+});
+
+test('reduced motion snaps instantly with no springs, surge or sparkle animations', () => {
+  openSlider();
+  layoutTrack(300);
+  expect(geometry()).toEqual({ knob: 156, fill: -104, paint: 104 });
+  drag(176, [240]);
+  expect(geometry()).toEqual({ knob: 220, fill: -40, paint: 40 });
+  release(176, 240);
   expectEffort('Alto');
-  expect(position()).toEqual([248, 208]);
+  expect(geometry()).toEqual({ knob: 208, fill: -52, paint: 52 });
+  press('no');
+  expectEffort('Desactivado');
+  expect(geometry()).toEqual({ knob: 0, fill: -260, paint: 260 });
+  expect(beats()).toEqual([]);
+  expect(Animated.spring).not.toHaveBeenCalled();
   expect(Animated.timing).not.toHaveBeenCalled();
   expect(Animated.loop).not.toHaveBeenCalled();
 });
 
-test('motion uses staggered native sparkle loops and separates the fill and knob animations', () => {
+test('motion uses staggered native sparkle loops', () => {
   jest.mocked(useReducedMotion).mockReturnValue(false);
   openSlider();
   layoutTrack(300);
@@ -182,10 +303,6 @@ test('motion uses staggered native sparkle loops and separates the fill and knob
     .toEqual([1400, 1660, 1920, 2180, 2440]);
   expect(sparkleTimings.every(({ useNativeDriver }) => useNativeDriver)).toBe(true);
   press('alto');
-  expect(jest.mocked(Animated.timing).mock.calls.slice(-2).map(([, config]) => config)).toEqual([
-    expect.objectContaining({ useNativeDriver: false, duration: 420 }),
-    expect.objectContaining({ useNativeDriver: true, duration: 420 }),
-  ]);
   expect(Animated.loop).toHaveBeenCalledTimes(16);
 });
 
