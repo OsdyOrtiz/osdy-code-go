@@ -61,8 +61,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
 | T20 | S26 | inline — static placeholder dots | a43643d |
-| T21 | S27 | worker — backgrounds refill after unfolding | |
-| T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | |
+| T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
+| T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
 | T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | a46157d |
 | T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | 4f9014e |
 | T17 | S24 | worker — desktop placeholders at random with animated dots | 4f9014e |
@@ -106,3 +106,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L31** (agent): T17+T18 (4f9014e): 230/230. Device: the inverted chat stays at the newest item while a bash runs; the working row shows the green terminal sprite with 'Ejecutando… 0:27' (T16 morph verified); placeholder 'El TODO de ayer mandó saludos' with dots cycling.
 - **L32** (agent): T19 (a46157d): 231/231; device shows 52 dp menu and panel buttons with the animated raccoon (40 dp, idle bob/blinks) centered.
 - **L33** (user): "el fondo de la pantalla o sea el color de fondo de la pantalla en la pantalla interior del fold queda solo a la mitad, tambien quita la animacion de los tres puntos en el placeholder. en la pantalla de incio colocale mas mensajes graciosos, saludos dependiendo de la hora del dia que sean variados y graciosos, a la pantalla de Escritorios agregale las aniamciones del logo y el banner.. la pantalla de escritorios igual y quitale el lema de corazon de junior .. y lo de Osdy Gentle ya que quedamos que eso no se va a manejar alli igual a lo del rdd.. descubri que el fondo solo sale a la mitad cuando inciio la app con el celular doblado y lo expando . a todos los logos y banners de la app les vas a poner las animaciones del cometa  y todo eso que tienen la pantalla de incio"
+- **L34** (agent): T21 2105b32 (root cause: Android react-native-svg keeps cached child geometry on resize; numeric size + remount), 233/233, unfold check pending on the user. T22 149f075: 248/248; device shows Escritorios without tagline/Osdy Gentle, Inicio 'Buenas noches, que pase CI.' with the comet on the hero raccoon.
