@@ -54,7 +54,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
-| T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | |
+| T19 | S25 | inline after T17/T18 — header: centered animated raccoon, bigger side buttons | a46157d |
 | T18 | S23 | worker — inverted chat list anchored at the end (follow-up of the inline scroll fix) | 4f9014e |
 | T17 | S24 | worker — desktop placeholders at random with animated dots | 4f9014e |
 | T15 | S22 | inline — working row, stop pulse, breathing sky | 9e90484 |
@@ -95,3 +95,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L29** (user): "en el osdy code destop tenemos mensajes graciosos en el placeholder del input del chat, los podemos traer, estos se muestran al azar .. tambien ya tenemos cuota para los sub agentes" — desktop: 36 lines in `crates/core/src/composer_placeholder.rs:6-43` / `i18n/es/agent_session.rs:532-590`; one per session view (random hash of entity id); shown even while running; dots animate every 400 ms.
 - **L30** (user): "ok vamos a hacer otra cosa quiero que quites el logo del boton para abrir los workspace, y lo pongas al centro con animacion, y hacete los botones de panel derecho y el del workspace mas grandes"
 - **L31** (agent): T17+T18 (4f9014e): 230/230. Device: the inverted chat stays at the newest item while a bash runs; the working row shows the green terminal sprite with 'Ejecutando… 0:27' (T16 morph verified); placeholder 'El TODO de ayer mandó saludos' with dots cycling.
+- **L32** (agent): T19 (a46157d): 231/231; device shows 52 dp menu and panel buttons with the animated raccoon (40 dp, idle bob/blinks) centered.
