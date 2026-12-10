@@ -39,7 +39,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
       <View style={local.header}>
         <Icon name="grid" size={20} color={colors.wordmarkOsdy} />
         <Text style={local.topTitle}>{strings.scanTitle}</Text>
-        <Text style={local.eyebrow}>{strings.pairingLabel}</Text>
+        <Text style={[local.eyebrow, local.topMeta]}>{strings.cameraLabel}</Text>
       </View>
       {scanning && (
         <View style={local.preview}>
@@ -62,32 +62,52 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
           </View>
         </View>
       )}
-      <View style={[local.dock, scanning ? local.caption : local.center]}>
-        {scanning ? <>
-          <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
-          <Text style={styles.text}>{strings.scanAim}</Text>
+      {scanning ? (
+        <View style={local.caption}>
+          <View style={local.heading}>
+            <Text style={local.eyebrow}>{strings.pairingLabel}</Text>
+            <Text accessibilityRole="header" style={local.title}>{title}</Text>
+            <Text style={local.copy}>{strings.scanAim}</Text>
+          </View>
           <Text style={local.note}>{strings.scanHint}</Text>
-        </> : <Glass style={local.card}>
-          <View style={local.tile}><Icon name="grid" size={24} color={failure ? colors.danger : colors.wordmarkOsdy} /></View>
-          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.heading, failure && local.failure]}>{title}</Text>
-          {!permission ? (
+        </View>
+      ) : (
+        <View style={local.center}>
+          <Glass style={local.card}>
             <View style={styles.badges}>
-              <Spinner />
-              <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.cameraLoading}</Text>
+              <Icon name={failure ? 'bolt' : 'shield'} size={20} color={failure ? colors.danger : colors.accent} />
+              <Text style={[local.state, failure && local.failure]}>
+                {!failure ? strings.cameraPermissionLabel : failure === 'cameraFailed' ? strings.cameraLabel : strings.qrRejected}
+              </Text>
             </View>
-          ) : !permission.granted ? <>
-            <Text accessibilityLiveRegion="polite" style={permission.canAskAgain ? styles.text : styles.notice}>
-              {permission.canAskAgain ? strings.cameraPermission : strings.cameraDenied}
+            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={local.title}>
+              {title}
             </Text>
-            {permission.canAskAgain && <Button title={strings.allowCamera} variant="primary" onPress={() => { void requestPermission(); }} />}
-          </> : failure && <>
-            {failure !== 'cameraFailed' && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings.qrError[failure]}</Text>}
-            <Button title={strings.scanAgain} variant="primary" onPress={() => {
-              handled.current = false;
-              setFailure(undefined);
-            }} />
-          </>}
-        </Glass>}
+            {!permission ? (
+              <View style={styles.badges}>
+                <Spinner />
+                <Text accessibilityLiveRegion="polite" style={local.copy}>{strings.cameraLoading}</Text>
+              </View>
+            ) : !permission.granted ? (
+              <Text accessibilityLiveRegion="polite" style={local.copy}>
+                {permission.canAskAgain ? strings.cameraPermission : strings.cameraDenied}
+              </Text>
+            ) : failure && failure !== 'cameraFailed' && (
+              <Text accessibilityLiveRegion="polite" style={local.copy}>{strings.qrError[failure]}</Text>
+            )}
+          </Glass>
+        </View>
+      )}
+      <View style={[local.footer, scanning && local.scannerFooter]}>
+        {!permission?.granted && permission?.canAskAgain && (
+          <Button title={strings.allowCamera} variant="primary" style={local.action} onPress={() => { void requestPermission(); }} />
+        )}
+        {failure && (
+          <Button title={strings.scanAgain} variant="primary" style={local.action} onPress={() => {
+            handled.current = false;
+            setFailure(undefined);
+          }} />
+        )}
         <Button title={strings.cancel} variant="ghost" style={local.cancel} onPress={onCancel} />
       </View>
     </ScrollView>
@@ -95,20 +115,30 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
 }
 
 const local = StyleSheet.create({
-  content: { flexGrow: 1, backgroundColor: colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg },
-  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '800' },
-  eyebrow: { flexShrink: 1, color: colors.muted, fontFamily: mono, fontSize: typeSize.caption, textTransform: 'uppercase' },
-  preview: { flex: 1, minHeight: 352, overflow: 'hidden', backgroundColor: colors.well },
+  content: { flexGrow: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
+  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '700' },
+  topMeta: { color: colors.muted, flexShrink: 1, letterSpacing: 0.48 },
+  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
+    textTransform: 'uppercase', letterSpacing: 1.08, includeFontPadding: false },
+  preview: { flex: 1, minHeight: 352, overflow: 'hidden', backgroundColor: colors.sky[1] },
   overlay: { justifyContent: 'center', alignItems: 'center', paddingBottom: 20, backgroundColor: 'rgba(12,10,34,0.15)' },
   reticle: { width: '72%', maxWidth: 240, aspectRatio: 1 },
-  peek: { position: 'absolute', bottom: 2, right: 4, transform: [{ rotate: '-16deg' }] },
-  dock: { alignSelf: 'center', width: '100%', maxWidth: 640, padding: spacing.xxl, gap: spacing.md },
-  caption: { marginTop: -16, backgroundColor: colors.bg, borderTopLeftRadius: radii.island, borderTopRightRadius: radii.island },
-  center: { flex: 1, justifyContent: 'center', gap: spacing.xl },
-  card: { padding: spacing.xl, gap: spacing.lg, backgroundColor: colors.surface },
-  tile: { width: 44, height: 44, borderRadius: radii.card, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
+  peek: { position: 'absolute', bottom: 16, right: 4, transform: [{ rotate: '-16deg' }] },
+  caption: { marginTop: -16, padding: spacing.xxl, backgroundColor: colors.bg,
+    borderTopLeftRadius: radii.island, borderTopRightRadius: radii.island, gap: spacing.md },
+  heading: { gap: spacing.md },
+  title: { ...styles.heading, lineHeight: 30, includeFontPadding: false },
+  copy: { color: colors.muted, fontSize: 16, lineHeight: 23, includeFontPadding: false },
+  note: { color: colors.muted, fontSize: 13, lineHeight: 19, includeFontPadding: false },
+  center: { flex: 1, alignSelf: 'center', width: '100%', maxWidth: 640, justifyContent: 'center', padding: spacing.xxl },
+  card: { padding: spacing.xl, gap: spacing.md, borderWidth: 1 },
+  state: { color: colors.accent, fontSize: typeSize.label, fontWeight: '700' },
   failure: { color: colors.danger },
-  note: { color: colors.muted, fontSize: typeSize.small },
-  cancel: { marginTop: spacing.md, borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
+  footer: { width: '100%', alignSelf: 'center', paddingHorizontal: spacing.xxl,
+    paddingVertical: spacing.lg, gap: spacing.md },
+  scannerFooter: { backgroundColor: colors.bg },
+  action: { minHeight: 48, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  cancel: { minHeight: 48, width: '100%', maxWidth: 600, alignSelf: 'center',
+    borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
 });

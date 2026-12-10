@@ -50,7 +50,7 @@ const fakeConnection = (request: jest.Mock) => ({
 }) as unknown as Connection;
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-type Node = { type?: unknown; props?: { title?: string; children?: unknown; send?: unknown; disabled?: boolean; onPress?: () => void } };
+type Node = { type?: unknown; props?: { title?: string; children?: unknown; send?: unknown; disabled?: boolean; accessibilityRole?: string; accessibilityLabel?: string; onPress?: () => void } };
 function find(tree: unknown, match: (node: Node) => boolean): Node | undefined {
   if (Array.isArray(tree)) return tree.map((n) => find(n, match)).find(Boolean);
   if (!tree || typeof tree !== 'object') return undefined;
@@ -383,13 +383,15 @@ test.each(['linked', 'rejected', 'save failed'] as const)('App pairing outcome: 
     const welcome = screen(PairedScreen);
     expect(welcome).toBeDefined();
     const content = PairedScreen(welcome!.props as unknown as Parameters<typeof PairedScreen>[0]);
+    const pressOutcome = (label: string) => find(content, (node) => node.props?.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === label)!.props!.onPress!();
     if (result === 'linked') {
-      press(content, 'Abrir escritorio');
+      pressOutcome('Abrir escritorio');
       expect(screen(DesktopScreen)?.props).toMatchObject({ name: 'Mac', status: 'connected', selectedAgent: undefined, showDesktops: false });
     } else {
       const error = result === 'rejected' ? strings.status['closed:pairing_failed'] : strings.saveFailed;
       expect(find(content, (node) => node.type === 'Text' && node.props?.children === error)).toBeDefined();
-      press(content, 'Volver a escanear');
+      pressOutcome('Volver a escanear');
       expect(screen(ScanScreen)).toBeDefined();
       expect(Socket.all).toHaveLength(1);
       scan().onPair({ name: desktop.name, host: desktop.host, port: desktop.port, code: 'new-fixture' });

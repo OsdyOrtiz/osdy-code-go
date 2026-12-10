@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import { strings } from '../strings';
@@ -18,6 +18,7 @@ const heart = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
 
 export function PairedScreen(props: Props) {
   const failed = 'error' in props;
+  const action = failed ? strings.scanAgain : strings.pairingOpen;
   return (
     <ScrollView contentContainerStyle={local.content}>
       <View style={local.header}>
@@ -37,26 +38,29 @@ export function PairedScreen(props: Props) {
         <Glass style={local.card}>
           <View style={local.tail} />
           {failed ? <>
-            <Text accessibilityRole="header" style={[styles.heading, local.errorTitle]}>{strings.pairingFailed}</Text>
-            <Text accessibilityLiveRegion="polite" style={styles.error}>{props.error}</Text>
+            <Text accessibilityRole="header" style={[local.title, local.errorTitle]}>{strings.pairingFailed}</Text>
+            <Text accessibilityLiveRegion="polite" style={local.copy}>{props.error}</Text>
           </> : <>
             <Text style={local.eyebrow}>{strings.pairingComplete}</Text>
-            <Text accessibilityRole="header" style={styles.heading}>
+            <Text accessibilityRole="header" style={local.title}>
               {props.status === 'connected' ? strings.pairingWelcome : strings.pairingDesktopLinked}
             </Text>
-            <Text style={styles.text}>{strings.pairingWelcomeHint}</Text>
+            <Text style={local.copy}>{strings.pairingWelcomeHint}</Text>
           </>}
           <View style={local.row}>
             <View style={local.tile}><Icon name="monitor" size={22} color={colors.wordmarkOsdy} /></View>
             <View style={local.desktop}>
               <Text style={local.name}>{props.name}</Text>
-              {!failed && <Text accessibilityLiveRegion="polite" style={local.meta}>{strings.status[props.status]}</Text>}
+              {!failed && <Text accessibilityLiveRegion="polite" style={local.meta}>
+                {props.status === 'connected' ? strings.pairingConnected : strings.status[props.status]}
+              </Text>}
             </View>
           </View>
         </Glass>
       </View>
       <View style={local.footer}>
-        <View style={local.cta}>
+        <Pressable accessibilityRole="button" accessibilityLabel={action}
+          style={({ pressed }) => [local.cta, pressed && local.pressed]} onPress={failed ? props.onRetry : props.onOpen}>
           <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
             <Svg width="100%" height="100%">
               <Defs>
@@ -68,9 +72,9 @@ export function PairedScreen(props: Props) {
               <Rect width="100%" height="100%" fill="url(#pair-outcome)" />
             </Svg>
           </View>
-          {failed ? <Button title={strings.scanAgain} variant="primary" style={local.primary} onPress={props.onRetry} />
-            : <Button title={strings.pairingOpen} variant="primary" style={local.primary} onPress={props.onOpen} />}
-        </View>
+          <Icon name={failed ? 'grid' : 'right'} size={20} color={colors.onAccent} />
+          <Text style={local.actionLabel}>{action}</Text>
+        </Pressable>
         {failed && <Button title={strings.cancel} variant="ghost" style={local.cancel} onPress={props.onCancel} />}
       </View>
     </ScrollView>
@@ -79,25 +83,32 @@ export function PairedScreen(props: Props) {
 
 const local = StyleSheet.create({
   content: { flexGrow: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg },
-  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '800' },
-  topMeta: { flexShrink: 1, color: colors.muted },
-  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: typeSize.caption, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
+  topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, fontWeight: '700' },
+  topMeta: { flexShrink: 1, color: colors.muted, letterSpacing: 0.48 },
+  eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
+    textTransform: 'uppercase', letterSpacing: 1.08, includeFontPadding: false },
+  title: { ...styles.heading, lineHeight: 30, includeFontPadding: false },
+  copy: { color: colors.muted, fontSize: 14, lineHeight: 21, includeFontPadding: false },
   middle: { flex: 1, justifyContent: 'center', alignSelf: 'center', width: '100%', maxWidth: 640,
-    gap: spacing.xxl, padding: spacing.xxl },
-  art: { alignItems: 'center', gap: spacing.lg },
-  pixels: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
-  card: { padding: spacing.xl, gap: spacing.md, backgroundColor: colors.surface },
+    gap: spacing.xl, padding: spacing.xxl },
+  art: { alignItems: 'center', gap: spacing.xl },
+  pixels: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, height: 24 },
+  card: { marginTop: spacing.xs, padding: spacing.xl, gap: spacing.md, borderWidth: 1, backgroundColor: colors.surface },
   tail: { position: 'absolute', top: -7, left: 24, width: 12, height: 12, backgroundColor: colors.surface,
     borderTopWidth: 1, borderLeftWidth: 1, borderColor: colors.glassBorder, transform: [{ rotate: '45deg' }] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginTop: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   tile: { width: 44, height: 44, borderRadius: radii.card, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
   desktop: { flex: 1, gap: spacing.xs },
   name: { color: colors.fg, fontSize: typeSize.body, fontWeight: '800' },
   meta: { color: colors.muted, fontSize: typeSize.small },
   errorTitle: { color: colors.danger },
-  footer: { width: '100%', maxWidth: 640, alignSelf: 'center', padding: spacing.xxl, gap: spacing.md },
-  cta: { borderRadius: radii.card, overflow: 'hidden', backgroundColor: colors.wordmarkOsdy },
-  primary: { backgroundColor: 'transparent', minHeight: 48 },
-  cancel: { borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
+  footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: spacing.xxl,
+    paddingVertical: spacing.lg, gap: spacing.md },
+  cta: { minHeight: 48, paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
+    borderRadius: radii.card, overflow: 'hidden', backgroundColor: colors.wordmarkOsdy,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  actionLabel: { color: colors.onAccent, fontSize: 16, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
+  pressed: { opacity: 0.8 },
+  cancel: { minHeight: 48, borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
 });

@@ -433,7 +433,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <Backdrop language={language} />
+      <Backdrop />
       <StatusBar style="light" />
       <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
         accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>

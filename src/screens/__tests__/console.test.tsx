@@ -8,6 +8,7 @@ import { strings } from '../../strings';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
+import { PairedScreen } from '../PairedScreen';
 import { PairingScreen } from '../PairingScreen';
 import { ScanScreen } from '../ScanScreen';
 
@@ -301,18 +302,7 @@ test('the permission choice in the subbar still uses the desktop request', async
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('the picker and Cuenta keep account settings local without changing language or inventory', async () => {
-  const onLanguageChange = jest.fn();
-  act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
-    notificationsOff={false} language="es" onLanguageChange={onLanguageChange} onPair={jest.fn()}
-    onForget={jest.fn()} onOpen={onOpen} />));
-  press('Osdy Gentle · RDD');
-  expect(texts()).toContain('Modo de revisión (RDD)');
-  closeSheet();
-  press('English');
-  expect(onLanguageChange).toHaveBeenCalledWith('en');
-  expect(request).not.toHaveBeenCalled();
-
+test('Cuenta keeps account settings local and returns to the same inventory', async () => {
   function Shell() {
     const [showAccount, setShowAccount] = useState(false);
     const account = { showAccount, onAccount: () => setShowAccount(true) };
@@ -366,8 +356,15 @@ test('empty Escritorios guides the first pairing and opens the scanner', () => {
     notificationsOff={false} language="es" onLanguageChange={jest.fn()} onPair={onPair}
     onForget={jest.fn()} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining([
-    'Prepará', 'Escaneá', 'Confirmá', 'Aún no hay escritorios vinculados', 'Osdy Code Desktop → Acceso remoto',
+    'Primer vínculo', 'Aún no hay escritorios vinculados',
+    'Vinculá tu escritorio para seguir tus agentes desde el teléfono.',
+    'Osdy Code Desktop → Acceso remoto', 'Mostrá el QR de vinculación antes de abrir la cámara.',
+    'Vincular un escritorio', 'ES', 'EN',
   ]));
+  for (const extra of ['Prepará', 'Escaneá', 'Confirmá', 'Idioma / Language', 'Osdy Gentle · RDD', 'Osdy-Personal']) {
+    expect(texts()).not.toContain(extra);
+  }
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === 'Osdy Gentle · RDD')).toBe(false);
   press('Vincular un escritorio');
   expect(onPair).toHaveBeenCalledTimes(1);
 });
@@ -385,7 +382,7 @@ test('scan asks for camera access and still lets the user cancel without opening
   const onCancel = jest.fn();
   const onPair = jest.fn();
   act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
-  expect(texts()).toEqual(expect.arrayContaining(['Activá la cámara', strings.cameraPermission]));
+  expect(texts()).toEqual(expect.arrayContaining(['Activá la cámara', 'Permití el acceso a la cámara para escanear el QR de vinculación.']));
   expect(nodes('CameraView')).toHaveLength(0);
   press(strings.allowCamera);
   press(strings.cancel);
@@ -395,7 +392,7 @@ test('scan asks for camera access and still lets the user cancel without opening
 
   const denied = cameraPermission(false, false);
   act(() => root.render(<ScanScreen {...{ onPair, onCancel }} />));
-  expect(texts()).toEqual(expect.arrayContaining(['Cámara sin permiso', strings.cameraDenied]));
+  expect(texts()).toEqual(expect.arrayContaining(['Cámara sin permiso', 'Permití el acceso a la cámara en los ajustes del teléfono y volvé a intentar.']));
   expect(texts()).not.toContain(strings.allowCamera);
   expect(nodes('CameraView')).toHaveLength(0);
   expect(denied).not.toHaveBeenCalled();
@@ -405,14 +402,14 @@ test('a rejected QR shows what went wrong; retry re-arms scanning with duplicate
   cameraPermission(true);
   const onPair = jest.fn();
   act(() => root.render(<ScanScreen onPair={onPair} onCancel={onBack} />));
-  expect(texts()).toEqual(expect.arrayContaining([strings.scanAim, strings.scanHint]));
+  expect(texts()).toEqual(expect.arrayContaining([strings.scanAim, 'Abrí Acceso remoto en Osdy Code Desktop y mostrá el QR de vinculación.']));
   const scan = () => nodes('CameraView')[0].props.onBarcodeScanned;
   const qr = { host: '100.64.0.1', port: 47615, name: 'Mac', code: 'a'.repeat(43) };
   const valid = { data: `osdy-remote://pair?v=1&host=${qr.host}&port=${qr.port}&name=${qr.name}&code=${qr.code}` };
   act(() => { const read = scan(); read({ data: 'https://example.com/' }); read(valid); });
   expect(onPair).not.toHaveBeenCalled();
   expect(nodes('CameraView')).toHaveLength(0);
-  expect(texts()).toEqual(expect.arrayContaining(['Este no es un QR de vinculación', strings.qrError.not_osdy]));
+  expect(texts()).toEqual(expect.arrayContaining(['Este no es un QR de vinculación', 'Usá el QR que aparece en Acceso remoto de Osdy Code Desktop.']));
   press(strings.scanAgain);
   expect(texts()).not.toContain(strings.qrError.not_osdy);
   act(() => { const read = scan(); read(valid); read(valid); });
@@ -423,14 +420,39 @@ test('pairing names the desktop, reports confirmation progress and still allows 
   const show = (saving: boolean) => act(() => root.render(
     <PairingScreen name="Mac" status="connecting" saving={saving} onCancel={onBack} />));
   show(false);
-  expect(texts()).toEqual(expect.arrayContaining(['Mac', 'Esperando confirmación', strings.confirm('Mac'), strings.status.connecting]));
+  expect(texts()).toEqual(expect.arrayContaining(['Mac', 'Esperando confirmación', 'Confirmá este teléfono en Mac', strings.status.connecting]));
   expect(root.container.queryAll((node) => node.props.accessibilityRole === 'progressbar')).toHaveLength(1);
   press(strings.cancel);
   expect(onBack).toHaveBeenCalledTimes(1);
   show(true);
-  expect(texts()).toContain(strings.saving);
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Confirmación recibida', 'Guardando escritorio…', 'No se puede cancelar mientras se guarda el vínculo.',
+  ]));
   const cancel = nodes('Pressable').find((node) => node.queryAll((child) => child.type === 'Text' && child.children.join('') === strings.cancel).length > 0);
   expect(cancel?.props.disabled).toBe(true);
+});
+
+test('the paired card only claims a connection when online and opens the desktop', () => {
+  act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Vinculación completa', '¡Ya están conectados!', 'Mac', 'Conectado por Tailscale']));
+  press('Abrir escritorio');
+  expect(onOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root.render(<PairedScreen name="Mac" status="closed" onOpen={onOpen} />));
+  expect(texts()).toEqual(expect.arrayContaining(['Escritorio vinculado', 'Sin conexión']));
+  expect(texts()).not.toContain('Conectado por Tailscale');
+});
+
+test('the failed pairing shows its real error and keeps retry and cancel available', () => {
+  const onRetry = jest.fn();
+  const error = 'Se rechazó la vinculación o el código venció. Escaneá un código QR nuevo.';
+  act(() => root.render(<PairedScreen name="Mac" error={error} onRetry={onRetry} onCancel={onBack} />));
+  expect(texts()).toEqual(expect.arrayContaining(['No se completó la vinculación', error, 'Mac']));
+  expect(texts()).not.toContain('¡Ya están conectados!');
+  press('Volver a escanear');
+  press('Cancelar');
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onBack).toHaveBeenCalledTimes(1);
 });
 
 test('Inicio derives its summary from lights across the desktop, not running flags', async () => {

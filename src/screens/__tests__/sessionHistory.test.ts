@@ -123,20 +123,24 @@ test('the home language selector changes visible copy and saves the choice for t
   };
   const assertLanguage = (tree: unknown, label: string, heading: string) => {
     expect(find(tree, (node) => node.props?.children === heading)).toBeDefined();
-    expect(find(tree, (node) => node.props?.children === 'Idioma / Language')).toBeDefined();
+    expect(find(tree, (node) => node.props?.children === 'Idioma / Language')).toBeUndefined();
+    expect(find(tree, (node) => node.props?.accessibilityRole === 'radiogroup')).toBeDefined();
     for (const name of ['Español', 'English']) {
       const { props } = find(tree, (node) => node.props?.accessibilityLabel === name)!;
       expect(props).toMatchObject({ accessibilityRole: 'radio', accessibilityState: { selected: name === label } });
       expect((props!.style as object[])[0]).toMatchObject({ minHeight: 44, minWidth: 44 });
     }
   };
-  const spanish = render();
-  assertLanguage(spanish, 'Español', 'Escritorios');
+  jest.mocked(listDesktops).mockResolvedValue([]);
+  render();
+  effect[0]!(); // Load the empty desktop inventory before checking the pairing screen.
   const endSpanish = effect.at(-1)!();
   await flush();
+  const spanish = render();
+  assertLanguage(spanish, 'Español', 'Aún no hay escritorios vinculados');
   expect(setItemAsync).not.toHaveBeenCalled();
   find(spanish, (node) => node.props?.accessibilityLabel === 'English')!.props!.onPress!();
-  assertLanguage(render(), 'English', 'Desktops');
+  assertLanguage(render(), 'English', 'No desktops paired yet');
   await flush();
   expect(saved).toBe('en');
   expect(setItemAsync).toHaveBeenCalledTimes(1);
@@ -144,13 +148,15 @@ test('the home language selector changes visible copy and saves the choice for t
 
   hooks = [];
   setLanguage('es'); // Reset the in-memory locale as a fresh JS launch would.
-  assertLanguage(render(), 'Español', 'Escritorios');
+  const firstEffect = effect.length;
+  render();
+  effect[firstEffect]!();
   const endEnglish = effect.at(-1)!();
   await flush();
-  assertLanguage(render(), 'English', 'Desktops');
+  assertLanguage(render(), 'English', 'No desktops paired yet');
   expect(setItemAsync).toHaveBeenCalledTimes(1);
   find(render(), (node) => node.props?.accessibilityLabel === 'Español')!.props!.onPress!();
-  assertLanguage(render(), 'Español', 'Escritorios');
+  assertLanguage(render(), 'Español', 'Aún no hay escritorios vinculados');
   await flush();
   expect(saved).toBe('es');
   expect(setItemAsync).toHaveBeenCalledTimes(2);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, AppState, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, useWindowDimensions } from 'react-native';
 import { styles } from '../../screens/styles';
 import { Backdrop } from '../Backdrop';
 import { Wordmark } from '../Brand';
@@ -16,7 +16,6 @@ jest.mock('react-native', () => {
   interpolation.interpolate.mockReturnValue(interpolation);
   return {
     AccessibilityInfo: { addEventListener: jest.fn(), isReduceMotionEnabled: jest.fn() },
-    AppState: { currentState: 'active', addEventListener: jest.fn() },
     Animated: {
       Value: jest.fn(() => ({ setValue: jest.fn(), interpolate: interpolation.interpolate })),
       View: 'AnimatedView', Text: 'AnimatedText', loop: jest.fn(), sequence: jest.fn(), delay: jest.fn(), timing: jest.fn(),
@@ -105,36 +104,26 @@ test.each(['need', 'work', 'sub', 'jobs', 'ok', 'idle', 'danger'] as const)('chi
   expect(label.props.children).toBe('Agent status');
 });
 
-test('the decorative backdrop uses the artboard gradient and scales the skyline to the window', () => {
+test('the decorative backdrop uses the canvas base and bottom violet glow without scene text', () => {
   jest.mocked(useRef).mockImplementation((current) => ({ current }));
   jest.mocked(useState).mockReturnValue([true, jest.fn()]);
-  for (const width of [390, 880]) {
-    jest.mocked(useWindowDimensions).mockReturnValue({ width, height: 850, scale: 1, fontScale: 1 });
-    const backdrop = Backdrop();
-    expect(backdrop.props).toMatchObject({ accessible: false, pointerEvents: 'none' });
-    expect(backdrop.props.style[1].backgroundImage).toBe(
-      'linear-gradient(180deg, #0c0a22 0%, #1a1240 38%, #2a1a52 64%, #45206a 86%, #6a2a78 100%)',
-    );
-    const skyline = backdrop.props.children.find((child: { key?: string }) => child.key === 'skyline');
-    const lastBuilding = skyline.props.children.flat().at(-1);
-    expect(lastBuilding.props.style[1]).toMatchObject({ left: 142 * (width / 156), width: 14 * (width / 156) });
-    expect(lastBuilding.props.style[1].left + lastBuilding.props.style[1].width).toBeCloseTo(width);
-  }
+  jest.mocked(useWindowDimensions).mockReturnValue({ width: 390, height: 844, scale: 1, fontScale: 1 });
+  const backdrop = Backdrop();
+  expect(backdrop.props).toMatchObject({
+    accessible: false, accessibilityElementsHidden: true,
+    importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none',
+  });
+  expect(backdrop.props.style[1]).toEqual({ backgroundColor: '#15112b' });
+  const [defs] = backdrop.props.children.props.children;
+  expect(defs.props.children.props).toMatchObject({ cx: '50%', cy: '115%', rx: '120%', ry: '55%' });
+  expect(sceneText(backdrop)).toEqual([]);
+});
+
+test('glass panes retain their border and fill above the backdrop', () => {
   expect(Glass({}).props.style[0]).toEqual({
     backgroundColor: 'rgba(21, 17, 43, 0.90)', borderColor: 'rgba(192, 202, 245, 0.09)', borderRadius: 16, borderWidth: 0.5,
   });
 });
-
-function renderBackdrop(language?: 'es' | 'en', reduced = true) {
-  jest.mocked(useWindowDimensions).mockReturnValue({ width: 390, height: 850, scale: 1, fontScale: 1 });
-  jest.mocked(useState).mockReturnValue([reduced, jest.fn()]);
-  jest.mocked(useRef).mockImplementation((current) => ({ current }));
-  const remove = jest.fn();
-  jest.mocked(AppState.addEventListener).mockReturnValue({ remove });
-  const backdrop = language === undefined ? Backdrop() : Backdrop({ language });
-  const cleanups = jest.mocked(useEffect).mock.calls.map(([effect]) => effect());
-  return { backdrop, remove, unmount: () => cleanups.forEach((cleanup) => cleanup?.()) };
-}
 
 function sceneText(node: unknown): string[] {
   if (typeof node === 'string') return [node];
@@ -144,53 +133,6 @@ function sceneText(node: unknown): string[] {
   }
   return [];
 }
-
-test('the backdrop poses a static frame when motion is reduced', () => {
-  const { unmount } = renderBackdrop();
-  expect(Animated.loop).not.toHaveBeenCalled();
-  expect(Animated.timing).not.toHaveBeenCalled();
-  unmount();
-});
-
-test('the backdrop starts only while active, stops all loops in background, and resumes', () => {
-  AppState.currentState = 'background';
-  const start = jest.fn();
-  const stop = jest.fn();
-  jest.mocked(Animated.loop).mockReturnValue({ start, stop, reset: jest.fn() });
-  const { remove, unmount } = renderBackdrop(undefined, false);
-  try {
-    expect(start).not.toHaveBeenCalled();
-    expect(AppState.addEventListener).toHaveBeenCalledTimes(1);
-    const [event, change] = jest.mocked(AppState.addEventListener).mock.calls[0];
-    expect(event).toBe('change');
-    change('active');
-    const count = start.mock.calls.length;
-    expect(count).toBeGreaterThan(0);
-    for (const [, config] of jest.mocked(Animated.timing).mock.calls) {
-      expect(config).toMatchObject({ useNativeDriver: true, isInteraction: false });
-    }
-    change('background');
-    expect(stop).toHaveBeenCalledTimes(count);
-    change('active');
-    expect(start).toHaveBeenCalledTimes(2 * count);
-    unmount();
-    expect(stop).toHaveBeenCalledTimes(2 * count);
-    expect(remove).toHaveBeenCalledTimes(1);
-  } finally {
-    AppState.currentState = 'active';
-  }
-});
-
-test.each([
-  [undefined, 'Te damos la bienvenida a Osdy Code Desktop.', 'Ya está todo listo.', 'Conocimiento de Senior, Corazón de Junior'],
-  ['en', 'Welcome to Osdy Code Desktop.', "You're ready.", 'Senior knowledge, Junior heart'],
-] as const)('decorative welcome signs use %s copy (default Spanish)', (language, welcome, ready, tagline) => {
-  const { backdrop, unmount } = renderBackdrop(language);
-  expect(backdrop.props).toMatchObject({ accessible: false, accessibilityElementsHidden: true,
-    importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none' });
-  expect(sceneText(backdrop)).toEqual([welcome, ready, 'Osdy Code:', tagline]);
-  unmount();
-});
 
 test.each([Wordmark, Spinner])('%p only starts its animation when reduced motion is off', (Component) => {
   const start = jest.fn();
