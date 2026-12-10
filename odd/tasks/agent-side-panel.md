@@ -47,7 +47,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T9 | S14 | inline — hide status bar (`App.tsx`) | |
 | T10 | S13 S15 S16 | worker — sheet with permission modes + RDD, Cuenta without RDD, agent-only bubbles, capsule order + send | |
 | T11 | S13–S16 | device check | 77bd9ed |
-| T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | |
+| T14 | S21 | inline — editor card send bottom-right, border, translucency, sky behind the chat | 677ec8d |
 | T13 | S20 | inline — status bar back, no bottom menu in the chat | aa7b619 |
 | T12 | S17 S18 S19 | inline — remove capsule, top inset, distinct user bubble | f5dbc67 |
 
@@ -73,3 +73,4 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L18** (agent): T13 (aa7b619): 224/224 tests; on device the clock/battery show and the chat ends at the composer without the bottom menu. Leaving the chat: Android back or the raccoon drawer.
 - **L19** (user): "ok mejoremos el diseno de donde escribimos los prompts, lo que vas a hacer es que el boton de enviar lo vas a colocar a la derecha inferior de la tarjeta, vas a colocar un borde a la tarjeta del editor.. y el fondo podriamso colocarle algo para que no se vea tan plano? que me recomendas?"
 - **L20** (user answer): "me referia al fondo como tal o sea al fondo del chat no de la tarjeta, este que tenga cierta transparencia nada mas"
+- **L21** (agent): T14 (677ec8d): 225/225 tests; on device the sky glows behind the chat, the card is bordered and translucent, send/stop at its bottom-right.
