@@ -316,9 +316,14 @@ test.each([
     const iconColors = () => strip()?.queryAll(({ type }) => type === 'Svg').map(({ props }) => props.stroke);
     expect(strip()?.props.accessibilityHint).toBe(hint);
     expect(strip()?.props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end' });
-    expect(labels()).toBe([jobs, git, helpers, rddOn].join(' · '));
+    // Every permission mode has its own icon and color, like the desktop (normal: muted shield).
+    expect(labels()).toBe([jobs, git, helpers, rddOn, strings.mode.normal].join(' · '));
     expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '1']);
-    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted]);
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.muted]);
+
+    renderAgent({ ...agent, mode: 'auto' });
+    expect(labels()).toBe([jobs, git, helpers, rddOn, strings.mode.auto].join(' · '));
+    expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted, colors.wordmarkOsdy]);
 
     renderAgent({ ...agent, mode: 'super-yolo' });
     expect(labels()).toBe([jobs, git, helpers, rddOn, 'Super YOLO'].join(' · '));
@@ -334,12 +339,13 @@ test.each([
     renderAgent({ ...agent, mode: 'yolo' });
     const subagentsDone = { ...activity, subagents: activity.subagents.map((subagent) => ({ ...subagent, status: 'done' })) };
     activityPatch(subagentsDone);
-    expect(labels()).toBe([jobs, git, noHelpers, rddOn].join(' · '));
+    expect(labels()).toBe([jobs, git, noHelpers, rddOn, strings.mode.yolo].join(' · '));
+    expect(iconColors()?.at(-1)).toBe(colors.warn);
     expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '0']);
     activityPatch({ ...subagentsDone, jobs: [{ ...activity.jobs[0], status: 'exited', exitCode: 1 }] });
-    expect(labels()).toBe([noJobs, git, noHelpers, rddOn].join(' · '));
+    expect(labels()).toBe([noJobs, git, noHelpers, rddOn, strings.mode.yolo].join(' · '));
     expect(shown()).toEqual([stopped, '±', String(gitChangesPreview.length), '0']);
-    expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted]);
+    expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted, colors.warn]);
   });
 
 test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the full model and effort', () => {

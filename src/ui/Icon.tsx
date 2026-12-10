@@ -86,6 +86,7 @@ const shapes = {
   bolt: lightning,
   zap: lightning,
   shield: <Path d="M12 3l7 3v5.5c0 4.4-3 8-7 9.5-4-1.5-7-5.1-7-9.5V6z" />,
+  sparkles: <Path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />,
   grid: (
     <>
       <Rect x="4" y="4" width="7" height="7" rx="1.6" />

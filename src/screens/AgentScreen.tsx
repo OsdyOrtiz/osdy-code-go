@@ -9,7 +9,7 @@ import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useCompose
 import { TodoIsland } from '../features/todos';
 import { accountPreview } from '../preview/account';
 import { gitChangesPreview } from '../preview/project';
-import type { Activity, Agent, Dialog, Item, ItemStatus } from '../protocol';
+import type { Activity, Agent, Dialog, Item, ItemStatus, PermissionMode } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -253,7 +253,7 @@ export function AgentScreen({
           agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
           onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
         />}
-        {showConversation && <ChatStatusStrip activity={activity} superYolo={currentAgent?.mode === 'super-yolo'} />}
+        {showConversation && <ChatStatusStrip activity={activity} mode={currentAgent?.mode ?? null} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
@@ -281,7 +281,15 @@ export function AgentScreen({
   );
 }
 
-function ChatStatusStrip({ activity, superYolo }: { activity: Activity | null | undefined; superYolo: boolean }) {
+// Desktop session/view/permissions.rs: one icon and color per permission mode.
+const modeIcons: Record<PermissionMode, { icon: IconName; color: string }> = {
+  normal: { icon: 'shield', color: colors.muted },
+  auto: { icon: 'sparkles', color: colors.wordmarkOsdy },
+  yolo: { icon: 'bolt', color: colors.warn },
+  'super-yolo': { icon: 'flame', color: colors.danger },
+};
+
+function ChatStatusStrip({ activity, mode }: { activity: Activity | null | undefined; mode: PermissionMode | null }) {
   const { rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
   const jobs = activity?.jobs.filter(({ status }) => status === 'running').length;
   const subagents = activity?.subagents.filter(({ status }) => status === 'running').length;
@@ -297,7 +305,7 @@ function ChatStatusStrip({ activity, superYolo }: { activity: Activity | null | 
     rdd.enabled ? copy.rddOn : copy.rddOff,
   ];
   if (activity?.truncated) labels.push(strings.cut);
-  if (superYolo) labels.push(strings.mode['super-yolo']);
+  if (mode) labels.push(strings.mode[mode]);
 
   return (
     <View testID="chat-status-strip" accessible accessibilityLabel={labels.join(' · ')}
@@ -321,7 +329,7 @@ function ChatStatusStrip({ activity, superYolo }: { activity: Activity | null | 
       </View>}
       {activity?.truncated && <Text style={[consoleStyles.statusText, { color: colors.muted }]}>{strings.cut}</Text>}
       <Icon name={rdd.enabled ? 'eye' : 'eye-off'} size={13} color={rdd.enabled ? colors.muted : colors.warn} />
-      {superYolo && <Icon name="flame" size={13} color={colors.danger} />}
+      {mode && <Icon name={modeIcons[mode].icon} size={13} color={modeIcons[mode].color} />}
     </View>
   );
 }
