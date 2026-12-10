@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { Connection } from '../../connection';
+import type { Activity } from '../../protocol';
 import { setLanguage } from '../../strings';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { AgentScreen } from '../AgentScreen';
@@ -109,7 +110,6 @@ const texts = () => all((node) => node.type === 'Text').map((node) => node.child
 const bar = () => all((node) => node.props.testID === 'composer-bar')[0];
 const barButtons = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
 const meter = () => all((node) => node.props.testID === 'context-meter')[0];
-const todoRow = () => all((node) => node.props.testID === 'todo-row')[0];
 const island = () => all((node) => node.props.accessibilityLabel === 'Tareas 0 de 1')[0];
 const strip = () => all((node) => node.props.testID === 'chat-status-strip')[0];
 const usageButton = () => bar().queryAll((node) => node.type === 'Pressable' &&
@@ -323,35 +323,48 @@ test.each([
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
 });
 
-test('the context sits beside the task island, outside the input card and the status strip, and opens the context sheet', () => {
-  snapshot({ composer: realComposer, activity: { subagents: [], jobs: [], todos: [
-    { id: 1, title: 'Write the parser', status: 'in_progress' },
-  ] } });
-  const row = todoRow();
-  expect(row.queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
-  // The island first, the context right after it, both in the same row.
-  const [first, second, ...rest] = row.children.filter((child) => typeof child !== 'string');
-  expect(rest).toEqual([]);
-  expect(first.queryAll((node) => node.props.accessibilityLabel === 'Tareas 0 de 1')).toHaveLength(1);
-  expect(second.queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
-  expect(strip().queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
+test('the context sits immediately before the running-job summary above the input card and opens the context sheet', () => {
+  const activity: Activity = {
+    subagents: [], jobs: [{ id: 'j1', label: 'Run tests', status: 'running' }],
+    todos: [{ id: 1, title: 'Write the parser', status: 'in_progress' }],
+  };
+  snapshot({ composer: realComposer, activity, git: { branch: null, changes: [] } });
+  expect(nodeTexts(strip())).toEqual(['1 en curso', '±', '0', '0']);
+  expect(strip().props).toMatchObject({
+    accessible: true, accessibilityLabel: '1 tarea en curso · 0 cambios en Git · 0 subagentes en curso',
+  });
+  const row = meter().parent!;
+  expect(row.children.map((child) => typeof child !== 'string' && child.props.testID))
+    .toEqual(['context-meter', 'chat-status-strip']);
+  expect(row.props.accessible).not.toBe(true);
   // No "Contexto" word: only the ring and the percent.
   expect(nodeTexts(meter())).toEqual(['26%']);
   expect(meter().queryAll((node) => node.type === 'Svg')).toHaveLength(1);
-  expect(meter().props.accessibilityLabel).toBe('Contexto: 26%');
-  expect(meter().props.hitSlop).toEqual({ top: 10, bottom: 10, left: 8, right: 8 });
-  // Nothing inside the input card.
+  expect(meter().props).toMatchObject({
+    accessibilityRole: 'button', accessibilityLabel: 'Contexto: 26%',
+    hitSlop: { top: 10, bottom: 10, left: 8, right: 8 },
+  });
+  // The row is a sibling immediately before the input card, not inside it.
   const card = all((node) => node.props.testID === 'composer-input-row')[0].parent!;
+  const siblings = card.parent!.children;
+  expect(siblings[siblings.indexOf(card) - 1]).toBe(row);
   expect(card.queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
-  expect(nodeTexts(card)).not.toContain('Contexto');
+  const overlay = island().parent!.parent!;
+  expect(overlay.props.pointerEvents).toBe('box-none');
+  expect(overlay.props.style).toEqual({ position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 });
+  expect(overlay.queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
+  press('Tareas 0 de 1');
+  expect(island().props.accessibilityState).toEqual({ expanded: true });
+  expect(nodeTexts(overlay)).toContain('Write the parser');
   press('Contexto: 26%');
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Compactar conversación']));
 });
 
-test('the context item shows while nothing runs, with ~ for an estimate and – without a percent', () => {
+test('the context stays above the input without activity, with ~ for an estimate and – without a percent', () => {
   snapshot({ composer: realComposer });
-  // Without tasks the context keeps the island's place on its own.
-  expect(todoRow().queryAll((node) => node.props.testID === 'context-meter')).toEqual([meter()]);
+  expect(meter().parent?.children.map((child) => typeof child !== 'string' && child.props.testID))
+    .toEqual(['context-meter', 'chat-status-strip']);
+  expect(nodeTexts(strip())).not.toContain('0 en curso');
   expect(island()).toBeUndefined();
   expect(nodeTexts(meter())).toEqual(['26%']);
   patch({ composer: { ...realComposer, context: { tokens: 1200, window: 200000, percent: 1, estimated: true } } });

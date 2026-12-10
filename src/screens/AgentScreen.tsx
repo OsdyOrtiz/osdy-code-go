@@ -329,14 +329,8 @@ export function AgentScreen({
                   style={({ pressed }) => [consoleStyles.toEnd, pressed && consoleStyles.toEndPressed]}>
                   <Icon name="down" size={20} color={colors.fg} />
                 </Pressable>}
-                {(!!activity?.todos.length || !!composerState?.context) && (
-                  <View testID="todo-row" pointerEvents="box-none" style={consoleStyles.todoOverlay}>
-                    {/* The wrapper shrinks so the open island leaves room for the context beside it. */}
-                    {!!activity?.todos.length && <View style={consoleStyles.todoSlot}><TodoIsland tasks={activity.todos} /></View>}
-                    <View style={consoleStyles.contextSlot}>
-                      <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
-                    </View>
-                  </View>
+                {!!activity?.todos.length && (
+                  <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
                 )}
               </View>
             )}
@@ -345,7 +339,11 @@ export function AgentScreen({
               agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
               onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
             />}
-            {showConversation && <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />}
+            {showConversation && <View accessible={false}
+              style={[consoleStyles.statusRow, composerState?.context && consoleStyles.statusRowWithContext]}>
+              <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
+              <ChatStatusStrip activity={activity} git={git} review={review} mode={currentAgent?.mode ?? null} />
+            </View>}
             {showConversation && (
               <Glass style={consoleStyles.composer}>
                 <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
@@ -595,15 +593,11 @@ const consoleStyles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
-  todoOverlay: { position: 'absolute', top: 8, left: spacing.xl, right: spacing.xl, zIndex: 1, flexDirection: 'row',
-    justifyContent: 'center', alignItems: 'flex-start', gap: spacing.sm },
-  todoSlot: { flexShrink: 1, minWidth: 0 },
+  todoOverlay: { position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 },
   toEnd: { position: 'absolute', right: spacing.xl, bottom: spacing.md, width: 44, height: 44, borderRadius: 22,
     alignItems: 'center', justifyContent: 'center', backgroundColor: colors.popover, borderWidth: 1,
     borderColor: colors.border, zIndex: 2 },
   toEndPressed: { opacity: 0.7 },
-  // As tall as the island's header (36 + its borders), so the meter stays centered on it when the island opens.
-  contextSlot: { minHeight: 38, justifyContent: 'center' },
   transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   // Inverted: reserve the resting island at the visual top (the logical bottom).
   todoSpace: { paddingBottom: 54 },
@@ -612,8 +606,12 @@ const consoleStyles = StyleSheet.create({
   railMark: { position: 'absolute', right: 6, width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { right: 4, width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   railTarget: { position: 'absolute', right: 0, width: 44, height: 44, marginTop: -21, zIndex: 2 },
-  statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
+  statusRow: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
     minHeight: 20, marginHorizontal: spacing.xl, gap: spacing.md },
+  // Hit slop is clipped by the parent; keep room for the meter's touch target.
+  statusRowWithContext: { minHeight: 44 },
+  statusStrip: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center',
+    flexShrink: 1, minWidth: 0, gap: spacing.md },
   statusItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   statusJobs: { flexShrink: 1, minWidth: 0 },
   statusText: { ...font.mono, fontSize: 11 },
