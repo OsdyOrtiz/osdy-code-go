@@ -2,7 +2,10 @@ import { language } from '../../strings';
 
 const copy = {
   es: {
-    sections: { accounts: 'Cuentas', profiles: 'Perfiles de modelo' },
+    sections: { accounts: 'Cuentas', language: 'Idioma', themes: 'Temas' },
+    accountTabs: { accounts: 'Cuentas Osdy', profiles: 'Perfiles de modelo' },
+    themeGroups: { dark: 'Oscuros', light: 'Claros' },
+    themeHint: 'Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.',
     accounts: 'Cuentas Osdy',
     noAgent: 'Abrí un chat para ver tus cuentas.',
     loading: 'Cargando cuentas…',
@@ -22,10 +25,12 @@ const copy = {
     extensionMissing: 'La extensión Osdy Gentle no está disponible.',
     switchFailed: 'No se pudo cambiar de cuenta.',
     refreshFailed: 'No se pudo actualizar el uso.',
-    close: 'Cerrar',
   },
   en: {
-    sections: { accounts: 'Accounts', profiles: 'Model profiles' },
+    sections: { accounts: 'Accounts', language: 'Language', themes: 'Themes' },
+    accountTabs: { accounts: 'Osdy accounts', profiles: 'Model profiles' },
+    themeGroups: { dark: 'Dark', light: 'Light' },
+    themeHint: 'The colors of Osdy Code Desktop. Scene themes use their colors and the app’s particles.',
     accounts: 'Osdy accounts',
     noAgent: 'Open a chat to see your accounts.',
     loading: 'Loading accounts…',
@@ -45,7 +50,6 @@ const copy = {
     extensionMissing: 'The Osdy Gentle extension is not available.',
     switchFailed: 'Could not switch accounts.',
     refreshFailed: 'Could not refresh the usage.',
-    close: 'Close',
   },
 };
 

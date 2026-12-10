@@ -1,9 +1,11 @@
+import { setItemAsync } from 'expo-secure-store';
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { Accounts } from '../../../protocol';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage } from '../../../strings';
+import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
 import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
@@ -12,6 +14,7 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
 
 const agentId = 'a3';
 const generation = 4;
@@ -196,4 +199,39 @@ test('a malformed accounts feed drops the frame and keeps the last one', () => {
   patch({ accounts: { ...feed, accounts: [{ name: 'Work account', active: 'yes' }] } });
   patch({ accounts: { active: 'x', accounts: Array.from({ length: 51 }, (_, i) => ({ name: `n${i}`, active: false })) } });
   expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
+});
+
+test('Temas lists the desktop themes as dark and light radios and applies the pressed one', async () => {
+  try {
+    render();
+    await press('Temas');
+    expect(texts()).toEqual(expect.arrayContaining(['Oscuros', 'Claros',
+      'Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.']));
+    expect(texts()).not.toContain('Cuentas Osdy');
+    const radios = find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio');
+    expect(radios.map(({ props }) => props.accessibilityLabel)).toEqual([
+      ...themes.filter(({ light }) => !light), ...themes.filter(({ light }) => light)].map(({ name }) => name));
+    expect(radios).toHaveLength(37);
+    for (const radio of radios) expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: true, checked: true });
+    await press('Dracula');
+    expect(currentTheme().name).toBe('Dracula');
+    expect(control('Dracula').props.accessibilityState).toEqual({ selected: true, checked: true });
+    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: false, checked: false });
+    expect(setItemAsync).toHaveBeenLastCalledWith('theme', 'Dracula');
+    // The theme change remounts the app: Ajustes reopens on Temas once, then starts on Cuentas again.
+    const selectedTab = () => find('Pressable').find(({ props }) => props.accessibilityRole === 'tab'
+      && props.accessibilityState.selected && ['Cuentas', 'Idioma', 'Temas'].includes(props.accessibilityLabel))
+      ?.props.accessibilityLabel;
+    act(() => root.unmount());
+    root = createRoot({ textComponentTypes: ['Text'] });
+    render();
+    expect(selectedTab()).toBe('Temas');
+    act(() => root.unmount());
+    root = createRoot({ textComponentTypes: ['Text'] });
+    render();
+    expect(selectedTab()).toBe('Cuentas');
+  } finally {
+    act(() => setTheme(DEFAULT_THEME));
+  }
 });

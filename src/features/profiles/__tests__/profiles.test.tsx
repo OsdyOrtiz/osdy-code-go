@@ -88,18 +88,21 @@ const openProfiles = async () => {
   await press('Perfiles de modelo');
 };
 
-test('Cuenta has two sections; accounts stay first and profiles load only when opened', async () => {
+test('Ajustes › Cuentas has two sections; accounts stay first and profiles load only when opened', async () => {
   render();
-  const tabs = find('Pressable').filter(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs.map(({ props }) => [props.accessibilityLabel, props.accessibilityState.selected]))
-    .toEqual([['Cuentas', true], ['Perfiles de modelo', false]]);
-  expect(texts()).toContain('Cuentas Osdy');
+  const tabs = () => find('Pressable').filter(({ props }) => props.accessibilityRole === 'tab')
+    .map(({ props }) => [props.accessibilityLabel, props.accessibilityState.selected]);
+  const accountsHeader = () => find('Text').some(({ props, children }) =>
+    props.accessibilityRole === 'header' && children.join('') === 'Cuentas Osdy');
+  expect(tabs()).toEqual([['Cuentas', true], ['Idioma', false], ['Temas', false],
+    ['Cuentas Osdy', true], ['Perfiles de modelo', false]]);
+  expect(accountsHeader()).toBe(true);
   expect(reads()).toEqual([]);
   await press('Perfiles de modelo');
   expect(reads()).toEqual([['get_profiles', { agentId }, { generation }]]);
-  expect(texts()).not.toContain('Cuentas Osdy');
-  await press('Cuentas');
-  expect(texts()).toContain('Cuentas Osdy');
+  expect(accountsHeader()).toBe(false);
+  await press('Cuentas Osdy');
+  expect(accountsHeader()).toBe(true);
 });
 
 test('without an open chat the profiles ask to open one and request nothing', async () => {

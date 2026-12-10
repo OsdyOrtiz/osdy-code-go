@@ -12,7 +12,7 @@ import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Workspace } from '../../protocol';
 import { setLanguage, strings } from '../../strings';
 import type { TranscriptEvent } from '../../transcript';
-import { colors } from '../../ui/theme';
+import { colors, DEFAULT_THEME, setTheme } from '../../ui/theme';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
@@ -138,8 +138,12 @@ afterEach(() => {
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const brand = (kind: 'logo' | 'banner') => nodes('View').filter(({ props }) => props.testID === `animated-${kind}`);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
-function press(label: string) {
-  const targets = nodes('Pressable').filter((node) => node.props.accessibilityLabel === label ||
+// Home's recent sessions read `list_sessions`; flows that check the live inventory leave it out.
+const inventoryCalls = () => request.mock.calls.filter(([method]) => method !== 'list_sessions');
+/** `scope` narrows the search, e.g. to the drawer when Home lists the same agent in Sesiones abiertas. */
+function press(label: string, scope?: { queryAll: typeof root.container.queryAll }) {
+  const pressables = scope ? scope.queryAll((node) => node.type === 'Pressable') : nodes('Pressable');
+  const targets = pressables.filter((node) => node.props.accessibilityLabel === label ||
     (!node.props.accessibilityLabel && node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0));
   expect(targets).toHaveLength(1);
   expect(targets[0].props.disabled).not.toBe(true);
@@ -632,7 +636,7 @@ test('the model sheet holds the real permission modes and the desktop RDD switch
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('Cuenta without an opened chat asks to open one and returns to the same inventory', async () => {
+test('Ajustes without an opened chat asks to open one and returns to the same inventory', async () => {
   function Shell() {
     const [showAccount, setShowAccount] = useState(false);
     const account = { showAccount, onAccount: () => setShowAccount(true) };
@@ -644,23 +648,26 @@ test('Cuenta without an opened chat asks to open one and returns to the same inv
     <Shell />
   </AppSettingsProvider>));
   expect(texts()).toContain(workspace.name);
-  press('Cuenta');
+  press('Ajustes');
   expect(nodes('Modal')).toHaveLength(0);
-  expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Cuenta')).toBe(true);
+  expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
   expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Abrí un chat para ver tus cuentas.']));
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
   expect(texts()).not.toContain(workspace.name);
-  expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Cuenta')?.props.accessibilityState.selected).toBe(true);
-  press('Ajustes');
-  const [sheet] = nodes('Modal');
-  expect(sheet.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
-    .toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Español', 'English']));
-  closeSheet();
+  expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Ajustes')?.props.accessibilityState.selected).toBe(true);
+  // Sections Cuentas, Idioma and Temas; the language selector is inline, not a sheet.
+  for (const section of ['Cuentas', 'Idioma', 'Temas']) {
+    expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === section)).toHaveLength(1);
+  }
+  press('Idioma');
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining(['Idioma', 'Español', 'English']));
+  expect(texts()).not.toContain('Abrí un chat para ver tus cuentas.');
   press('Inicio');
   expect(texts()).toContain(workspace.name);
   // Inicio follows its working agent, lets it go for Cuenta and follows it again on return.
-  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }],
+  expect(inventoryCalls()).toEqual([['list_agents', undefined, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }], ['unsubscribe', { agentId: agent.id }, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }]]);
 });
@@ -806,6 +813,28 @@ test('Escritorios shows the hero and known status without changing open, forget,
   expect(request).not.toHaveBeenCalled();
 });
 
+test('a theme change repaints the app and picks the status bar for light themes', async () => {
+  // Isolated like the other App tests: the app loads its native modules lazily.
+  await jest.isolateModulesAsync(async () => {
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    await act(async () => root.render(<App />));
+    act(() => nodes('Intro')[0].props.onDone());
+    const statusBar = () => nodes('StatusBar')[0].props.style;
+    const band = () => nodes('View').find(({ props }) => props.style?.borderTopWidth === 1 && props.style?.borderBottomWidth === 1);
+    expect(statusBar()).toBe('light');
+    expect(band()?.props.style.backgroundColor).toBe('rgba(21, 17, 43, 0.90)');
+    try {
+      act(() => setTheme('Studio Light'));
+      expect(statusBar()).toBe('dark');
+      expect(band()?.props.style.backgroundColor).toBe(colors.glass);
+      expect(colors.glass).not.toBe('rgba(21, 17, 43, 0.90)');
+    } finally {
+      act(() => setTheme(DEFAULT_THEME));
+    }
+    expect(statusBar()).toBe('light');
+  });
+});
+
 test('the pairing UI does not mount underneath the intro until fonts are ready', async () => {
   await jest.isolateModulesAsync(async () => {
     jest.mocked(useFonts).mockReturnValue([false, null]);
@@ -871,8 +900,8 @@ test.each([
         expect(registrations()).toEqual([[], [], []]);
         expect(mockGetExpoPushTokenAsync).not.toHaveBeenCalled();
         press('First');
-        press('Account');
-        expect(texts()).toContain('Account');
+        press('Settings');
+        expect(texts()).toContain('Settings');
         return;
       }
 
@@ -883,20 +912,19 @@ test.each([
       expect(setItemAsync).not.toHaveBeenCalled();
 
       await act(async () => press('First'));
-      press('Account');
       press('Settings');
+      press('Language');
       await act(async () => press('Español'));
       expect(registrations()).toEqual([[en, es], [en, es], []]);
       expect(setItemAsync).toHaveBeenLastCalledWith('language', 'es');
-      closeSheet();
 
       press('Escritorios');
       press('Desvincular: Second');
       const cleared = { expoToken: null };
       expect(registrations()).toEqual([[en, es], [en, es, cleared], []]);
       expect(forgetDesktop).not.toHaveBeenCalled();
-      press('Cuenta');
       press('Ajustes');
+      press('Idioma');
       await act(async () => press('English'));
       expect(registrations()).toEqual([[en, es, en], [en, es, cleared], []]);
       expect(jest.mocked(setItemAsync).mock.calls).toEqual([['language', 'es'], ['language', 'en']]);
@@ -1108,7 +1136,7 @@ test('Inicio answers the first pending dialog with its real generation and can o
   expect(nodes('Modal')).toHaveLength(0);
   press('Sí');
   await act(async () => {});
-  expect(request.mock.calls).toEqual([
+  expect(inventoryCalls()).toEqual([
     ['list_agents', undefined, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }],
     ['answer', { agentId: agent.id, requestId: dialog.id, confirmed: true }, { generation }],
@@ -1139,7 +1167,7 @@ test('drawer lists workspaces and filters tabs, with a new-session control per w
   act(() => input!.props.onChangeText('SEGUN'));
   expect(texts()).toContain('Segunda');
   expect(texts()).not.toContain('Primera');
-  expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }],
+  expect(inventoryCalls()).toEqual([['list_agents', undefined, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
@@ -1177,7 +1205,7 @@ test('the phone drawer can open a second idle agent in one started tab', async (
   const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
   expect(drawer?.queryAll(({ props }) => props.testID === 'animated-logo')).toHaveLength(1);
   expect(drawer?.queryAll(({ props }) => props.testID === 'animated-banner')).toHaveLength(1);
-  press(idle.title);
+  press(idle.title, drawer);
   expect(onOpen).toHaveBeenCalledWith({ id: idle.id, title: idle.title });
 });
 
@@ -1343,7 +1371,8 @@ test.each(['scrim', 'Android back', 'desktop', 'tab', 'agent', 'reduced motion']
   await act(async () => press(strings.switchWorkspace));
   const scrim = nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.closeDrawer)!;
   if (path === 'Android back') hardwareBack();
-  else press(path === 'desktop' ? 'Desktop' : path === 'tab' ? 'Segunda' : path === 'agent' ? second.title : strings.closeDrawer);
+  else press(path === 'desktop' ? 'Desktop' : path === 'tab' ? 'Segunda' : path === 'agent' ? second.title : strings.closeDrawer,
+    nodes('View').find(({ props }) => props.accessibilityViewIsModal));
   if (mockReducedMotion) {
     act(() => scrim.props.onPress());
     expect(drawerMotionCalls()).toHaveLength(0);

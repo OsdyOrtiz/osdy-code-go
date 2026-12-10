@@ -10,7 +10,7 @@ import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold
 import { useFonts } from 'expo-font';
 import type { DevicePushToken } from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, BackHandler, Platform } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus } from './src/connection';
@@ -31,7 +31,7 @@ import { styles } from './src/screens/styles';
 import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
 import { Backdrop } from './src/ui/Backdrop';
 import { Intro } from './src/ui/Intro';
-import { font } from './src/ui/theme';
+import { currentTheme, font, subscribeTheme } from './src/ui/theme';
 import { checkForUpdate, type Update } from './src/update';
 
 const fonts = {
@@ -73,6 +73,7 @@ export default function App() {
   const [notificationsOff, setNotificationsOff] = useState(false);
   const [update, setUpdate] = useState<Update>();
   const [language, setAppLanguage] = useState<Language>(currentLanguage);
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const languageChosen = useRef(false);
   const updateNotificationChannel = useRef<() => Promise<unknown>>(undefined);
   const refreshPushRegistrations = useRef<() => void>(undefined);
@@ -478,10 +479,11 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <Backdrop />
-      <StatusBar style="light" />
+      {/* The theme name as key rebuilds every screen with the new colors. */}
+      <Backdrop key={theme.name} />
+      <StatusBar style={theme.light ? 'dark' : 'light'} />
       {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
-        <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
+        <SafeAreaView key={theme.name} style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
           accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
           {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
             screen.kind === 'pairing' ? (
@@ -494,7 +496,7 @@ export default function App() {
                 onRetry={() => setStack([root, { kind: 'scan' }])} onCancel={back} />
             ) : desktop && connection && state ? (
               <DesktopScreen
-                key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
+                key={desktop.id} desktopId={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
                 connection={connection} listen={listen} onBack={back}
                 drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
                 showDesktops={screen.kind === 'desktopPicker'}

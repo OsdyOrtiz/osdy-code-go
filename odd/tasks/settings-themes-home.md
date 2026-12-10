@@ -1,0 +1,30 @@
+# Home sections, remembered workspace, particles and Settings with themes
+
+Phone-only change: Inicio gains Recent and Open sessions, the selected workspace persists, colored particles move behind every screen, and the Account tab becomes Settings (Accounts, Language, Themes ported from osdy-code-desktop).
+Branch: `feat/settings-themes-home` (from `main` 6daec60).
+
+## Specs
+
+- **S1** (user, L1): "en la pantalla de inciio tengo las sesiones en cursos, quisiera otro apartado con las sesiones recientes y otra con las sesiones abiertas." + (L2 choices) "Todas las pestañas abiertas en el desktop", "De todos los espacios" — Inicio keeps "En curso" and adds two sections: **Sesiones abiertas** (every agent in every started tab of every workspace, idle included, with its workspace name; tap opens the agent) and **Sesiones recientes** (history from `list_sessions` across all workspaces, newest first, a few rows; tap resumes it like the history screen).
+- **S2** (user, L1): "tambien me gustaria que la aplicacion recuerde en que espacio de trabajo estoy posicionado o me quedo posicionado" — the selected workspace is saved per desktop and restored when the app reopens that desktop (falls back to the first workspace when the saved one no longer exists).
+- **S3** (user, L1): "agregaria mas particulas de diferentes colores al fondo para todas las pantallas" + (L2 choice) "Sí, salen de la paleta del tema" — more background particles, several colors taken from the active theme's palette, behind every screen; reduced motion keeps them still/omitted as today.
+- **S4** (user, L1): "quiero que Cuentas se convierta en Ajustes y dentro de Ajustes este el apartado de Cuentas, tener el apartado de idioma, y uno nuevo de themes." — the bottom tab "Cuenta" becomes "Ajustes" (en: Settings) with sections Cuentas (today's accounts/profiles content), Idioma (es/en selector) and Temas.
+- **S5** (user, L1): "en themes quiero llevarme los themes que tenemos actualmente en osdy code desktop." + (L2 choice) "Todos, sólo su paleta de colores" — Temas lists every desktop catalog theme (Studio Light, Clay Light, the 15 app themes, OLED Black and the 19 popular schemes) as color palettes; scene themes use their colors (and sky) with the app's particles instead of the scene. Default stays Mapache Neon Tokyo (today's exact palette). The choice is saved and applied across the app.
+- **S6** (AGENTS.md): checks before commit `npm run typecheck`, `npm test`, `npx expo-doctor`, `npx expo lint`; Spanish default copy with English; touch targets ≥ 44 dp.
+
+## Tasks
+
+| ID | Specs | Route | Commit |
+| --- | --- | --- | --- |
+| T1 | S5 | inline — theme catalog (`src/ui/themeCatalog.ts`, generated), `src/ui/palette.ts`, runtime `colors` getters + `themed`/`themedStyles` in `src/ui/theme.ts`, 30 style sheets wrapped; remaining: App remount on change (in T2) | |
+| T2 | S4 S5 | worker A (context backstop) — Settings screen + App remount/StatusBar | |
+| T3 | S3 | worker B — particles in global Backdrop | |
+| T4 | S2 | worker C — persist selected workspace per desktop | |
+| T5 | S1 | worker C — Home: open and recent sessions | |
+
+## Log
+
+- **L1** (user): "en la pantalla de inciio tengo las sesiones en cursos, quisiera otro apartado con las sesiones recientes y otra con las sesiones abiertas. tambien me gustaria que la aplicacion recuerde en que espacio de trabajo estoy posicionado o me quedo posicionado , agregaria mas particulas de diferentes colores al fondo para todas las pantallas, y quiero hacer otro cambio grande... quiero que Cuentas se convierta en Ajustes y dentro de Ajustes este el apartado de Cuentas, tener el apartado de idioma, y uno nuevo de themes. en themes quiero llevarme los themes que tenemos actualmente en osdy code desktop."
+- **L2** (user choices): Abiertas = "Todas las pestañas abiertas en el desktop"; Alcance = "De todos los espacios"; Temas = "Todos, sólo su paleta de colores"; Partículas = "Sí, salen de la paleta del tema".
+- **L3** (user): "te conecte el celular tambien para que podas hacer tus pruebas que necesites" — device RFGL72F8N6B on adb.
+- **L4** (parent): T1 core done inline (typecheck OK, 432/432 tests). `npx expo lint` is not configured in this repo (running it scaffolds eslint.config.js and edits package.json), so lint is reported as unavailable instead of set up. Context backstop → T2–T5 delegated to three writers with disjoint surfaces.

@@ -12,7 +12,8 @@ import { TabBar } from '../../ui/TabBar';
 import { WorkspaceDrawer } from '../WorkspaceDrawer';
 
 jest.mock('react', () => ({ ...jest.requireActual('react'), useCallback: jest.fn(), useEffect: jest.fn(),
-  useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn() }));
+  useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn(),
+  useSyncExternalStore: jest.fn((_: unknown, get: () => unknown) => get()) }));
 jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Pressable: 'Pressable', ScrollView: 'ScrollView',
   Text: 'Text', TextInput: 'TextInput', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
   Animated: { View: 'AnimatedView' }, Keyboard: { isVisible: () => false },

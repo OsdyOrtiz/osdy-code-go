@@ -1,14 +1,13 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
 import type { Listen } from '../../screens/remoteEvents';
 import { strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
-import { Glass } from '../../ui/Glass';
 import { Spinner } from '../../ui/Spinner';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize } from '../../ui/theme';
+import { themeCatalog } from '../../ui/themeCatalog';
 import { ProfilesSection } from '../profiles';
 import { accountCopy } from './copy';
 import { useLiveAccounts } from './useLiveAccounts';
@@ -16,38 +15,17 @@ import { useLiveAccounts } from './useLiveAccounts';
 /** The `not_ready` message that means the extension is missing (docs/remote-protocol.md); others are generic. */
 const EXTENSION_MISSING = 'The Osdy Gentle extension is not available';
 
-const OpenAppSettings = createContext<(() => void) | null>(null);
+type AppSettings = { language: Language; onLanguageChange: (language: Language) => void };
+const AppSettingsContext = createContext<AppSettings | null>(null);
 
-export function AppSettingsProvider({ language, onLanguageChange, children }: {
-  language: Language; onLanguageChange: (language: Language) => void; children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <OpenAppSettings.Provider value={() => setOpen(true)}>
-      {children}
-      {open && <AccountSheet title={strings.appSettings} onClose={() => setOpen(false)}>
-        <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={styles.list}>
-          <Text accessibilityRole="header" style={styles.label}>{strings.languageSelector}</Text>
-          {(['es', 'en'] as const).map((option) => {
-            const selected = language === option;
-            const name = strings.languageName[option];
-            return <Pressable key={option} accessibilityRole="radio" accessibilityLabel={name}
-              accessibilityState={{ selected, checked: selected }} onPress={() => onLanguageChange(option)}
-              style={({ pressed }) => [styles.languageOption, selected && styles.active, pressed && styles.pressed]}>
-              <Text style={styles.label}>{name}</Text>
-              {selected && <Text accessible={false} style={styles.check}>✓</Text>}
-            </Pressable>;
-          })}
-        </View>
-      </AccountSheet>}
-    </OpenAppSettings.Provider>
-  );
+export function AppSettingsProvider({ language, onLanguageChange, children }: AppSettings & { children: ReactNode }) {
+  const value = useMemo(() => ({ language, onLanguageChange }), [language, onLanguageChange]);
+  return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;
 }
 
-function AppSettingsEntry() {
-  const open = useContext(OpenAppSettings);
-  return open ? <Button title={strings.appSettings} variant="ghost" onPress={open} /> : null;
-}
+type Section = 'accounts' | 'language' | 'themes';
+// A theme change remounts every screen: reopen the section that was showing under the previous theme.
+let remembered: { section: Section; theme: string } | undefined;
 
 export type AccountScreenProps = {
   /** The chat the accounts are read from: the open one, else the last one opened. */
@@ -68,7 +46,10 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   const [switching, setSwitching] = useState<Switching>();
   const [refreshing, setRefreshing] = useState<string | null>();
   const [error, setError] = useState<string>();
-  const [section, setSection] = useState<'accounts' | 'profiles'>('accounts');
+  const [section, setSection] = useState<Section>(() =>
+    remembered && remembered.theme !== currentTheme().name ? remembered.section : 'accounts');
+  useEffect(() => { remembered = { section, theme: currentTheme().name }; }, [section]);
+  const [accountTab, setAccountTab] = useState<'accounts' | 'profiles'>('accounts');
   // Pending until a patch shows the account active, or until the extension's dialog closes without it.
   if (switching && accounts?.active === switching.name) setSwitching(undefined);
   else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
@@ -115,22 +96,15 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
-      <AppSettingsEntry />
-      <View accessibilityRole="tablist" style={styles.row}>
-        {(['accounts', 'profiles'] as const).map((key) => {
-          const selected = section === key;
-          return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={t.sections[key]}
-            accessibilityState={{ selected }} onPress={() => setSection(key)}
-            style={({ pressed }) => [styles.tab, selected && styles.active, pressed && styles.pressed]}>
-            <Text style={[styles.tabLabel, selected && styles.tabSelected]}>{t.sections[key]}</Text>
-          </Pressable>;
-        })}
-      </View>
+      <Tabs labels={t.sections} selected={section} onSelect={setSection} />
       {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
       {accounts && dialog}
-      {section === 'profiles'
-        ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
-        : accountsSection()}
+      {section === 'language' ? <LanguageSection /> : section === 'themes' ? <ThemesSection /> : <>
+        <Tabs labels={t.accountTabs} selected={accountTab} onSelect={setAccountTab} />
+        {accountTab === 'profiles'
+          ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
+          : accountsSection()}
+      </>}
     </ScrollView>
   );
 
@@ -183,42 +157,79 @@ function ActionLink({ title, label, disabled, onPress }: {
   );
 }
 
-function AccountSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const t = accountCopy();
+function Tabs<K extends string>({ labels, selected, onSelect }: {
+  labels: Record<K, string>; selected: K; onSelect: (key: K) => void;
+}) {
   return (
-    <Modal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
-      onRequestClose={onClose}>
-      <SafeAreaProvider>
-        <SafeAreaView style={styles.scrim}>
-          <Glass accessibilityViewIsModal style={styles.island}>
-            <View style={styles.header}>
-              <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-              <Button title={t.close} variant="ghost" onPress={onClose} />
-            </View>
-            <ScrollView contentContainerStyle={styles.content}>
-              {children}
-            </ScrollView>
-          </Glass>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+    <View accessibilityRole="tablist" style={styles.row}>
+      {(Object.keys(labels) as K[]).map((key) => {
+        const active = selected === key;
+        return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={labels[key]}
+          accessibilityState={{ selected: active }} onPress={() => onSelect(key)}
+          style={({ pressed }) => [styles.tab, active && styles.active, pressed && styles.pressed]}>
+          <Text style={[styles.tabLabel, active && styles.tabSelected]}>{labels[key]}</Text>
+        </Pressable>;
+      })}
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
+function RadioRow({ label, selected, onPress, children }: {
+  label: string; selected: boolean; onPress: () => void; children?: ReactNode;
+}) {
+  return (
+    <Pressable accessibilityRole="radio" accessibilityLabel={label}
+      accessibilityState={{ selected, checked: selected }} onPress={onPress}
+      style={({ pressed }) => [styles.option, selected && styles.active, pressed && styles.pressed]}>
+      {children}
+      <Text style={[styles.label, styles.grow]}>{label}</Text>
+      {selected && <Text accessible={false} style={styles.check}>✓</Text>}
+    </Pressable>
+  );
+}
+
+function LanguageSection() {
+  const settings = useContext(AppSettingsContext);
+  if (!settings) return null;
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={styles.list}>
+      <Text accessibilityRole="header" style={styles.label}>{strings.languageSelector}</Text>
+      {(['es', 'en'] as const).map((option) => (
+        <RadioRow key={option} label={strings.languageName[option]} selected={settings.language === option}
+          onPress={() => settings.onLanguageChange(option)} />
+      ))}
+    </View>
+  );
+}
+
+const infoOf = new Map(themeCatalog.map((source) => [source.name, source.info]));
+
+function ThemesSection() {
+  const t = accountCopy();
+  const active = useSyncExternalStore(subscribeTheme, currentTheme);
+  return <>
+    <Text style={styles.note}>{t.themeHint}</Text>
+    {([false, true] as const).map((light) => {
+      const group = t.themeGroups[light ? 'light' : 'dark'];
+      return <View key={group} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
+        <Text accessibilityRole="header" style={styles.label}>{group}</Text>
+        {themes.filter((theme) => theme.light === light).map(({ name, palette }) => (
+          <RadioRow key={name} label={name} selected={active.name === name} onPress={() => setTheme(name)}>
+            <View accessible={false} style={[styles.swatch, { backgroundColor: palette.bg, borderColor: palette.border }]}>
+              {[palette.accent, palette.fg, infoOf.get(name) ?? palette.brand].map((color, index) => (
+                <View key={index} style={[styles.dot, { backgroundColor: color }]} />
+              ))}
+            </View>
+          </RadioRow>
+        ))}
+      </View>;
+    })}
+  </>;
+}
+
+const styles = themedStyles(() => ({
   pressed: { backgroundColor: colors.hover },
   disabled: { opacity: 0.5 },
-  scrim: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.44)' },
-  island: {
-    width: '100%', maxWidth: 520, maxHeight: '100%', flexShrink: 1, backgroundColor: colors.popover,
-    borderColor: colors.border, borderRadius: radii.island,
-  },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
-    paddingHorizontal: spacing.xl, paddingTop: spacing.xs,
-  },
-  title: { color: colors.fg, fontSize: typeSize.title, ...font.bold, flexShrink: 1 },
-  content: { padding: spacing.xl, paddingTop: spacing.md, gap: spacing.md },
   screen: { alignSelf: 'center', width: '100%', maxWidth: 640, gap: spacing.lg,
     paddingHorizontal: spacing.xxl, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
   heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold },
@@ -227,11 +238,14 @@ const styles = StyleSheet.create({
     gap: spacing.xs, padding: spacing.lg, borderWidth: 1,
     backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.card,
   },
-  languageOption: {
-    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.lg, gap: spacing.sm, flexDirection: 'row',
-    justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.surface,
+  option: {
+    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.lg, gap: spacing.md, flexDirection: 'row',
+    alignItems: 'center', backgroundColor: colors.surface,
     borderWidth: 1, borderColor: colors.border, borderRadius: radii.card,
   },
+  swatch: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: spacing.sm, height: 24,
+    borderWidth: 1, borderRadius: radii.xs },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   check: { color: colors.accent, ...font.regular, fontSize: typeSize.label },
   tab: { minHeight: 44, minWidth: 44, flexGrow: 1, paddingHorizontal: spacing.md, justifyContent: 'center',
     alignItems: 'center', borderRadius: radii.well, borderWidth: 1, borderColor: colors.border,
@@ -248,4 +262,4 @@ const styles = StyleSheet.create({
   actionLabel: { color: colors.accent, fontSize: typeSize.small, ...font.semibold },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   error: { color: colors.danger },
-});
+}));
