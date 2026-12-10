@@ -1,10 +1,13 @@
 import { PermissionStatus, useCameraPermissions } from 'expo-camera';
+import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'test-renderer';
+import App from '../../../App';
 import type { Connection } from '../../connection';
+import { AppSettingsProvider } from '../../features/account';
 import type { Agent, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
-import { strings } from '../../strings';
+import { setLanguage, strings } from '../../strings';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
@@ -15,8 +18,20 @@ import { ScanScreen } from '../ScanScreen';
 jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions: jest.fn(),
   PermissionStatus: { GRANTED: 'granted', DENIED: 'denied' } }));
 
+jest.mock('../../desktops', () => ({ listDesktops: jest.fn().mockResolvedValue([]) }));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
+jest.mock('../../ui/Backdrop', () => ({ Backdrop: 'Backdrop' }));
+jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+jest.mock('expo-notifications', () => ({
+  setNotificationHandler: jest.fn(),
+  addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+}));
+
 let mockWidth = 392;
 jest.mock('react-native', () => ({
+  AppState: { addEventListener: () => ({ remove: jest.fn() }) },
+  BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
   FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
@@ -28,6 +43,7 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', S
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse',
   Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', Stop: 'Stop' }));
 jest.mock('../../ui/Brand', () => ({ Badge: 'Badge', Wordmark: 'Wordmark' }));
+jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-local-authentication', () => ({}));
@@ -63,6 +79,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  setLanguage('es');
   jest.useRealTimers();
 });
 
@@ -310,7 +327,9 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
       listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
       onBack={() => setShowAccount(false)} onOpen={onOpen} />;
   }
-  await act(async () => root.render(<Shell />));
+  await act(async () => root.render(<AppSettingsProvider language="es" onLanguageChange={jest.fn()}>
+    <Shell />
+  </AppSettingsProvider>));
   expect(texts()).toContain(workspace.name);
   press('Cuenta');
   expect(nodes('Modal')).toHaveLength(0);
@@ -318,6 +337,11 @@ test('Cuenta keeps account settings local and returns to the same inventory', as
   expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Modo de revisión (RDD)', 'No se enviarán cambios a Osdy Code Desktop.']));
   expect(texts()).not.toContain(workspace.name);
   expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Cuenta')?.props.accessibilityState.selected).toBe(true);
+  press('Ajustes');
+  const [sheet] = nodes('Modal');
+  expect(sheet.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
+    .toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Español', 'English']));
+  closeSheet();
   press('Inicio');
   expect(texts()).toContain(workspace.name);
   expect(request.mock.calls).toEqual([['list_agents', undefined, { generation }]]);
@@ -334,7 +358,7 @@ test('Escritorios shows the hero and known status without changing open, forget,
   const currentDesktop = { id: 'd', tabCount: 2 };
   act(() => root.render(<DesktopsScreen {...{ currentDesktop }} desktops={desktops} states={new Map([
     ['d', { status: 'connected' }], ['m', { status: 'connected' }], ['p', { status: 'closed' }],
-  ])} loading={false} busy={false} notificationsOff={false} language="es" onLanguageChange={jest.fn()}
+  ])} loading={false} busy={false} notificationsOff={false}
     onPair={onPair} onForget={onForget} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining([
     'Conocimiento de Senior,', 'Corazón de Junior', 'Conectado · 2 pestañas', 'Conectado', 'Sin conexión',
@@ -353,20 +377,77 @@ test('Escritorios shows the hero and known status without changing open, forget,
 test('empty Escritorios guides the first pairing and opens the scanner', () => {
   const onPair = jest.fn();
   act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
-    notificationsOff={false} language="es" onLanguageChange={jest.fn()} onPair={onPair}
+    notificationsOff={false} onPair={onPair}
     onForget={jest.fn()} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining([
-    'Primer vínculo', 'Aún no hay escritorios vinculados',
-    'Vinculá tu escritorio para seguir tus agentes desde el teléfono.',
-    'Osdy Code Desktop → Acceso remoto', 'Mostrá el QR de vinculación antes de abrir la cámara.',
-    'Vincular un escritorio', 'ES', 'EN',
+    'SIN ESCRITORIOS VINCULADOS', 'Del escritorio al teléfono',
+    'Si ya tenés el QR listo, podés ir directo a la cámara.', 'Vincular un escritorio',
   ]));
-  for (const extra of ['Prepará', 'Escaneá', 'Confirmá', 'Idioma / Language', 'Osdy Gentle · RDD', 'Osdy-Personal']) {
+  const note = nodes('Text').find((node) => node.children[0] === 'Abrí ');
+  expect(note?.children).toMatchObject(['Abrí ', { type: 'Text', children: ['Acceso remoto'],
+    props: { style: { fontWeight: '700' } } }, ' en Osdy Code Desktop y mostrá el QR de vinculación.']);
+  for (const extra of ['Conocimiento de Senior,', 'Corazón de Junior', 'ES', 'EN',
+    'Primer vínculo', 'Aún no hay escritorios vinculados',
+    'Vinculá tu escritorio para seguir tus agentes desde el teléfono.', 'Osdy Code Desktop → Acceso remoto',
+    'Mostrá el QR de vinculación antes de abrir la cámara.', 'Prepará', 'Escaneá', 'Confirmá',
+    'Idioma / Language', 'Osdy Gentle · RDD', 'Osdy-Personal']) {
     expect(texts()).not.toContain(extra);
   }
   expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === 'Osdy Gentle · RDD')).toBe(false);
+  expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'radio')).toBe(false);
   press('Vincular un escritorio');
   expect(onPair).toHaveBeenCalledTimes(1);
+});
+
+test('unpaired Ajustes switches both languages and restores the saved choice on relaunch', async () => {
+  let stored: string | null = null;
+  jest.mocked(getItemAsync).mockImplementation(async () => stored);
+  jest.mocked(setItemAsync).mockImplementation(async (_key, value) => { stored = value; });
+  const launch = async () => {
+    await act(async () => root.render(<App />));
+    act(() => nodes('Intro')[0].props.onDone());
+  };
+  await launch();
+  expect(texts()).toContain('Vincular un escritorio');
+  press('Ajustes');
+  expect(nodes('Modal')).toHaveLength(1);
+  expect(texts()).toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Español', 'English']));
+  const isSelected = (label: string) => nodes('Pressable').find(({ props }) =>
+    props.accessibilityRole === 'radio' && props.accessibilityLabel === label)?.props.accessibilityState.checked;
+  expect(isSelected('Español')).toBe(true);
+  for (const radio of nodes('Pressable').filter(({ props }) => props.accessibilityRole === 'radio')) {
+    expect(radio.props.style({ pressed: false })[0]).toMatchObject({ minHeight: 44, minWidth: 44 });
+  }
+  expect(setItemAsync).not.toHaveBeenCalled();
+  press('English');
+  expect(texts()).toEqual(expect.arrayContaining(['Settings', 'Language', 'Pair a desktop',
+    'NO DESKTOPS PAIRED', 'From desktop to phone', 'If your QR code is ready, you can go straight to the camera.', 'Remote access']));
+  expect(texts()).not.toContain('Vincular un escritorio');
+  expect(isSelected('English')).toBe(true);
+  expect(isSelected('Español')).toBe(false);
+  await act(async () => {});
+  expect(setItemAsync).toHaveBeenCalledTimes(1);
+  expect(stored).toBe('en');
+
+  act(() => root.unmount());
+  setLanguage('es'); // Simulate the in-memory default on a fresh launch.
+  root = createRoot({ textComponentTypes: ['Text'] });
+  await launch();
+  expect(texts()).toContain('From desktop to phone');
+  press('Settings');
+  expect(isSelected('English')).toBe(true);
+  expect(setItemAsync).toHaveBeenCalledTimes(1);
+  press('Español');
+  expect(texts()).toEqual(expect.arrayContaining(['Ajustes', 'Idioma', 'Vincular un escritorio']));
+  expect(texts()).not.toContain('Pair a desktop');
+  expect(isSelected('Español')).toBe(true);
+  expect(isSelected('English')).toBe(false);
+  await act(async () => {});
+  expect(jest.mocked(setItemAsync).mock.calls).toEqual([['language', 'en'], ['language', 'es']]);
+  expect(stored).toBe('es');
+  closeSheet();
+  expect(texts()).toContain('Del escritorio al teléfono');
+  expect(texts()).not.toContain('Idioma');
 });
 
 function cameraPermission(granted: boolean, canAskAgain = true) {
@@ -520,7 +601,7 @@ test('the bottom tabs switch between Inicio, Historial, and Escritorios', async 
   const onHistory = jest.fn();
   const onDesktops = jest.fn();
   const desktopsContent = jest.fn(() => <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
-    notificationsOff={false} language="es" onLanguageChange={jest.fn()} onPair={jest.fn()}
+    notificationsOff={false} onPair={jest.fn()}
     onForget={jest.fn()} onOpen={onOpen} />);
   const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
     onDropDialog, onBack, onOpen, onHistory, onDesktops, desktopsContent };

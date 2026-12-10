@@ -2,6 +2,7 @@ import { hideAsync, preventAutoHideAsync } from 'expo-splash-screen';
 import { act } from 'react';
 import { Animated, processColor, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
+import { DesktopsScreen } from '../../screens/DesktopsScreen';
 import { Badge, Wordmark } from '../Brand';
 import { Intro } from '../Intro';
 import { useReducedMotion } from '../useReducedMotion';
@@ -30,7 +31,7 @@ jest.mock('react-native', () => {
       }),
     },
     Easing, StyleSheet, Platform: { OS: 'android' },
-    Pressable: 'Pressable', Text: 'Text', View: 'View',
+    Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
     useWindowDimensions: () => ({ width: 390, height: 844 }),
   }, {
     get: (overrides, key) => key in overrides ? Reflect.get(overrides, key) : Reflect.get(native, key),
@@ -62,6 +63,8 @@ const find = (type: string) => root.container.queryAll((node) => node.type === t
 const labels = () => find('Text').map((node) => node.children.join(''));
 const paths = () => find('RNSVGPath').map((node) => node.props.d);
 const sky = () => root.container.queryAll((node) => node.props.testID === 'intro-sky')[0];
+const cometCore = () => find('View').find(({ props }) =>
+  Array.isArray(props.style) && props.style[1]?.backgroundColor === '#fff');
 const petals = () => sky()?.queryAll((node) => node.type === 'RNSVGPath') ?? [];
 const sparks = () => sky()?.queryAll((node) => node.type === 'AnimatedView' &&
   StyleSheet.flatten(node.props.style)?.backgroundColor);
@@ -259,16 +262,14 @@ test('the heart starts a native heartbeat loop after landing and keeps it throug
 
 test('the comet stays mounted from the first frame through the finale with a landing flash', () => {
   openIntro();
-  const core = () => find('View').find(({ props }) =>
-    Array.isArray(props.style) && props.style[1]?.backgroundColor === '#fff');
-  expect(core()).toBeDefined();
+  expect(cometCore()).toBeDefined();
   layout();
   advance(1450);
-  expect(core()).toBeDefined();
+  expect(cometCore()).toBeDefined();
   expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 900, useNativeDriver: true }));
   advance(3150);
   expect(labels()).toContain('Tocá para empezar');
-  expect(core()).toBeDefined();
+  expect(cometCore()).toBeDefined();
 });
 
 test('reduced motion shows the static finale and hint until one tap completes it immediately', () => {
@@ -338,6 +339,73 @@ test('the ordinary wordmark still renders both words and starts the cursor blink
   expect(labels()).toEqual(['Osdy ', 'Code']);
   expect(find('AnimatedText').map((node) => node.children.join(''))).toEqual(['_']);
   expect(jest.mocked(Animated.loop).mock.results.at(-1)?.value.start).toHaveBeenCalledTimes(1);
+});
+
+function openPairingWelcome() {
+  const onPair = jest.fn();
+  const onOpen = jest.fn();
+  const onForget = jest.fn();
+  act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
+    notificationsOff={false} onPair={onPair} onOpen={onOpen} onForget={onForget} />));
+  return { onPair, onOpen, onForget };
+}
+
+test('the pairing badge orbits, bursts and winks without navigating', () => {
+  const navigation = openPairingWelcome();
+  expect(badgeButton('es')?.props).toMatchObject({ accessibilityRole: 'button' });
+  expect(cometCore()).toBeDefined();
+  expect(particlePixels()).toHaveLength(0);
+  pressBadge('es');
+  advance(120);
+  expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
+  expect(paths()).not.toContain('M135 219 H155');
+  act(() => badgeButton('es')!.props.onPressOut());
+  expect(paths()).toContain('M135 219 H155');
+  advance(649);
+  expect(paths()).toContain('M135 219 H155');
+  advance(1);
+  expect(paths()).not.toContain('M135 219 H155');
+  advance(4080);
+  expect(paths()).toContain('M135 213 H155 M228 213 H248');
+  advance(150);
+  expect(paths()).not.toContain('M135 213 H155 M228 213 H248');
+  advance(4300);
+  expect(paths()).toContain('M135 219 H155');
+  expect(particlePixels()).toHaveLength(0);
+  expect(cometCore()).toBeDefined();
+  expect(labels()).toContain('Del escritorio al teléfono');
+  for (const callback of Object.values(navigation)) expect(callback).not.toHaveBeenCalled();
+});
+
+const pairingCursor = () => find('AnimatedView').find((node) => node.queryAll(({ type, props }) =>
+  type === 'RNSVGRect' && props.width === 98 && props.height === 17.45).length);
+
+test('the pairing wordmark breathes its amber cursor between 15% and full opacity every 1.4 seconds', () => {
+  openPairingWelcome();
+  const timing = jest.mocked(Animated.timing);
+  const index = timing.mock.calls.findIndex(([, config]) => config.duration === 1400);
+  expect(index).toBeGreaterThanOrEqual(0);
+  const phase = timing.mock.calls[index][0] as Animated.Value;
+  expect(timing.mock.calls[index][1]).toMatchObject({ useNativeDriver: true });
+  expect(Animated.loop).toHaveBeenCalledWith(timing.mock.results[index].value);
+  const opacity = pairingCursor()?.props.style.opacity;
+  expect(opacity.__getValue()).toBe(1);
+  act(() => phase.setValue(.5));
+  expect(opacity.__getValue()).toBe(.15);
+});
+
+test('the pairing badge and cursor stay static with reduced motion', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openPairingWelcome();
+  expect(badgeButton('es')).toBeDefined();
+  pressBadge('es');
+  act(() => badgeButton('es')!.props.onPressOut());
+  advance(120);
+  expect(particlePixels()).toHaveLength(0);
+  expect(cometCore()).toBeUndefined();
+  expect(paths()).not.toContain('M135 219 H155');
+  expect(pairingCursor()?.props.style.opacity).toBe(1);
+  expect(Animated.loop).not.toHaveBeenCalled();
 });
 
 test('the raccoon winks when the badge is released, without starting the app', () => {

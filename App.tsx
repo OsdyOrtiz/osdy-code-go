@@ -6,6 +6,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
+import { AppSettingsProvider } from './src/features/account';
 import { loadLanguage, saveLanguage } from './src/language';
 import type { Agent, Workspace } from './src/protocol';
 import { forgetWithPush, pushRegistrations } from './src/push';
@@ -416,7 +417,6 @@ export default function App() {
     <DesktopsScreen
       desktops={desktops} states={states} loading={loading} busy={busy} currentDesktop={currentDesktop}
       message={message && strings[message]} notificationsOff={notificationsOff}
-      language={language} onLanguageChange={changeLanguage}
       onForget={(id) => void forget(id)}
       onOpen={(id) => {
         if (writing.current || states.get(id)?.status !== 'connected') return;
@@ -435,60 +435,62 @@ export default function App() {
     <SafeAreaProvider>
       <Backdrop />
       <StatusBar style="light" />
-      <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
-        accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
-        {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
-          screen.kind === 'pairing' ? (
-            <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
-          ) : screen.kind === 'paired' ? (
-            <PairedScreen name={screen.name} status={states.get(screen.id)?.status ?? 'closed'}
-              onOpen={() => setStack([root, { kind: 'desktop', id: screen.id }])} />
-          ) : screen.kind === 'pairingError' ? (
-            <PairedScreen name={screen.name} error={screen.error === 'saveFailed' ? strings.saveFailed : strings.status[screen.error]}
-              onRetry={() => setStack([root, { kind: 'scan' }])} onCancel={back} />
-          ) : desktop && connection && state ? (
-            <DesktopScreen
-              key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
-              connection={connection} listen={listen} onBack={back}
-              drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
-              showDesktops={screen.kind === 'desktopPicker'}
-              desktopsContent={(tabCount) => desktopsContent({ id: desktop.id, tabCount })}
-              onDesktops={() => showShellTab('desktopPicker')}
-              showAccount={screen.kind === 'account'} onAccount={() => showShellTab('account')}
-              dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
-              onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
-                event: 'dialog_closed', data: { agentId, requestId },
-              }, generation)}
-              notice={screen.kind === 'desktop' && screen.notice ? strings[screen.notice] : undefined}
-              selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
-              selectedHistory={screen.kind === 'sessions' ? {
-                workspace: screen.workspace, generation: screen.generation,
-                onResume: (agent) => setStack((current) => {
-                  if (current[current.length - 1] !== screen || connection.generation !== screen.generation) return current;
-                  const previous = current[current.length - 2];
-                  if (previous.kind !== 'desktop') return current;
-                  return agent
-                    ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
-                    : [...current.slice(0, -2), { ...previous, notice: 'openingOnDesktop' }];
-                }),
-              } : undefined}
-              onHistory={(workspace, generation) => setStack((current) => {
-                const last = current[current.length - 1];
-                if (last.kind !== 'desktop' && last.kind !== 'desktopPicker' && last.kind !== 'account') return current;
-                return generation === connection.generation
-                  ? [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }]
-                  : current;
-              })}
-              onOpen={(agent) => setStack((current) => {
-                const last = current[current.length - 1];
-                if (last.kind === 'agent') return [...current.slice(0, -1), { kind: 'agent', agent }];
-                return last.kind === 'desktop'
-                  ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
-                  : current;
-              })}
-            />
-          ) : desktopsContent()}
-      </SafeAreaView>
+      <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
+        <SafeAreaView style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
+          accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
+          {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
+            screen.kind === 'pairing' ? (
+              <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
+            ) : screen.kind === 'paired' ? (
+              <PairedScreen name={screen.name} status={states.get(screen.id)?.status ?? 'closed'}
+                onOpen={() => setStack([root, { kind: 'desktop', id: screen.id }])} />
+            ) : screen.kind === 'pairingError' ? (
+              <PairedScreen name={screen.name} error={screen.error === 'saveFailed' ? strings.saveFailed : strings.status[screen.error]}
+                onRetry={() => setStack([root, { kind: 'scan' }])} onCancel={back} />
+            ) : desktop && connection && state ? (
+              <DesktopScreen
+                key={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
+                connection={connection} listen={listen} onBack={back}
+                drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
+                showDesktops={screen.kind === 'desktopPicker'}
+                desktopsContent={(tabCount) => desktopsContent({ id: desktop.id, tabCount })}
+                onDesktops={() => showShellTab('desktopPicker')}
+                showAccount={screen.kind === 'account'} onAccount={() => showShellTab('account')}
+                dialogs={currentDialogs?.queue ?? emptyDialogs} dialogGeneration={currentDialogs?.generation}
+                onDropDialog={(agentId, requestId, generation) => updateDialogs(connection, {
+                  event: 'dialog_closed', data: { agentId, requestId },
+                }, generation)}
+                notice={screen.kind === 'desktop' && screen.notice ? strings[screen.notice] : undefined}
+                selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
+                selectedHistory={screen.kind === 'sessions' ? {
+                  workspace: screen.workspace, generation: screen.generation,
+                  onResume: (agent) => setStack((current) => {
+                    if (current[current.length - 1] !== screen || connection.generation !== screen.generation) return current;
+                    const previous = current[current.length - 2];
+                    if (previous.kind !== 'desktop') return current;
+                    return agent
+                      ? [...current, { kind: 'agent', agent: { ...agent, resumedGeneration: screen.generation } }]
+                      : [...current.slice(0, -2), { ...previous, notice: 'openingOnDesktop' }];
+                  }),
+                } : undefined}
+                onHistory={(workspace, generation) => setStack((current) => {
+                  const last = current[current.length - 1];
+                  if (last.kind !== 'desktop' && last.kind !== 'desktopPicker' && last.kind !== 'account') return current;
+                  return generation === connection.generation
+                    ? [root, { kind: 'desktop', id: desktop.id }, { kind: 'sessions', workspace, generation }]
+                    : current;
+                })}
+                onOpen={(agent) => setStack((current) => {
+                  const last = current[current.length - 1];
+                  if (last.kind === 'agent') return [...current.slice(0, -1), { kind: 'agent', agent }];
+                  return last.kind === 'desktop'
+                    ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
+                    : current;
+                })}
+              />
+            ) : desktopsContent()}
+        </SafeAreaView>
+      </AppSettingsProvider>
       {showIntro && <Intro language={language} onDone={() => setShowIntro(false)} />}
     </SafeAreaProvider>
   );

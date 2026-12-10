@@ -1,11 +1,10 @@
-import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
 import App from '../../../App';
 import { Connection, RemoteError } from '../../connection';
 import { listDesktops } from '../../desktops';
 import type { Session, Workspace } from '../../protocol';
-import { setLanguage, strings } from '../../strings';
+import { strings } from '../../strings';
 import { DesktopScreen } from '../DesktopScreen';
 import { DesktopsScreen } from '../DesktopsScreen';
 import { SessionsScreen } from '../SessionsScreen';
@@ -110,58 +109,6 @@ function history(request: jest.Mock, workspaces = [workspace], selected = worksp
   effect[0]!();
   return { render, onResume, connection };
 }
-
-test('the home language selector changes visible copy and saves the choice for the next launch', async () => {
-  const actual = jest.requireActual<typeof import('../DesktopsScreen')>('../DesktopsScreen');
-  let saved: string | null = null;
-  jest.mocked(getItemAsync).mockImplementation(async () => saved);
-  jest.mocked(setItemAsync).mockImplementation(async (_key, value) => { saved = value; });
-  const render = () => {
-    slot = 0;
-    const props = find(App(), (node) => node.type === DesktopsScreen)!.props as Parameters<typeof DesktopsScreen>[0];
-    return actual.DesktopsScreen(props);
-  };
-  const assertLanguage = (tree: unknown, label: string, heading: string) => {
-    expect(find(tree, (node) => node.props?.children === heading)).toBeDefined();
-    expect(find(tree, (node) => node.props?.children === 'Idioma / Language')).toBeUndefined();
-    expect(find(tree, (node) => node.props?.accessibilityRole === 'radiogroup')).toBeDefined();
-    for (const name of ['Español', 'English']) {
-      const { props } = find(tree, (node) => node.props?.accessibilityLabel === name)!;
-      expect(props).toMatchObject({ accessibilityRole: 'radio', accessibilityState: { selected: name === label } });
-      expect((props!.style as object[])[0]).toMatchObject({ minHeight: 44, minWidth: 44 });
-    }
-  };
-  jest.mocked(listDesktops).mockResolvedValue([]);
-  render();
-  effect[0]!(); // Load the empty desktop inventory before checking the pairing screen.
-  const endSpanish = effect.at(-1)!();
-  await flush();
-  const spanish = render();
-  assertLanguage(spanish, 'Español', 'Aún no hay escritorios vinculados');
-  expect(setItemAsync).not.toHaveBeenCalled();
-  find(spanish, (node) => node.props?.accessibilityLabel === 'English')!.props!.onPress!();
-  assertLanguage(render(), 'English', 'No desktops paired yet');
-  await flush();
-  expect(saved).toBe('en');
-  expect(setItemAsync).toHaveBeenCalledTimes(1);
-  if (typeof endSpanish === 'function') (endSpanish as () => void)();
-
-  hooks = [];
-  setLanguage('es'); // Reset the in-memory locale as a fresh JS launch would.
-  const firstEffect = effect.length;
-  render();
-  effect[firstEffect]!();
-  const endEnglish = effect.at(-1)!();
-  await flush();
-  assertLanguage(render(), 'English', 'No desktops paired yet');
-  expect(setItemAsync).toHaveBeenCalledTimes(1);
-  find(render(), (node) => node.props?.accessibilityLabel === 'Español')!.props!.onPress!();
-  assertLanguage(render(), 'Español', 'Aún no hay escritorios vinculados');
-  await flush();
-  expect(saved).toBe('es');
-  expect(setItemAsync).toHaveBeenCalledTimes(2);
-  if (typeof endEnglish === 'function') (endEnglish as () => void)();
-});
 
 const rows = (tree: unknown) => {
   const list = flatList(tree);

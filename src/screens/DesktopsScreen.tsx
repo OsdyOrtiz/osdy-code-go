@@ -2,12 +2,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
-import { AccountSettingsEntry } from '../features/account';
+import { AccountSettingsEntry, AppSettingsEntry } from '../features/account';
 import type { DesktopInfo } from '../protocol';
-import { strings, type Language } from '../strings';
+import { strings } from '../strings';
 import { Badge } from '../ui/Brand';
 import { wordmarkGlyphs } from '../ui/brand/artwork';
 import { GlyphWordmark } from '../ui/brand/GlyphWordmark';
+import { InteractiveBadge } from '../ui/brand/InteractiveBadge';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
@@ -33,31 +34,39 @@ type Props = {
   busy: boolean;
   message?: string;
   notificationsOff: boolean;
-  language: Language;
-  onLanguageChange: (language: Language) => void;
   onPair: () => void;
   onForget: (id: string) => void;
   onOpen: (id: string) => void;
 };
 
 export function DesktopsScreen({
-  desktops, states, currentDesktop, loading, busy, message, notificationsOff, language, onLanguageChange, onPair, onForget, onOpen,
+  desktops, states, currentDesktop, loading, busy, message, notificationsOff, onPair, onForget, onOpen,
 }: Props) {
   const disabled = loading || busy;
   const empty = !loading && !message && !desktops.length;
+  const [guideLead, guideAction, guideTail] = strings.pairingGuide;
   return (
     <ScrollView contentContainerStyle={[local.content, empty && local.firstContent]}>
       {!empty && <Text accessibilityRole="header" style={local.heading}>{strings.desktops}</Text>}
       <View style={[local.hero, empty && local.firstHero]}>
-        <View accessible accessibilityLabel={strings.title} style={local.brand}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[local.brand, empty && local.firstBrand]}>
-            <Badge size={empty ? 100 : 120} />
-            <GlyphWordmark width={empty ? 210 : 200} visibleGlyphs={wordmarkGlyphs.length} />
+        {empty ? (
+          <View style={[local.brand, local.firstBrand]}>
+            <InteractiveBadge size={100} />
+            <View accessible accessibilityLabel={strings.title}>
+              <GlyphWordmark width={210} visibleGlyphs={wordmarkGlyphs.length} cursorMode="breathe" />
+            </View>
           </View>
-        </View>
-        <View style={local.tagline}>
-          {strings.desktopTagline.map((line) => <Text key={line} style={[local.taglineText, empty && local.amberTagline]}>{line}</Text>)}
-        </View>
+        ) : <>
+          <View accessible accessibilityLabel={strings.title} style={local.brand}>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={local.brand}>
+              <Badge size={120} />
+              <GlyphWordmark width={200} visibleGlyphs={wordmarkGlyphs.length} />
+            </View>
+          </View>
+          <View style={local.tagline}>
+            {strings.desktopTagline.map((line) => <Text key={line} style={local.taglineText}>{line}</Text>)}
+          </View>
+        </>}
       </View>
       {message && <Glass style={local.pane}>
         <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
@@ -105,14 +114,11 @@ export function DesktopsScreen({
       })}
       {empty && <View style={local.instructions}>
         <View style={local.firstHeading}>
-          <Text style={local.eyebrow}>{strings.pairingFirst}</Text>
-          <Text accessibilityRole="header" style={local.firstTitle}>{strings.empty}</Text>
+          <Text style={local.eyebrow}>{strings.pairingEyebrow}</Text>
+          <Text accessibilityRole="header" style={local.firstTitle}>{strings.pairingWelcomeTitle}</Text>
           <Text style={local.subtitle}>{strings.pairingIntro}</Text>
         </View>
-        <Glass style={local.guide}>
-          <Text style={local.guideTitle}>{strings.pairingGuide}</Text>
-          <Text style={local.guideHint}>{strings.pairingGuideHint}</Text>
-        </Glass>
+        <Text style={local.guideHint}>{guideLead}<Text style={local.guideAction}>{guideAction}</Text>{guideTail}</Text>
       </View>}
       <Pressable accessibilityRole="button" accessibilityLabel={strings.pair} accessibilityState={{ disabled }}
         disabled={disabled} onPress={onPair}
@@ -131,27 +137,7 @@ export function DesktopsScreen({
         <Icon name="grid" size={20} color={colors.onAccent} />
         <Text style={local.ctaLabel}>{strings.pair}</Text>
       </Pressable>
-      <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector}
-        style={[local.language, empty && local.firstLanguage]}>
-        {!empty && <Text style={local.languageLabel}>{strings.languageSelector}</Text>}
-        <View style={[local.segments, empty && local.pillSegments]}>
-          {empty && <View pointerEvents="none" style={local.pillTrack}
-            accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Text style={local.pillDivider}>/</Text>
-          </View>}
-          {(['es', 'en'] as const).map((option) => {
-            const selected = language === option;
-            return (
-              <Pressable key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
-                accessibilityState={{ selected, checked: selected }}
-                style={[local.segment, !empty && selected && local.selected]} onPress={() => onLanguageChange(option)}>
-                <Text style={[local.languageLabel, empty && local.pillLabel, selected && local.selectedLabel,
-                  empty && selected && local.pillSelected]}>{strings.languageCode[option]}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      {!currentDesktop && <View style={local.settings}><AppSettingsEntry iconOnly /></View>}
       {!empty && !currentDesktop && <AccountSettingsEntry />}
     </ScrollView>
   );
@@ -186,34 +172,19 @@ const local = StyleSheet.create({
   firstContent: { flexGrow: 1, gap: 0, paddingHorizontal: spacing.xxl, paddingTop: spacing.xxl, paddingBottom: spacing.lg },
   firstHero: { gap: spacing.sm, paddingTop: spacing.lg, paddingBottom: 28 },
   firstBrand: { gap: spacing.sm },
-  amberTagline: { color: colors.amber, fontSize: 14, lineHeight: 19, includeFontPadding: false },
+  settings: { position: 'absolute', top: 0, right: spacing.xxl },
   instructions: { gap: spacing.xl, paddingBottom: spacing.xxl },
-  firstHeading: { gap: spacing.md },
+  firstHeading: { gap: spacing.md, marginHorizontal: -spacing.xxl, paddingHorizontal: spacing.xxl,
+    paddingVertical: spacing.xl, backgroundColor: colors.glass, borderColor: colors.glassBorder,
+    borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
   eyebrow: { color: colors.accent, fontFamily: mono, fontSize: 12, lineHeight: 18, fontWeight: '700',
     includeFontPadding: false, letterSpacing: 1.08, textTransform: 'uppercase' },
-  firstTitle: { color: colors.fg, fontSize: 26, lineHeight: 30, fontWeight: '700', includeFontPadding: false },
+  firstTitle: { color: colors.fg, fontSize: 30, lineHeight: 35, fontWeight: '700', includeFontPadding: false },
   subtitle: { color: colors.muted, fontSize: 16, lineHeight: 23, includeFontPadding: false },
-  guide: { padding: spacing.xl, gap: spacing.md, borderWidth: 1, borderLeftWidth: 2, borderLeftColor: colors.amber,
-    borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
-  guideTitle: { color: colors.amber, fontSize: 16, lineHeight: 23, fontWeight: '700', includeFontPadding: false },
-  guideHint: { color: colors.muted, fontSize: 14, lineHeight: 21, includeFontPadding: false },
+  guideHint: { color: colors.muted, fontSize: 13, lineHeight: 19, includeFontPadding: false },
+  guideAction: { fontWeight: '700' },
   cta: { minHeight: 54, marginTop: spacing.lg, padding: spacing.lg, borderRadius: radii.pane, overflow: 'hidden',
     backgroundColor: colors.wordmarkOsdy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   firstCta: { marginTop: 'auto', minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radii.card },
   ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
-  language: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  languageLabel: { color: colors.muted, fontSize: typeSize.small, fontWeight: '600' },
-  segments: { flexDirection: 'row', backgroundColor: colors.well, borderRadius: radii.card },
-  segment: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: radii.card },
-  firstLanguage: { position: 'absolute', top: 0, right: spacing.xxl },
-  pillSegments: { backgroundColor: 'transparent' },
-  pillTrack: { position: 'absolute', left: 2, right: 2, top: 10, bottom: 10, borderRadius: radii.pill,
-    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.border,
-    alignItems: 'center', justifyContent: 'center' },
-  pillDivider: { fontFamily: mono, fontSize: 11, color: colors.muted, includeFontPadding: false },
-  pillLabel: { fontFamily: mono, fontSize: 11, includeFontPadding: false, paddingHorizontal: 8,
-    paddingVertical: 3, borderRadius: radii.pill, overflow: 'hidden' },
-  pillSelected: { color: colors.accent, backgroundColor: colors.raised },
-  selected: { backgroundColor: colors.raised },
-  selectedLabel: { color: colors.fg },
 });

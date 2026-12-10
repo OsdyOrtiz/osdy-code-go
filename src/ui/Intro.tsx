@@ -2,9 +2,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { Badge, badgeLift } from './brand/Badge';
 import { BrandParticle } from './brand/BrandParticle';
 import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWordmark';
+import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
 import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
 import { colors } from './theme';
@@ -14,12 +14,11 @@ import { useReducedMotion } from './useReducedMotion';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const copy = {
-  es: { skip: 'Saltar intro', hint: 'Tocá para empezar', badge: 'Mapache: soltar huellitas y notas' },
-  en: { skip: 'Skip intro', hint: 'Tap to start', badge: 'Raccoon: release paws and notes' },
+  es: { skip: 'Saltar intro', hint: 'Tocá para empezar' },
+  en: { skip: 'Skip intro', hint: 'Tap to start' },
 };
 const tagline = ['Conocimiento de Senior,', 'Corazón de Junior'];
 const badgeSize = 148;
-const badgeMinTarget = 44;
 const wordmarkGap = 18;
 const readinessTimeoutMs = 1000;
 const writeAt = 150;
@@ -31,9 +30,6 @@ const heartAt = 3200;
 const finalAt = 4600;
 const charDelay = 25;
 const spring = Easing.bezier(.34, 1.56, .64, 1);
-const burstStart = 50;
-const burstGap = 60;
-const burstSize = 6;
 const decorative = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 const glyphCount = (keys: number) => keys - Number(keys > spaceKey);
 const cursorAt = (keys: number) => glyphCursorX(glyphCount(keys)) + (keys === spaceKey + 1 ? 60 : 0);
@@ -101,18 +97,6 @@ function PixelHeart({ play, composed, reduced, scale }: { play: boolean; compose
   );
 }
 
-function MouthBurst({ x, size, automatic, hopTime = Infinity }: {
-  x: number; size: number; automatic?: boolean; hopTime?: number;
-}) {
-  return Array.from({ length: burstSize }, (_, i) => {
-    const spread = i * burstGap;
-    const afterKey = automatic ? burstStart + spread : hopTime + spread;
-    const delay = automatic ? landedAt + afterKey : spread;
-    return <BrandParticle key={i} index={keyTimes.length + i} x={x}
-      y={size * 260 / 384 - badgeLift(afterKey)} scale={size / 48} delay={delay} mouth />;
-  });
-}
-
 function Hint({ text, reduced }: { text: string; reduced: boolean }) {
   const [pulse] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -141,8 +125,6 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   const [phase, setPhase] = useState<'playing' | 'waiting' | 'done'>('playing');
   const [step, setStep] = useState(0);
   const [breathe, setBreathe] = useState(false);
-  const [burst, setBurst] = useState<{ id: number; hopTime: number }>();
-  const [winkKey, setWinkKey] = useState(0);
   const keyLandedAt = useRef(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
@@ -214,7 +196,7 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
   };
 
   if (phase === 'done') return null;
-  const { hint, skip, badge } = copy[language];
+  const { hint, skip } = copy[language];
   const key = composed ? keyTimes.length : step;
   const landed = play && key === keyTimes.length;
   return (
@@ -224,19 +206,11 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
       <Pressable accessible accessibilityRole="button" accessibilityLabel={composed ? hint : skip}
         onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />
       <View style={styles.stage} pointerEvents="box-none">
-        <Pressable accessible accessibilityRole="button" accessibilityLabel={badge} style={styles.badge}
-          onPress={() => {
-            if (reduced) return;
-            const hopTime = landed ? Date.now() - keyLandedAt.current : Infinity;
-            setBurst((previous) => ({ id: (previous?.id ?? 0) + 1, hopTime }));
-          }}
-          onPressOut={() => setWinkKey((key) => key + 1)}>
-          <Animated.View pointerEvents="none" {...decorative} style={composed ? undefined : { opacity: entrance, transform: [{
+        <InteractiveBadge size={logoSize} language={language} onLoadEnd={() => setBadgeSettled(true)}
+          landingAt={play ? landedAt : undefined} landedOn={landed ? keyLandedAt.current : undefined}
+          artStyle={composed ? undefined : { opacity: entrance, transform: [{
             scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [.9, 1] }),
-          }] }}>
-            <Badge size={logoSize} onLoadEnd={() => setBadgeSettled(true)} landed={landed} comet winkKey={winkKey} />
-          </Animated.View>
-        </Pressable>
+          }] }} />
         <View pointerEvents="none" {...decorative} style={styles.wordmark}>
           <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
             cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
@@ -256,8 +230,6 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
             return <BrandParticle key={time} index={i} x={(width - wordmarkWidth) / 2 + cursor.x}
               y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={wordmarkWidth / 122} delay={time} />;
           })}
-          {play && <MouthBurst x={width / 2} size={logoSize} automatic />}
-          {burst && <MouthBurst key={burst.id} x={width / 2} size={logoSize} hopTime={burst.hopTime} />}
         </View>}
       </View>
       {composed && <Hint text={hint} reduced={reduced} />}
@@ -268,7 +240,6 @@ export function Intro({ language = 'es', onDone }: { language: 'es' | 'en'; onDo
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, zIndex: 1, justifyContent: 'center', paddingBottom: 40 },
   stage: { alignItems: 'center' },
-  badge: { minWidth: badgeMinTarget, minHeight: badgeMinTarget, alignItems: 'center' },
   wordmark: { marginTop: wordmarkGap },
   finale: { alignItems: 'center', marginTop: 26 },
   tagline: { marginTop: 6 },

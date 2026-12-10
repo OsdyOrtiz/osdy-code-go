@@ -1,8 +1,9 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { accountPreview, type AccountPreview, type PreviewAccount } from '../../preview/account';
-import { strings } from '../../strings';
+import { strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
@@ -30,7 +31,7 @@ export function AccountSwitcher({ source = accountPreview, showRdd = false }: Ac
         <Text accessible={false} style={styles.label}>⌄</Text>
       </Pressable>
       {showRdd ? <AccountSettingsSheet visible={open} onClose={() => setOpen(false)} source={source} /> : open && (
-        <AccountSheet title={t.accounts} onClose={() => setOpen(false)}>
+        <AccountSheet title={t.accounts} onClose={() => setOpen(false)} preview>
           <AccountList source={source} />
         </AccountSheet>
       )}
@@ -63,11 +64,56 @@ export function AccountSettingsEntry() {
   );
 }
 
+const OpenAppSettings = createContext<(() => void) | null>(null);
+
+export function AppSettingsProvider({ language, onLanguageChange, children }: {
+  language: Language; onLanguageChange: (language: Language) => void; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <OpenAppSettings.Provider value={() => setOpen(true)}>
+      {children}
+      {open && <AccountSheet title={strings.appSettings} onClose={() => setOpen(false)}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={styles.list}>
+          <Text accessibilityRole="header" style={styles.label}>{strings.languageSelector}</Text>
+          {(['es', 'en'] as const).map((option) => {
+            const selected = language === option;
+            const name = strings.languageName[option];
+            return <Pressable key={option} accessibilityRole="radio" accessibilityLabel={name}
+              accessibilityState={{ selected, checked: selected }} onPress={() => onLanguageChange(option)}
+              style={({ pressed }) => [styles.languageOption, selected && styles.active, pressed && styles.pressed]}>
+              <Text style={styles.label}>{name}</Text>
+              {selected && <Text accessible={false} style={styles.check}>✓</Text>}
+            </Pressable>;
+          })}
+        </View>
+      </AccountSheet>}
+    </OpenAppSettings.Provider>
+  );
+}
+
+export function AppSettingsEntry({ iconOnly = false }: { iconOnly?: boolean }) {
+  const open = useContext(OpenAppSettings);
+  if (!open) return null;
+  if (!iconOnly) return <Button title={strings.appSettings} variant="ghost" onPress={open} />;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={strings.appSettings} onPress={open}
+      style={({ pressed }) => [styles.settingsIcon, pressed && styles.pressed]}>
+      <Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke={colors.muted}
+        strokeWidth={1.6} strokeLinejoin="round" accessible={false}>
+        <Path d="M9.5 3h5l.6 2.8 2 .9 2.6-1 2.4 4.2-2.1 1.8v2.6l2.1 1.8-2.4 4.2-2.6-1-2 .9-.6 2.8h-5l-.6-2.8-2-.9-2.6 1-2.4-4.2L4 14.3v-2.6L1.9 9.9l2.4-4.2 2.6 1 2-.9z" transform="translate(0 -1)" />
+        <Circle cx={12} cy={12} r={3} />
+      </Svg>
+    </Pressable>
+  );
+}
+
 export function AccountScreen() {
   const t = accountCopy();
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
+      <AppSettingsEntry />
       <Glass style={styles.previewCard}>
         <Chip label={t.simulated} tone="need" />
         <Text style={styles.note}>{t.simulation}</Text>
@@ -83,7 +129,7 @@ export function AccountSettingsSheet({ visible, onClose, source = accountPreview
   if (!visible) return null;
   const t = accountCopy();
   return (
-    <AccountSheet title="Osdy Gentle" onClose={onClose}>
+    <AccountSheet title="Osdy Gentle" onClose={onClose} preview>
       <Text accessibilityRole="header" style={styles.label}>{t.accounts}</Text>
       <AccountList source={source} />
       <RddToggle source={source} />
@@ -91,7 +137,9 @@ export function AccountSettingsSheet({ visible, onClose, source = accountPreview
   );
 }
 
-function AccountSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+function AccountSheet({ title, onClose, preview, children }: {
+  title: string; onClose: () => void; preview?: boolean; children: ReactNode;
+}) {
   const t = accountCopy();
   return (
     <Modal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
@@ -104,8 +152,10 @@ function AccountSheet({ title, onClose, children }: { title: string; onClose: ()
               <Button title={t.close} variant="ghost" onPress={onClose} />
             </View>
             <ScrollView contentContainerStyle={styles.content}>
-              <Chip label={t.simulated} tone="need" />
-              <Text style={styles.note}>{t.simulation}</Text>
+              {preview && <>
+                <Chip label={t.simulated} tone="need" />
+                <Text style={styles.note}>{t.simulation}</Text>
+              </>}
               {children}
             </ScrollView>
           </Glass>
@@ -240,6 +290,13 @@ const styles = StyleSheet.create({
     gap: spacing.xs, padding: spacing.lg, minWidth: 44, minHeight: 44, borderWidth: 1,
     backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.card,
   },
+  languageOption: {
+    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.lg, gap: spacing.sm, flexDirection: 'row',
+    justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border, borderRadius: radii.card,
+  },
+  settingsIcon: { width: 44, height: 44, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
+  check: { color: colors.accent, fontSize: typeSize.label },
   active: { borderColor: colors.accent },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
   label: { color: colors.fg, fontSize: typeSize.label, fontWeight: '700', flexShrink: 1 },
