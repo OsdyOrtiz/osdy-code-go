@@ -9,6 +9,7 @@ import {
 } from '../features/composer';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
+import { UsageSheet } from '../features/usage';
 import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode, Review } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
@@ -207,7 +208,6 @@ export function AgentScreen({
     attaching: attachments.picking, attachDisabled: !available || attachments.unsupported,
     onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
-    // The usage sheet comes with the desktop's usage method.
     onUsagePress: () => composer.setSheet('usage'),
   };
 
@@ -309,6 +309,8 @@ export function AgentScreen({
       {composerState && <ContextSheet visible={composer.sheet === 'context'} composer={composerState}
         compacting={composer.compacting} error={composer.errorFor('context')}
         onCompact={() => void composer.compact()} onClose={() => composer.setSheet(null)} />}
+      <UsageSheet visible={composer.sheet === 'usage'} connection={connection} generation={generation}
+        onClose={() => composer.setSheet(null)} />
       {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>

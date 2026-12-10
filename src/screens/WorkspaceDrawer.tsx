@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ConnectionStatus } from '../connection';
-import type { Agent, Workspace } from '../protocol';
+import type { Workspace } from '../protocol';
+import type { NewSessionState, OpenAgent } from './DesktopScreen';
 import { strings } from '../strings';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Icon } from '../ui/Icon';
@@ -26,7 +27,10 @@ type Props = {
   onDesktops: () => void;
   onSelectWorkspace: (id: string) => void;
   onStartTab: (tabId: string) => void;
-  onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
+  onOpen: (agent: OpenAgent) => void;
+  newSession?: NewSessionState;
+  /** Resolves with the new agent once the desktop opened it. */
+  onNewSession: (workspaceId: string) => Promise<OpenAgent | undefined>;
 };
 
 const width = 318;
@@ -87,7 +91,8 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
 }
 
 export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, activeAgentId, activeTabId,
-  loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen }: Props) {
+  loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
+  newSession, onNewSession }: Props) {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion);
@@ -130,6 +135,9 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
           )}
           {connected && visible.map(({ workspace, index, tabs }) => {
             const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
+            const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
+            const pendingHere = mine && !!newSession?.pending;
+            const sessionProblem = mine ? newSession?.problem : undefined;
             return (
               <View key={workspace.id}>
                 <View style={styles.group}>
@@ -145,11 +153,22 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                     <Text style={styles.count}>{workspace.tabs.length}</Text>
                     <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
                   </Pressable>
-                  <Pressable disabled accessibilityRole="button" accessibilityState={{ disabled: true }}
-                    accessibilityLabel={strings.newSession} accessibilityHint={strings.newSessionOnDesktop} style={styles.add}>
+                  <Pressable disabled={!!newSession?.pending} accessibilityRole="button"
+                    accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
+                    accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
+                    onPress={() => void onNewSession(workspace.id).then((next) => {
+                      if (next) requestClose(() => {
+                        onSelectWorkspace(workspace.id);
+                        onOpen(next);
+                      });
+                    })}>
                     <Icon name="plus" size={16} color={colors.muted} />
                   </Pressable>
                 </View>
+                {pendingHere && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.newSessionOpening}</Text>}
+                {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                  {strings[sessionProblem]}
+                </Text>}
                 {open && tabs.map((tab) => {
                   const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
                   const next = currentAgent ?? tab.agents[0];
@@ -230,7 +249,9 @@ const styles = StyleSheet.create({
   avatar: { width: 26, height: 26, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   avatarLetter: { color: colors.onAccent, fontSize: 12, ...font.extrabold },
   count: { color: colors.faint, ...font.regular, fontSize: 11 },
-  add: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.6 },
+  add: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  addPending: { opacity: 0.5 },
+  notice: { color: colors.muted, ...font.regular, fontSize: 12, marginLeft: 34, marginBottom: 4 },
   tab: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, paddingLeft: 22, paddingRight: 10,
     marginLeft: 12, borderRadius: 10 },
   selectedTab: { backgroundColor: colors.raised },

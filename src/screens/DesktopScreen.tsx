@@ -14,10 +14,20 @@ import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentScreen } from './AgentScreen';
 import { DialogCard } from './DialogCard';
 import { HomeScreen } from './HomeScreen';
-import { isInventory, type Listen } from './remoteEvents';
+import { isInventory, isSessionResumed, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
 import { WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
+
+/** `resumedGeneration`: opened from a resume or new-session reply, which can precede `agents_changed`. */
+export type OpenAgent = Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number };
+
+export type NewSessionState = {
+  workspaceId: string;
+  from: 'drawer' | 'tabBar';
+  pending: boolean;
+  problem?: 'workspaceGone' | 'newSessionNotReady' | 'newSessionOutdated' | 'newSessionFailed' | 'openingOnDesktop';
+};
 
 type Props = DrawerOpener & {
   name: string;
@@ -28,7 +38,7 @@ type Props = DrawerOpener & {
   dialogGeneration?: number;
   onDropDialog: (agentId: string, requestId: string, generation: number) => void;
   notice?: string;
-  selectedAgent?: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number };
+  selectedAgent?: OpenAgent;
   selectedHistory?: {
     workspace?: Pick<Workspace, 'id' | 'name'>;
     generation: number;
@@ -42,7 +52,7 @@ type Props = DrawerOpener & {
   onCloseDrawer?: () => void;
   onBack: () => void;
   onDesktops?: () => void;
-  onOpen: (agent: Pick<Agent, 'id' | 'title'>) => void;
+  onOpen: (agent: OpenAgent) => void;
   onHistory?: (workspace: Pick<Workspace, 'id' | 'name'> | undefined, generation: number) => void;
 };
 
@@ -134,7 +144,31 @@ export function DesktopScreen({
     }
   }
 
-  function openAgent(next: Pick<Agent, 'id' | 'title'>) {
+  // new_session answers like resume_session; its agent opens through the same path.
+  const [newSession, setNewSession] = useState<NewSessionState>();
+  const creating = useRef(false);
+  async function createSession(workspaceId: string, from: NewSessionState['from']): Promise<OpenAgent | undefined> {
+    if (creating.current) return;
+    creating.current = true;
+    setNewSession({ workspaceId, from, pending: true });
+    try {
+      const result = await connection.request('new_session', { workspaceId }, { generation });
+      if (generation !== connection.generation) return;
+      if (!isSessionResumed(result)) throw new RemoteError('bad_response');
+      const [id] = result.agentIds;
+      setNewSession(id === undefined ? { workspaceId, from, pending: false, problem: 'openingOnDesktop' } : undefined);
+      return id === undefined ? undefined : { id, title: strings.newSession, resumedGeneration: generation };
+    } catch (error) {
+      const code = error instanceof RemoteError ? error.code : undefined;
+      setNewSession(code === 'disconnected' ? undefined : { workspaceId, from, pending: false,
+        problem: code === 'not_found' ? 'workspaceGone' : code === 'not_ready' ? 'newSessionNotReady' :
+          code === 'unknown_method' ? 'newSessionOutdated' : 'newSessionFailed' });
+    } finally {
+      creating.current = false;
+    }
+  }
+
+  function openAgent(next: OpenAgent) {
     for (const group of workspaces ?? []) {
       const tab = group.tabs.find(({ agents }) => agents.some(({ id }) => id === next.id));
       if (tab) {
@@ -219,13 +253,26 @@ export function DesktopScreen({
           <SlideIn key={page} from={shown.page === page ? shown.from : 1}>{content}</SlideIn>
         </View>
         {/* The chat uses the whole height; the bottom menu belongs to the shell tabs. */}
-        {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} />}
+        {!selectedAgent && newSession?.from === 'tabBar' && newSession.problem &&
+          <Text accessibilityLiveRegion="polite" style={[styles.error, desktopStyles.tabBarNotice]}>
+            {strings[newSession.problem]}
+          </Text>}
+        {!selectedAgent && <TabBar active={shellTab} onSelect={selectTab} newSessionPending={newSession?.pending}
+          onNewSession={status === 'connected' && currentWorkspace ? () => {
+            void createSession(currentWorkspace.id, 'tabBar').then((next) => {
+              if (!next) return;
+              // Only Inicio's route opens an agent on top; the other menu tabs return to it first.
+              if (shellTab !== 'home') onBack();
+              openAgent(next);
+            });
+          } : undefined} />}
       </View>
       {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
         reducedMotion={reducedMotion}
         currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}
         starting={starting} startErrors={startErrors} onSelectWorkspace={selectWorkspace} onOpen={openAgent}
         onStartTab={(id) => void startTab(id)} onClose={() => onCloseDrawer?.()}
+        newSession={newSession} onNewSession={(id) => createSession(id, 'drawer')}
         onDesktops={() => onDesktops?.()} />}
     </View>
   );
@@ -258,4 +305,5 @@ const desktopStyles = StyleSheet.create({
   clip: { overflow: 'hidden' },
   content: { alignSelf: 'center', width: '100%', maxWidth: 520, padding: spacing.md },
   card: { padding: spacing.lg, gap: spacing.md },
+  tabBarNotice: { paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
 });

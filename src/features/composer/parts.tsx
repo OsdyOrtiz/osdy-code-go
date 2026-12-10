@@ -15,8 +15,11 @@ export function UsageBar({ percent }: { percent: number }) {
   );
 }
 
-export function ComposerSheet({ title, onClose, closingDisabled, children }: {
-  title: string; onClose: () => void; closingDisabled?: boolean; children: ReactNode;
+export function ComposerSheet({ title, onClose, closingDisabled, actions, children }: {
+  title: string; onClose: () => void; closingDisabled?: boolean;
+  /** Header buttons before Close. */
+  actions?: ReactNode;
+  children: ReactNode;
 }) {
   const wide = useWideLayout();
   const close = composerCopy().close;
@@ -30,6 +33,7 @@ export function ComposerSheet({ title, onClose, closingDisabled, children }: {
           <Glass accessibilityViewIsModal style={[styles.sheet, wide && styles.wideSheet]}>
             <View style={styles.header}>
               <Text accessibilityRole="header" style={[styles.heading, styles.title]}>{title}</Text>
+              {actions}
               <Button title={close} variant="ghost" disabled={closingDisabled} onPress={onClose} />
             </View>
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>

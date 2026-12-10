@@ -32,6 +32,7 @@ export type Request =
   | { id: string; method: 'set_permission_mode'; params: { agentId: string; mode: PermissionMode } }
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
+  | { id: string; method: 'new_session'; params: { workspaceId: string } }
   | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
@@ -40,6 +41,8 @@ export type Request =
   | { id: string; method: 'switch_account'; params: { agentId: string; name: string } }
   /** Without `name`, refreshes every account. */
   | { id: string; method: 'account_usage'; params: { agentId: string; name?: string } }
+  /** `range` omitted: `"all"`. */
+  | { id: string; method: 'usage_stats'; params?: { range?: StatsRange; refresh?: boolean } }
   | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
   | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
@@ -75,6 +78,10 @@ export type Results = {
   set_permission_mode: { mode: PermissionMode; persisted: boolean };
   list_sessions: { sessions: Session[]; nextCursor?: string };
   resume_session: { tabId: string; agentIds: string[] };
+  /** A new agent tab in the workspace's folder, as the desktop's New Tab. */
+  new_session: { tabId: string; agentIds: string[] };
+  /** What the desktop's Usage & stats screen shows, from the same sources. */
+  usage_stats: { subscription: Subscription; stats: Stats };
   register_push: Record<string, never>;
   /** One folder level, folders first; at most 500 entries, `truncated` when more were left out. */
   list_dir: { entries: Entry[]; truncated?: true };
@@ -263,6 +270,63 @@ export type ReviewState = 'enabled' | 'disabled' | 'unknown';
 export type Review = { state: ReviewState; scope?: 'default' | 'global' | 'repository'; changing?: true };
 
 export type ReviewChangeScope = 'repository' | 'global';
+
+// Usage: osdy-code-desktop/docs/remote-protocol.md#usage and #types (Subscription, Stats). A desktop without
+// usage_stats or new_session answers them with `unknown_method`.
+/** `loading` and `error` come only with an empty `providers`; `others` have no usage endpoint. */
+export type Subscription = {
+  providers: UsageProvider[]; others?: string[]; loading?: true; error?: string; truncated?: true;
+};
+
+export type UsageStatus = 'ok' | 'loading' | 'pending' | 'stale' | 'signed_out' | 'failed' | 'unavailable';
+
+export type UsageProvider = {
+  id: string;
+  title: string;
+  status: UsageStatus;
+  plan?: string;
+  /** The card's note, sign-in hint or error, in the desktop's language. */
+  message?: string;
+  /** Unix milliseconds; only for `ok`. */
+  fetchedAt?: number;
+  refresh?: 'unsupported' | 'out_of_scope';
+  limits: UsageLimit[];
+};
+
+export type UsageLimit = { name: string; limitReached?: true; windows: UsageWindow[] };
+
+/** `percent`: integer percent used, can exceed 100; `resetsAt` Unix milliseconds. */
+export type UsageWindow = { label: string; percent: number; resetsAt?: number; used?: number; budget?: number };
+
+export type StatsRange = 'all' | '30d' | '7d';
+
+/** `providers` only when Gentle Shell's aggregation reports it. */
+export type Stats = {
+  range: StatsRange;
+  totals: StatsTotals;
+  daily: StatsDay[];
+  models: StatsModel[];
+  providers?: StatsProvider[];
+  projects: StatsProject[];
+  notes?: string[];
+  truncated?: true;
+};
+
+/** `cost` in US dollars; the rest are counts. */
+export type StatsTotals = {
+  tokens: number; cost: number; sessions: number; messages: number; activeDays: number;
+  input: number; output: number; cacheRead: number; cacheWrite: number;
+};
+
+/** `date` is a local `YYYY-MM-DD` on the desktop, oldest first. */
+export type StatsDay = { date: string; tokens: number; cost?: number };
+
+/** `share`: 0–1 of the range's tokens. */
+export type StatsModel = { name: string; provider?: string; messages: number; tokens: number; cost: number; share: number };
+
+export type StatsProvider = { name: string; messages: number; tokens: number; cost: number; share: number };
+
+export type StatsProject = { name: string; sessions: number; messages: number; tokens: number; cost: number };
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

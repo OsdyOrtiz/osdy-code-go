@@ -37,6 +37,7 @@ export function isSessionPage(value: unknown): value is Results['list_sessions']
       (session.tabId === undefined || typeof session.tabId === 'string'));
 }
 
+/** `resume_session` and `new_session` answer the same `{tabId, agentIds}`. */
 export function isSessionResumed(value: unknown): value is Results['resume_session'] {
   return isRecord(value) && typeof value.tabId === 'string' && Array.isArray(value.agentIds) &&
     value.agentIds.every((id: unknown) => typeof id === 'string');
@@ -182,6 +183,54 @@ export function isReviewChange(value: unknown): value is Results['set_review_mod
   return isRecord(value) && (isRecord(value.confirm)
     ? typeof value.confirm.text === 'string' && isActivityId(value.confirm.token)
     : reviewStates.includes(value.state as string));
+}
+
+const isAmount = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isOptional = (value: unknown, check: (value: unknown) => boolean) => value === undefined || check(value);
+const isText = (value: unknown) => typeof value === 'string';
+const isTrue = (value: unknown) => value === true;
+const isList = (value: unknown, check: (row: Record<string, unknown>) => boolean) =>
+  Array.isArray(value) && value.every((row: unknown) => isRecord(row) && check(row));
+const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
+
+function isUsageWindow(row: Record<string, unknown>): boolean {
+  return isText(row.label) && isIndex(row.percent) && isTimestamp(row.resetsAt) &&
+    isOptional(row.used, isAmount) && isOptional(row.budget, isAmount);
+}
+
+// A status the phone doesn't know still renders, with its wire name and a neutral chip.
+function isUsageProvider(row: Record<string, unknown>): boolean {
+  return isText(row.id) && isText(row.title) && isText(row.status) && isOptional(row.plan, isText) &&
+    isOptional(row.message, isText) && isTimestamp(row.fetchedAt) && isOptional(row.refresh, isText) &&
+    isList(row.limits, (limit) => isText(limit.name) && isOptional(limit.limitReached, isTrue) &&
+      isList(limit.windows, isUsageWindow));
+}
+
+const statsRanges = ['all', '30d', '7d'];
+const isRow = (row: Record<string, unknown>) => isText(row.name) && isAmount(row.messages) && isAmount(row.tokens) &&
+  isAmount(row.cost);
+const isShareRow = (row: Record<string, unknown>) => isRow(row) && isAmount(row.share);
+
+function isStats(value: unknown): boolean {
+  if (!isRecord(value) || !statsRanges.includes(value.range as string) || !isOptional(value.truncated, isTrue) ||
+    !isOptional(value.notes, isTexts)) return false;
+  const { totals } = value;
+  return isRecord(totals) &&
+    ['tokens', 'cost', 'sessions', 'messages', 'activeDays', 'input', 'output', 'cacheRead', 'cacheWrite']
+      .every((key) => isAmount(totals[key])) &&
+    isList(value.daily, (day) => isText(day.date) && isAmount(day.tokens) && isOptional(day.cost, isAmount)) &&
+    isList(value.models, (model) => isShareRow(model) && isOptional(model.provider, isText)) &&
+    isOptional(value.providers, (providers) => isList(providers, isShareRow)) &&
+    isList(value.projects, (project) => isRow(project) && isAmount(project.sessions));
+}
+
+/** `usage_stats`: the desktop's Subscription and Local stats tabs; unknown fields are ignored. */
+export function isUsageStats(value: unknown): value is Results['usage_stats'] {
+  if (!isRecord(value) || !isStats(value.stats)) return false;
+  const { subscription } = value;
+  return isRecord(subscription) && isList(subscription.providers, isUsageProvider) &&
+    isOptional(subscription.others, isTexts) && isOptional(subscription.loading, isTrue) &&
+    isOptional(subscription.error, isText) && isOptional(subscription.truncated, isTrue);
 }
 
 /** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */

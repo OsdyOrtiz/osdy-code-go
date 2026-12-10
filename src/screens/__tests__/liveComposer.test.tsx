@@ -319,10 +319,10 @@ test('the context meter sits small above the input, outside the bar, and opens t
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Compactar conversación']));
 });
 
-test('the usage button opens no sheet yet and leaves the context meter alone', () => {
+test('the usage button opens the usage sheet and leaves the context meter alone', () => {
   snapshot({ composer: realComposer });
   press('Consumo');
-  expect(all((node) => node.type === 'Modal')).toHaveLength(0);
-  expect(sentAfterSubscribe()).toEqual([]);
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Consumo', 'Suscripción', 'Estadísticas locales']));
+  expect(sentAfterSubscribe().map(({ method }) => method)).toEqual(['usage_stats']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
 });

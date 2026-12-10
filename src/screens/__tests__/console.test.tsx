@@ -1083,7 +1083,7 @@ test('Inicio answers the first pending dialog with its real generation and can o
   expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
 });
 
-test('drawer lists workspaces and filters tabs without enabling either new-session control', async () => {
+test('drawer lists workspaces and filters tabs, with a new-session control per workspace', async () => {
   request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', name: 'Otro proyecto', tabs: [] }] });
   function Shell() {
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1092,15 +1092,14 @@ test('drawer lists workspaces and filters tabs without enabling either new-sessi
       onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)} />;
   }
   await act(async () => root.render(<Shell />));
-  const disabled = () => nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Nueva sesión');
-  expect(disabled()).toHaveLength(1);
+  const add = () => nodes('Pressable').filter((node) => node.props.accessibilityLabel === 'Nueva sesión');
+  expect(add()).toHaveLength(1);
   press(strings.switchWorkspace);
   expect(texts()).toEqual(expect.arrayContaining(['Otro proyecto', 'Primera', 'Segunda']));
-  expect(disabled()).toHaveLength(3);
-  for (const button of disabled()) {
-    expect(button.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true },
-      accessibilityHint: 'Por ahora, crea las sesiones nuevas en el escritorio.' });
-    expect(button.props.onPress).toBeUndefined();
+  expect(add()).toHaveLength(3);
+  for (const button of add()) {
+    expect(button.props).toMatchObject({ disabled: false, accessibilityState: { disabled: false } });
+    expect(button.props.onPress).toEqual(expect.any(Function));
   }
   const input = nodes('TextInput').find((node) => node.props.accessibilityLabel === 'Buscar pestañas');
   act(() => input!.props.onChangeText('SEGUN'));

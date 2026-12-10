@@ -6,7 +6,11 @@ import { colors, font } from './theme';
 
 export type ShellTab = 'home' | 'history' | 'desktops' | 'account';
 
-export function TabBar({ active, onSelect }: { active: ShellTab; onSelect: (tab: ShellTab) => void }) {
+export function TabBar({ active, onSelect, onNewSession, newSessionPending = false }: {
+  active: ShellTab; onSelect: (tab: ShellTab) => void;
+  /** Opens a new session in the current workspace; without it the + is disabled. */
+  onNewSession?: () => void; newSessionPending?: boolean;
+}) {
   const { bottom } = useSafeAreaInsets();
   const tabs: [ShellTab, IconName][] = [['home', 'paw'], ['history', 'history'], ['desktops', 'monitor'], ['account', 'user']];
   const slot = ([tab, icon]: [ShellTab, IconName]) => {
@@ -20,12 +24,13 @@ export function TabBar({ active, onSelect }: { active: ShellTab; onSelect: (tab:
       </Pressable>
     );
   };
+  const disabled = !onNewSession || newSessionPending;
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(bottom, 8) }]}>
       {tabs.slice(0, 2).map(slot)}
       <View style={styles.slot}>
-        <Pressable disabled accessibilityRole="button" accessibilityState={{ disabled: true }}
-          accessibilityLabel={strings.newSession} accessibilityHint={strings.newSessionOnDesktop} style={styles.add}>
+        <Pressable disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, busy: newSessionPending }}
+          accessibilityLabel={strings.newSession} onPress={onNewSession} style={[styles.add, disabled && styles.disabled]}>
           <Icon name="plus" color={colors.bg} />
         </Pressable>
       </View>
@@ -39,6 +44,7 @@ const styles = StyleSheet.create({
     borderColor: colors.glassBorder, paddingHorizontal: 8, paddingTop: 8 },
   slot: { flex: 1, minWidth: 0, minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 3 },
   label: { ...font.regular, fontSize: 11 },
-  add: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.wordmarkOsdy, opacity: 0.65,
+  add: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.wordmarkOsdy,
     marginTop: -26, justifyContent: 'center', alignItems: 'center', elevation: 6 },
+  disabled: { opacity: 0.65 },
 });
