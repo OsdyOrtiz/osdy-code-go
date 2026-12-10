@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, font, radii, spacing, typeSize } from './theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from './theme';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 export type IconButtonVariant = 'send' | 'stop';
@@ -45,7 +45,7 @@ export function IconButton({ title, onPress, disabled = false, variant, icon, st
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   base: {
     minWidth: 44, minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radii.card,
     alignItems: 'center', justifyContent: 'center',
@@ -55,4 +55,4 @@ const styles = StyleSheet.create({
   label: { fontSize: typeSize.label, ...font.semibold, textAlign: 'center' },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.8 },
-});
+}));

@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../../connection';
 import type { Review, ReviewChangeScope } from '../../protocol';
 import { isReviewChange } from '../../screens/remoteEvents';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { reviewCopy } from './copy';
 
 type Step =
@@ -76,7 +76,7 @@ export function ReviewSection({ review, agentId, connection, generation }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   section: { padding: spacing.lg, gap: spacing.sm, borderRadius: radii.card, backgroundColor: colors.well },
   switchRow: { minWidth: 44, minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   pressed: { backgroundColor: colors.hover },
@@ -85,4 +85,4 @@ const styles = StyleSheet.create({
   error: { color: colors.danger },
   confirm: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.popover, borderRadius: radii.well },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-});
+}));

@@ -1,22 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { Todo } from '../../protocol';
 import { Icon } from '../../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { todoCopy } from './copy';
 
 const BAR_HEIGHTS = [8, 12, 9, 14, 11, 6];
 const MAX_BODY = 288;
 
-const statusColors = {
+const statusColors = themed(() => ({
   done: colors.ok,
   in_progress: colors.accent,
   blocked: colors.warn,
   dropped: colors.muted,
   pending: colors.muted,
-};
+}));
 
 export function TodoIsland({ tasks }: { tasks: readonly Todo[] }) {
   return tasks.length > 0 ? <PopulatedIsland tasks={tasks} /> : null;
@@ -137,7 +137,7 @@ function PopulatedIsland({ tasks }: { tasks: readonly Todo[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   island: {
     alignSelf: 'center', maxWidth: '100%', backgroundColor: colors.popover, borderRadius: 19,
     borderWidth: 1, borderColor: `${colors.muted}73`, boxShadow: '0px 8px 24px rgba(0,0,0,0.34)',
@@ -168,4 +168,4 @@ const styles = StyleSheet.create({
   muted: { color: colors.muted },
   done: { color: colors.muted, textDecorationLine: 'line-through' },
   note: { color: colors.muted, fontSize: 11, ...font.regular },
-});
+}));

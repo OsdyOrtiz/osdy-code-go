@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
-import { colors } from '../ui/theme';
+import { colors, themed } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 
 /** Mirrors osdy-code-desktop `gentle_core::paw` and `shared/paw_morph.rs`: the paw rearranges into the action's sprite. */
@@ -20,10 +20,10 @@ const SPRITES: Record<ActionKind, readonly string[]> = {
 };
 
 // Desktop sprite_color: petal, info, warning, success, purple, teal, danger, muted.
-export const actionColors: Record<ActionKind, string> = {
+export const actionColors = themed((): Record<ActionKind, string> => ({
   thinking: '#f7768e', read: colors.wordmarkOsdy, edit: colors.amber, command: colors.ok,
   search: colors.accent, web: colors.teal, subagent: colors.danger, other: colors.muted,
-};
+}));
 
 type Point = { x: number; y: number };
 function pixels(sprite: readonly string[]): Point[] {

@@ -6,7 +6,7 @@ import { ActivityPanel, type LoadJobOutput } from '../features/activity';
 import type { Activity, Entry, Git, GitChange, Results } from '../protocol';
 import { strings } from '../strings';
 import { Icon } from '../ui/Icon';
-import { colors, font, spacing, typeSize } from '../ui/theme';
+import { colors, font, spacing, themedStyles, typeSize } from '../ui/theme';
 import { useOverlayTransition } from './WorkspaceDrawer';
 
 export type ListDir = (path: string) => Promise<Results['list_dir']>;
@@ -207,7 +207,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8,6,20,.62)' },
   panel: { position: 'absolute', top: 0, right: 0, width, maxWidth: '92%', height: '100%', backgroundColor: colors.panel,
     borderLeftWidth: 1, borderColor: colors.glassBorder, elevation: 16 },
@@ -238,4 +238,4 @@ const styles = StyleSheet.create({
   text: { color: colors.fg, ...font.regular, fontSize: 13 },
   status: { width: 14, ...font.monoBold, fontSize: 12 },
   code: { color: colors.muted, ...font.mono, fontSize: 12 },
-});
+}));

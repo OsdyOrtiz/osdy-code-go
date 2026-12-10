@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../ui/Button';
 import { Glass } from '../../ui/Glass';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { composerCopy } from './copy';
 
@@ -46,13 +46,13 @@ export function ComposerSheet({ title, onClose, closingDisabled, actions, childr
   );
 }
 
-export const textStyles = StyleSheet.create({
+export const textStyles = themedStyles(() => ({
   label: { color: colors.fg, fontSize: typeSize.label, ...font.semibold },
   meta: { color: colors.muted, ...font.regular, fontSize: typeSize.small },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-});
+}));
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   track: { height: 4, backgroundColor: colors.raised, borderRadius: radii.pill, overflow: 'hidden' },
   fill: { height: '100%', backgroundColor: colors.accent },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.44)' },
@@ -65,4 +65,4 @@ const styles = StyleSheet.create({
   title: { flex: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: spacing.md },
-});
+}));

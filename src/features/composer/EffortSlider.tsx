@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Icon, type IconName } from '../../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { composerCopy, effortName, effortStop, type KnownEffort } from './copy';
 import { EffortSurge, ROSE, SPARKLE, WINE, surgeDuration, surgeEnd, surgeLevel, surgeShake } from './EffortSurge';
@@ -232,7 +232,7 @@ function Sparkle({ x, y, size, phase, duration, reduced }: {
   return <Animated.View style={[styles.sparkle, { left: x, top: y, width: size, height: size, opacity: reduced ? twinkle(phase) : opacity }]} />;
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   slider: { gap: spacing.xs },
   header: { gap: spacing.xs, marginBottom: spacing.sm },
   headline: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -251,4 +251,4 @@ const styles = StyleSheet.create({
   label: { position: 'absolute', height: TARGET, alignItems: 'center' },
   stop: { ...font.mono, fontSize: 11, color: colors.muted },
   selected: { color: ROSE },
-});
+}));

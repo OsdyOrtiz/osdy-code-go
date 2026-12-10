@@ -20,7 +20,7 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { colors, font, spacing, typeSize } from '../ui/theme';
+import { colors, font, spacing, themedStyles, typeSize } from '../ui/theme';
 import { PairingSky, PulseRing } from '../ui/brand/PairingArt';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentPanel } from './AgentPanel';
@@ -581,7 +581,7 @@ function ItemBody({ item }: { item: Item }) {
   }
 }
 
-const consoleStyles = StyleSheet.create({
+const consoleStyles = themedStyles(() => ({
   screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
   body: { flex: 1, flexDirection: 'row' },
   chat: { flex: 1, minWidth: 0 },
@@ -650,4 +650,4 @@ const consoleStyles = StyleSheet.create({
   noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   noticeText: { textAlign: 'center', flexShrink: 1 },
   label: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, textTransform: 'uppercase' },
-});
+}));

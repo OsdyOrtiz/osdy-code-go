@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import type { Composer, Model, Plan } from '../../protocol';
 import { Button } from '../../ui/Button';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { contextLabel } from './ComposerBar';
 import { composerCopy, untilReset } from './copy';
 import { EffortSlider } from './EffortSlider';
@@ -222,7 +222,7 @@ export function QuotaMeter({ plan, now = Date.now() }: QuotaMeterProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   choice: { minWidth: 44, minHeight: 44, maxWidth: '100%', paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface,
@@ -243,4 +243,4 @@ const styles = StyleSheet.create({
   listContent: { gap: spacing.xs, padding: spacing.xs },
   modelHeading: { ...textStyles.label, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   quota: { padding: spacing.lg, gap: spacing.lg, borderRadius: radii.card, backgroundColor: colors.well },
-});
+}));

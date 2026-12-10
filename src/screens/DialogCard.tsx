@@ -7,7 +7,7 @@ import type { Dialog } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 export function DialogCard({ agentId, dialog, generation, connection, onStale, session = false, modal = false }: {
@@ -104,7 +104,7 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
   );
 }
 
-const island = StyleSheet.create({
+const island = themedStyles(() => ({
   frame: {
     maxHeight: '45%', flexGrow: 0, borderRadius: radii.island, backgroundColor: colors.popover,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
@@ -121,4 +121,4 @@ const island = StyleSheet.create({
   label: { color: colors.warn, fontSize: typeSize.caption, ...font.bold, textTransform: 'uppercase' },
   well: { borderRadius: radii.well },
   message: { padding: spacing.md, color: colors.fg, backgroundColor: colors.well },
-});
+}));

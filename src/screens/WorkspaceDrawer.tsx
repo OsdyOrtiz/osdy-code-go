@@ -9,7 +9,7 @@ import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { timing } from '../ui/brand/motion';
-import { colors, font } from '../ui/theme';
+import { colors, font, themed, themedStyles } from '../ui/theme';
 
 export type DrawerOpener = { onOpenDrawer?: () => void };
 
@@ -54,7 +54,7 @@ export async function closeSession(connection: Connection, generation: number, t
 const width = 318;
 /** Width of the drawer docked beside the chat on an unfolded phone. */
 export const dockedDrawerWidth = 300;
-const avatarColors = [colors.wordmarkOsdy, colors.accent, colors.amber, colors.ok];
+const avatarColors = themed(() => [colors.wordmarkOsdy, colors.accent, colors.amber, colors.ok]);
 
 /** Both drawers stay mounted until their native slide and scrim fade are done. */
 export function useOverlayTransition(offset: number, onClose: () => void, reducedMotion: boolean) {
@@ -295,7 +295,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8,6,20,.62)' },
   panel: { width, maxWidth: '92%', height: '100%', backgroundColor: colors.panel, borderRightWidth: 1,
     borderColor: colors.glassBorder, elevation: 16 },
@@ -338,4 +338,4 @@ const styles = StyleSheet.create({
   warning: { color: colors.warn, ...font.semibold, fontSize: 12 },
   confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   error: { color: colors.danger, ...font.regular, fontSize: 12, marginLeft: 34 },
-});
+}));

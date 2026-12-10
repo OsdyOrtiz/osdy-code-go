@@ -7,7 +7,7 @@ import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWor
 import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
 import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
-import { colors, font } from './theme';
+import { colors, font, themedStyles } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 // App imports Intro before registering its root, so Expo cannot auto-hide the splash first.
@@ -240,7 +240,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, zIndex: 1, justifyContent: 'center', paddingBottom: 40 },
   stage: { alignItems: 'center' },
   wordmark: { marginTop: wordmarkGap },
@@ -252,4 +252,4 @@ const styles = StyleSheet.create({
   heart: { marginTop: 14 },
   hint: { position: 'absolute', bottom: 34, left: 0, right: 0 },
   hintText: { ...font.regular, color: colors.muted, fontSize: 13, textAlign: 'center' },
-});
+}));

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import { RemoteError, type Connection } from '../../connection';
 import type {
@@ -7,7 +7,7 @@ import type {
 } from '../../protocol';
 import { isUsageStats } from '../../screens/remoteEvents';
 import { Button } from '../../ui/Button';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '../../ui/theme';
 import { untilReset } from '../composer/copy';
 import { ComposerSheet, textStyles } from '../composer/parts';
 import { compactNumber, dollars, elapsed, lastSegment, usageCopy } from './copy';
@@ -128,10 +128,10 @@ function SubscriptionTab({ subscription }: { subscription: Subscription }) {
   );
 }
 
-const statusColors: Record<string, string> = {
+const statusColors = themed((): Record<string, string> => ({
   ok: colors.ok, loading: colors.accent, pending: colors.accent, stale: colors.warn,
   signed_out: colors.muted, failed: colors.danger, unavailable: colors.faint,
-};
+}));
 
 function ProviderCard({ provider }: { provider: UsageProvider }) {
   const t = usageCopy();
@@ -314,7 +314,7 @@ function Table({ title, columns, rows }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   group: { gap: spacing.md },
   error: { ...textStyles.meta, color: colors.danger },
   shrink: { flexShrink: 1 },
@@ -343,4 +343,4 @@ const styles = StyleSheet.create({
   nameCell: { flex: 1, minWidth: 0 },
   name: { color: colors.fg, fontSize: typeSize.small, ...font.medium },
   cell: { width: 58, textAlign: 'right' },
-});
+}));

@@ -1,11 +1,11 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import type { ConnectionStatus } from '../connection';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Breathe, PairingSky, ProgressSweep, PulseRing } from '../ui/brand/PairingArt';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 export function PairingScreen({ name, status, saving, onCancel }: {
@@ -62,7 +62,7 @@ export function PairingScreen({ name, status, saving, onCancel }: {
   );
 }
 
-const local = StyleSheet.create({
+const local = themedStyles(() => ({
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
   topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, ...font.bold },
@@ -90,4 +90,4 @@ const local = StyleSheet.create({
   tileWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: spacing.xxl, paddingVertical: spacing.lg },
   cancel: { minHeight: 48, borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
-});
+}));

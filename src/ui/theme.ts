@@ -1,10 +1,16 @@
-export const colors = {
+import { StyleSheet } from 'react-native';
+import { paletteOf, type Palette } from './palette';
+import { themeCatalog } from './themeCatalog';
+
+/** Mapache Neon Tokyo, the desktop's default theme, exactly as the Neon Console artboard draws it. */
+const neonConsole: Palette = {
   bg: '#15112b',
   fg: '#c0caf5',
   accent: '#bb9af7',
   brand: '#739bfd',
   amber: '#e0af68',
   teal: '#7dcfff',
+  magenta: '#d698e0',
   wordmarkOsdy: '#7aa2f7',
   ok: '#8ccf7e',
   warn: '#e5c07b',
@@ -25,7 +31,90 @@ export const colors = {
   glass: 'rgba(21, 17, 43, 0.90)',
   glassBorder: 'rgba(192, 202, 245, 0.09)',
   sky: ['#0c0a22', '#1a1240', '#2a1a52', '#45206a', '#6a2a78'],
-} as const;
+};
+
+export const DEFAULT_THEME = 'Mapache Neon Tokyo';
+const THEME_KEY = 'theme';
+
+export const themes = themeCatalog.map((source) => ({
+  name: source.name,
+  light: source.light,
+  palette: source.name === DEFAULT_THEME ? neonConsole : paletteOf(source),
+}));
+export type Theme = (typeof themes)[number];
+
+const byName = (name: string | null | undefined) => themes.find((theme) => theme.name === name);
+let active: Theme = byName(DEFAULT_THEME)!;
+let version = 0;
+const listeners = new Set<() => void>();
+
+// Required lazily: suites with hand-built React Native mocks cannot load the native store.
+function secureStore(): typeof import('expo-secure-store') | undefined {
+  try {
+    return require('expo-secure-store') as typeof import('expo-secure-store');
+  } catch {
+    return undefined;
+  }
+}
+
+// Read synchronously before any screen renders, so the first frame already uses the saved theme.
+try {
+  active = byName(secureStore()?.getItem(THEME_KEY)) ?? active;
+} catch {
+  // No secure store (tests, web): keep the default.
+}
+
+/** The active theme's colors. Read them at render time or inside `themedStyles`. */
+export const colors = {} as Readonly<Palette>;
+for (const key of Object.keys(neonConsole) as (keyof Palette)[]) {
+  Object.defineProperty(colors, key, { enumerable: true, get: () => active.palette[key] });
+}
+
+export const currentTheme = () => active;
+
+export function subscribeTheme(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+let pendingWrite = Promise.resolve();
+export function setTheme(name: string) {
+  const next = byName(name);
+  if (!next || next === active) return;
+  active = next;
+  version += 1;
+  for (const listener of listeners) listener();
+  // Keep rapid selections in tap order.
+  pendingWrite = pendingWrite.then(() => secureStore()?.setItemAsync(THEME_KEY, name)).catch(() => {});
+}
+
+/** A value built from `colors`, rebuilt when the theme changes. */
+export function themed<T extends object>(build: () => T): T {
+  let built: T | undefined;
+  let at = -1;
+  const current = () => {
+    if (!built || at !== version) {
+      built = build();
+      at = version;
+    }
+    return built;
+  };
+  return new Proxy({} as T, {
+    get: (_, key) => current()[key as keyof T],
+    has: (_, key) => key in current(),
+    ownKeys: () => Reflect.ownKeys(current()),
+    getOwnPropertyDescriptor: (_, key) => {
+      const descriptor = Reflect.getOwnPropertyDescriptor(current(), key);
+      return descriptor && { ...descriptor, configurable: true };
+    },
+  });
+}
+
+/** A style sheet rebuilt from `colors` when the theme changes. */
+type Styles = Parameters<typeof StyleSheet.create>[0];
+export function themedStyles<T extends Styles>(build: () => T & Styles): Readonly<T> {
+  return themed(() => StyleSheet.create(build()));
+}
 
 export const radii = { xs: 6, well: 8, card: 12, pane: 16, island: 18, pill: 999 } as const;
 export const spacing = { xs: 4, sm: 6, md: 8, lg: 12, xl: 16, xxl: 20 } as const;

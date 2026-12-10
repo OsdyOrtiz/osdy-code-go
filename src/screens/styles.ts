@@ -1,9 +1,9 @@
 import { StyleSheet } from 'react-native';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 
-const feedback = { backgroundColor: colors.well, ...font.regular, fontSize: typeSize.body };
-
-export const styles = StyleSheet.create({
+export const styles = themedStyles(() => {
+  const feedback = { backgroundColor: colors.well, ...font.regular, fontSize: typeSize.body };
+  return {
   app: { flex: 1, backgroundColor: 'transparent' },
   content: { backgroundColor: colors.glass, padding: spacing.xxl, paddingBottom: 48, gap: spacing.xl },
   heading: { color: colors.fg, fontSize: typeSize.heading, ...font.bold },
@@ -25,4 +25,5 @@ export const styles = StyleSheet.create({
   code: { color: colors.muted, ...font.mono, fontSize: typeSize.label },
   error: { ...feedback, color: colors.danger },
   camera: { aspectRatio: 1, overflow: 'hidden', borderRadius: radii.well, backgroundColor: colors.well },
+  };
 });
