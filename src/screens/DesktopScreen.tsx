@@ -11,13 +11,20 @@ import { PairingSky } from '../ui/brand/PairingArt';
 import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
+import { useWideLayout } from '../ui/useWideLayout';
+import { dockedAgentPanelWidth } from './AgentPanel';
 import { AgentScreen } from './AgentScreen';
 import { DialogCard } from './DialogCard';
 import { HomeScreen } from './HomeScreen';
 import { isInventory, isSessionResumed, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
-import { WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
+import { dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
+
+/** The chat panel docked beside the transcript on an unfolded phone; one at a time. */
+export type DockedPanel = 'workspaces' | 'agent';
+// Narrower than this beside a panel, the chat keeps the overlay panels.
+const minChatWidth = 360;
 
 /** `resumedGeneration`: opened from a resume or new-session reply, which can precede `agents_changed`. */
 export type OpenAgent = Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number };
@@ -129,6 +136,14 @@ export function DesktopScreen({
   const activeTab = currentWorkspace?.id === workspaceId ? activeTabId : undefined;
   const shellTab = showAccount ? 'account' : showDesktops ? 'desktops' : selectedHistory ? 'history' : 'home';
   const page = selectedAgent ? `agent:${selectedAgent.id}` : shellTab;
+  // Only the chat docks its panels, and only unfolded with minChatWidth left for it.
+  // Folding back below that closes the docked panel.
+  const fits = { workspaces: useWideLayout(dockedDrawerWidth + minChatWidth),
+    agent: useWideLayout(dockedAgentPanelWidth + minChatWidth) };
+  const dockable = (panel: DockedPanel) => !!selectedAgent && fits[panel];
+  const [dockedPanel, setDockedPanel] = useState<DockedPanel>();
+  if (dockedPanel && !dockable(dockedPanel)) setDockedPanel(undefined);
+  const toggleDock = (panel: DockedPanel) => setDockedPanel((current) => current === panel ? undefined : panel);
   const [shown, setShown] = useState({ page, from: 1 as -1 | 1 });
   if (shown.page !== page) {
     const previous = tabOrder.indexOf(shown.page as ShellTab);
@@ -195,7 +210,8 @@ export function DesktopScreen({
     const awaitingInventory = selectedAgent.resumedGeneration === generation && seenAgent.current !== selectedAgent;
     content = (
       <AgentScreen
-        onOpenDrawer={onOpenDrawer}
+        onOpenDrawer={dockable('workspaces') ? () => toggleDock('workspaces') : onOpenDrawer}
+        dockedPanel={dockedPanel} onToggleAgentPanel={dockable('agent') ? () => toggleDock('agent') : undefined}
         key={selectedAgent.id} agentId={selectedAgent.id}
         gone={status === 'connected' && workspaces !== undefined && !agent && !awaitingInventory}
         agent={agent} inventoryGeneration={inventory?.generation}
@@ -244,9 +260,18 @@ export function DesktopScreen({
       onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={openAgent} />;
   }
 
+  const drawerProps = {
+    name, status, workspaces, loadFailed, reducedMotion, currentWorkspaceId: currentWorkspace?.id,
+    activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
+    onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),
+    newSession, onNewSession: (id: string) => createSession(id, 'drawer'), onDesktops: () => onDesktops?.(),
+  };
+
   return (
-    <View style={desktopStyles.frame}>
+    <View style={[desktopStyles.frame, dockedPanel === 'workspaces' && desktopStyles.row]}>
       {page === 'home' && <PairingSky />}
+      {dockedPanel === 'workspaces' &&
+        <WorkspaceDrawer {...drawerProps} docked onClose={() => setDockedPanel(undefined)} />}
       <View collapsable={false} style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}
         importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
         <View style={[desktopStyles.frame, desktopStyles.clip]}>
@@ -267,13 +292,7 @@ export function DesktopScreen({
             });
           } : undefined} />}
       </View>
-      {drawerOpen && <WorkspaceDrawer name={name} status={status} workspaces={workspaces} loadFailed={loadFailed}
-        reducedMotion={reducedMotion}
-        currentWorkspaceId={currentWorkspace?.id} activeAgentId={selectedAgent?.id} activeTabId={activeTab}
-        starting={starting} startErrors={startErrors} onSelectWorkspace={selectWorkspace} onOpen={openAgent}
-        onStartTab={(id) => void startTab(id)} onClose={() => onCloseDrawer?.()}
-        newSession={newSession} onNewSession={(id) => createSession(id, 'drawer')}
-        onDesktops={() => onDesktops?.()} />}
+      {drawerOpen && <WorkspaceDrawer {...drawerProps} onClose={() => onCloseDrawer?.()} />}
     </View>
   );
 }
@@ -302,6 +321,7 @@ function SlideIn({ from, children }: { from: -1 | 1; children: ReactNode }) {
 
 const desktopStyles = StyleSheet.create({
   frame: { flex: 1 },
+  row: { flexDirection: 'row' },
   clip: { overflow: 'hidden' },
   content: { alignSelf: 'center', width: '100%', maxWidth: 520, padding: spacing.md },
   card: { padding: spacing.lg, gap: spacing.md },

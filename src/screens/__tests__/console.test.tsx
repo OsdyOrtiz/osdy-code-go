@@ -1414,3 +1414,118 @@ test('the header centers the animated raccoon and keeps larger workspace and pan
   expect(badges[0].queryAll((node) => node.type === 'Badge').map(({ props }) => props.size)).toEqual([40]);
   expect(badges[0].parent?.props.style).toMatchObject({ position: 'absolute', alignItems: 'center' });
 });
+
+// S12: unfolded, the chat's panels dock beside the transcript instead of covering it.
+function DockShell({ parentBack = jest.fn(() => true), onAppDrawer = jest.fn() }: {
+  parentBack?: () => boolean; onAppDrawer?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Like App, the parent installs a replacement back handler when the drawer opens.
+  useEffect(() => {
+    const listener = BackHandler.addEventListener('hardwareBackPress', parentBack);
+    return () => listener.remove();
+  }, [open, parentBack]);
+  return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen} dialogs={new Map()}
+    selectedAgent={other} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} drawerOpen={open}
+    onOpenDrawer={() => { onAppDrawer(); setOpen(true); }} onCloseDrawer={() => setOpen(false)} />;
+}
+const docked = (id: 'docked-agent-panel' | 'docked-workspace-drawer') => nodes('View').filter(({ props }) => props.testID === id);
+const flatStyle = (node?: { props: { style?: unknown } }) => Object.assign({}, ...[node?.props.style].flat(Infinity).filter(Boolean));
+const modals = () => nodes('View').filter(({ props }) => props.accessibilityViewIsModal);
+
+test('unfolded, the agent panel docks beside the transcript without a scrim and stays open while chatting', async () => {
+  mockWidth = 884;
+  await act(async () => root.render(<DockShell />));
+  press(strings.openAgentPanel);
+  const [panel] = docked('docked-agent-panel');
+  expect(panel).toBeDefined();
+  expect(modals()).toHaveLength(0);
+  // Only the panel's own close control: no scrim to tap away.
+  expect(panelCloses()).toHaveLength(1);
+  expect(flatStyle(panel)).toMatchObject({ width: 360 });
+  // The chat column and the panel share one row; the transcript stays rendered.
+  expect(flatStyle(panel.parent!)).toMatchObject({ flexDirection: 'row' });
+  expect(panel.parent?.queryAll(({ type }) => type === 'FlatList')).toHaveLength(1);
+  expect(nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.openAgentPanel)?.props
+    .accessibilityState).toEqual({ expanded: true });
+
+  typePrompt('sigue');
+  press(strings.send);
+  await act(async () => {});
+  expect(request).toHaveBeenCalledWith('prompt', { agentId: other.id, text: 'sigue' }, { generation });
+  act(() => nodes('FlatList')[0].props.onViewableItemsChanged({ viewableItems: [{ index: 0 }], changed: [] }));
+  expect(docked('docked-agent-panel')).toHaveLength(1);
+
+  // Its toggle closes it again.
+  press(strings.openAgentPanel);
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(texts()).not.toContain(strings.agentPanel);
+});
+
+test('unfolded, opening the drawer closes the docked agent panel and the drawer stays docked while navigating', async () => {
+  mockWidth = 884;
+  const onAppDrawer = jest.fn();
+  const parentBack = jest.fn(() => true);
+  await act(async () => root.render(<DockShell onAppDrawer={onAppDrawer} parentBack={parentBack} />));
+  press(strings.openAgentPanel);
+  press(strings.switchWorkspace);
+  expect(onAppDrawer).not.toHaveBeenCalled();
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  const [drawer] = docked('docked-workspace-drawer');
+  expect(drawer).toBeDefined();
+  expect(modals()).toHaveLength(0);
+  expect(flatStyle(drawer)).toMatchObject({ width: 300 });
+  expect(flatStyle(drawer.parent!)).toMatchObject({ flexDirection: 'row' });
+  expect(drawer.parent?.queryAll(({ type }) => type === 'FlatList')).toHaveLength(1);
+  // The drawer's only close control is its own button: no scrim.
+  expect(nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeDrawer)).toHaveLength(1);
+
+  press('Primera');
+  expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
+  expect(docked('docked-workspace-drawer')).toHaveLength(1);
+
+  // Opening the agent panel closes the drawer; Android back closes the docked panel first.
+  press(strings.openAgentPanel);
+  expect(docked('docked-workspace-drawer')).toHaveLength(0);
+  expect(docked('docked-agent-panel')).toHaveLength(1);
+  await act(async () => {});
+  hardwareBack();
+  expect(parentBack).not.toHaveBeenCalled();
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+
+  press(strings.switchWorkspace);
+  press(strings.closeDrawer);
+  expect(docked('docked-workspace-drawer')).toHaveLength(0);
+});
+
+test.each([392, 600])('at %i dp the chat panels keep their overlay with a scrim', async (width) => {
+  mockWidth = width;
+  const onAppDrawer = jest.fn();
+  await act(async () => root.render(<DockShell onAppDrawer={onAppDrawer} />));
+  press(strings.openAgentPanel);
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(modals()).toHaveLength(1);
+  expect(panelCloses()).toHaveLength(2);
+  closePanel();
+  press(strings.switchWorkspace);
+  expect(onAppDrawer).toHaveBeenCalledTimes(1);
+  expect(docked('docked-workspace-drawer')).toHaveLength(0);
+  expect(nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeDrawer)).toHaveLength(1);
+  expect(modals()).toHaveLength(1);
+});
+
+test('folding while a panel is docked closes it; unfolding again starts closed', async () => {
+  mockWidth = 884;
+  await act(async () => root.render(<DockShell />));
+  press(strings.openAgentPanel);
+  expect(docked('docked-agent-panel')).toHaveLength(1);
+  mockWidth = 392;
+  await act(async () => root.render(<DockShell />));
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(modals()).toHaveLength(0);
+  expect(nodes('FlatList')).toHaveLength(1);
+  mockWidth = 884;
+  await act(async () => root.render(<DockShell />));
+  expect(docked('docked-agent-panel')).toHaveLength(0);
+  expect(texts()).not.toContain(strings.agentPanel);
+});

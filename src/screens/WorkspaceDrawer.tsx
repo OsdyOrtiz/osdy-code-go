@@ -31,9 +31,13 @@ type Props = {
   newSession?: NewSessionState;
   /** Resolves with the new agent once the desktop opened it. */
   onNewSession: (workspaceId: string) => Promise<OpenAgent | undefined>;
+  /** A column beside the chat (unfolded phone): no scrim or slide, and opening an agent keeps it open. */
+  docked?: boolean;
 };
 
 const width = 318;
+/** Width of the drawer docked beside the chat on an unfolded phone. */
+export const dockedDrawerWidth = 300;
 const avatarColors = [colors.wordmarkOsdy, colors.accent, colors.amber, colors.ok];
 
 /** Both drawers stay mounted until their native slide and scrim fade are done. */
@@ -92,10 +96,12 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
 
 export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, activeAgentId, activeTabId,
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
-  newSession, onNewSession }: Props) {
+  newSession, onNewSession, docked = false }: Props) {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const { closing, requestClose, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion);
+  const { closing, requestClose, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion || docked);
+  // Docked, opening another agent or session keeps the drawer beside the chat.
+  const navigate = (open: () => void) => docked ? open() : requestClose(open);
   const { bottom } = useSafeAreaInsets();
   const connected = status === 'connected';
   const term = query.trim().toLocaleLowerCase();
@@ -104,6 +110,129 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
     return !term || tabs.length ? [{ workspace, index, tabs }] : [];
   });
 
+  const panel = (
+    <>
+      <View style={styles.header}>
+        <AnimatedLogo size={44} />
+        <AnimatedBanner width={124} heading />
+        {docked && <Pressable accessibilityRole="button" accessibilityLabel={strings.closeDrawer}
+          onPress={() => requestClose()} style={styles.close}>
+          <Icon name="left" size={18} color={colors.muted} />
+        </Pressable>}
+      </View>
+      <Pressable accessibilityRole="button" onPress={() => requestClose(onDesktops)} style={styles.desktop}>
+        <Icon name="monitor" size={18} color={colors.wordmarkOsdy} />
+        <View style={styles.flex}>
+          <Text numberOfLines={1} style={styles.title}>{name}</Text>
+          <Text style={styles.meta}>{connected ? strings.connectedTailnet : strings.status[status]}</Text>
+        </View>
+        <Icon name="right" size={14} color={colors.faint} />
+      </Pressable>
+      <View style={styles.search}>
+        <Icon name="search" size={16} color={colors.faint} />
+        <TextInput accessibilityLabel={strings.searchTabs} placeholder={strings.searchTabs} placeholderTextColor={colors.faint}
+          value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} style={styles.input} />
+      </View>
+      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled">
+        {connected && (!workspaces?.length || !visible.length) && (
+          <Text accessibilityLiveRegion="polite" style={styles.meta}>{loadFailed ? strings.workspacesFailed :
+            !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : strings.noMatchingTabs}</Text>
+        )}
+        {connected && visible.map(({ workspace, index, tabs }) => {
+          const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
+          const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
+          const pendingHere = mine && !!newSession?.pending;
+          const sessionProblem = mine ? newSession?.problem : undefined;
+          return (
+            <View key={workspace.id}>
+              <View style={styles.group}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+                  style={styles.workspace} onPress={() => {
+                    setExpanded((previous) => ({ ...previous, [workspace.id]: !open }));
+                    if (!open) onSelectWorkspace(workspace.id);
+                  }}>
+                  <View style={[styles.avatar, { backgroundColor: avatarColors[index % avatarColors.length] }]}>
+                    <Text style={styles.avatarLetter}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>
+                  </View>
+                  <Text numberOfLines={1} style={[styles.title, styles.flex]}>{workspace.name}</Text>
+                  <Text style={styles.count}>{workspace.tabs.length}</Text>
+                  <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
+                </Pressable>
+                <Pressable disabled={!!newSession?.pending} accessibilityRole="button"
+                  accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
+                  accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
+                  onPress={() => void onNewSession(workspace.id).then((next) => {
+                    if (next) navigate(() => {
+                      onSelectWorkspace(workspace.id);
+                      onOpen(next);
+                    });
+                  })}>
+                  <Icon name="plus" size={16} color={colors.muted} />
+                </Pressable>
+              </View>
+              {pendingHere && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.newSessionOpening}</Text>}
+              {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                {strings[sessionProblem]}
+              </Text>}
+              {open && tabs.map((tab) => {
+                const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
+                const next = currentAgent ?? tab.agents[0];
+                const selected = !!currentAgent || activeTabId === tab.id || (!activeAgentId && !activeTabId &&
+                  workspace.id === currentWorkspaceId && workspace.tabs[0]?.id === tab.id);
+                const waiting = tab.agents.some(({ light }) => light === 'needs_you');
+                const live = tab.agents.some(({ light }) => light === 'working' || light === 'subagents' || light === 'jobs');
+                const busy = !!starting[tab.id];
+                const disabled = busy || (tab.started && !next);
+                const error = startErrors[tab.id];
+                const action = busy ? strings.startingTab : strings.startTab;
+                return (
+                  <View key={tab.id}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
+                      accessibilityState={{ selected, disabled }} disabled={disabled}
+                      style={[styles.tab, selected && styles.selectedTab]} onPress={() => {
+                        if (!tab.started) {
+                          onSelectWorkspace(workspace.id);
+                          onStartTab(tab.id);
+                        } else if (next) navigate(() => {
+                          onSelectWorkspace(workspace.id);
+                          onOpen({ id: next.id, title: next.title });
+                        });
+                      }}>
+                      {selected && <View style={styles.stripe} />}
+                      {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
+                        <Icon name="paw" size={15} color={colors.faint} />}
+                      <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
+                      {!tab.started && <Text style={styles.start}>{action}</Text>}
+                    </Pressable>
+                    {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
+                      const current = item.id === activeAgentId;
+                      const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
+                      return (
+                        <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
+                          accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
+                          onPress={() => navigate(() => {
+                            onSelectWorkspace(workspace.id);
+                            onOpen({ id: item.id, title: item.title });
+                          })}>
+                          {item.light === 'needs_you' || itemLive ?
+                            <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
+                            <Icon name="paw" size={13} color={colors.faint} />}
+                          <Text numberOfLines={1} style={[styles.tabTitle, current && styles.selectedText]}>{item.title}</Text>
+                        </Pressable>
+                      );
+                    })}
+                    {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })}
+      </ScrollView>
+    </>
+  );
+  if (docked) return <View testID="docked-workspace-drawer" style={styles.docked}>{panel}</View>;
+
   return (
     <View collapsable={false} style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Animated.View style={[styles.dim, { opacity }]}>
@@ -111,119 +240,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
           onPress={() => requestClose()} style={StyleSheet.absoluteFill} />
       </Animated.View>
       <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.panel, { transform: [{ translateX }] }]}>
-        <View style={styles.header}>
-          <AnimatedLogo size={44} />
-          <AnimatedBanner width={124} heading />
-        </View>
-        <Pressable accessibilityRole="button" onPress={() => requestClose(onDesktops)} style={styles.desktop}>
-          <Icon name="monitor" size={18} color={colors.wordmarkOsdy} />
-          <View style={styles.flex}>
-            <Text numberOfLines={1} style={styles.title}>{name}</Text>
-            <Text style={styles.meta}>{connected ? strings.connectedTailnet : strings.status[status]}</Text>
-          </View>
-          <Icon name="right" size={14} color={colors.faint} />
-        </Pressable>
-        <View style={styles.search}>
-          <Icon name="search" size={16} color={colors.faint} />
-          <TextInput accessibilityLabel={strings.searchTabs} placeholder={strings.searchTabs} placeholderTextColor={colors.faint}
-            value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} style={styles.input} />
-        </View>
-        <ScrollView contentContainerStyle={[styles.list, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled">
-          {connected && (!workspaces?.length || !visible.length) && (
-            <Text accessibilityLiveRegion="polite" style={styles.meta}>{loadFailed ? strings.workspacesFailed :
-              !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : strings.noMatchingTabs}</Text>
-          )}
-          {connected && visible.map(({ workspace, index, tabs }) => {
-            const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
-            const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
-            const pendingHere = mine && !!newSession?.pending;
-            const sessionProblem = mine ? newSession?.problem : undefined;
-            return (
-              <View key={workspace.id}>
-                <View style={styles.group}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-                    style={styles.workspace} onPress={() => {
-                      setExpanded((previous) => ({ ...previous, [workspace.id]: !open }));
-                      if (!open) onSelectWorkspace(workspace.id);
-                    }}>
-                    <View style={[styles.avatar, { backgroundColor: avatarColors[index % avatarColors.length] }]}>
-                      <Text style={styles.avatarLetter}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>
-                    </View>
-                    <Text numberOfLines={1} style={[styles.title, styles.flex]}>{workspace.name}</Text>
-                    <Text style={styles.count}>{workspace.tabs.length}</Text>
-                    <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
-                  </Pressable>
-                  <Pressable disabled={!!newSession?.pending} accessibilityRole="button"
-                    accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
-                    accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
-                    onPress={() => void onNewSession(workspace.id).then((next) => {
-                      if (next) requestClose(() => {
-                        onSelectWorkspace(workspace.id);
-                        onOpen(next);
-                      });
-                    })}>
-                    <Icon name="plus" size={16} color={colors.muted} />
-                  </Pressable>
-                </View>
-                {pendingHere && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.newSessionOpening}</Text>}
-                {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
-                  {strings[sessionProblem]}
-                </Text>}
-                {open && tabs.map((tab) => {
-                  const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
-                  const next = currentAgent ?? tab.agents[0];
-                  const selected = !!currentAgent || activeTabId === tab.id || (!activeAgentId && !activeTabId &&
-                    workspace.id === currentWorkspaceId && workspace.tabs[0]?.id === tab.id);
-                  const waiting = tab.agents.some(({ light }) => light === 'needs_you');
-                  const live = tab.agents.some(({ light }) => light === 'working' || light === 'subagents' || light === 'jobs');
-                  const busy = !!starting[tab.id];
-                  const disabled = busy || (tab.started && !next);
-                  const error = startErrors[tab.id];
-                  const action = busy ? strings.startingTab : strings.startTab;
-                  return (
-                    <View key={tab.id}>
-                      <Pressable accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
-                        accessibilityState={{ selected, disabled }} disabled={disabled}
-                        style={[styles.tab, selected && styles.selectedTab]} onPress={() => {
-                          if (!tab.started) {
-                            onSelectWorkspace(workspace.id);
-                            onStartTab(tab.id);
-                          } else if (next) requestClose(() => {
-                            onSelectWorkspace(workspace.id);
-                            onOpen({ id: next.id, title: next.title });
-                          });
-                        }}>
-                        {selected && <View style={styles.stripe} />}
-                        {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
-                          <Icon name="paw" size={15} color={colors.faint} />}
-                        <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
-                        {!tab.started && <Text style={styles.start}>{action}</Text>}
-                      </Pressable>
-                      {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
-                        const current = item.id === activeAgentId;
-                        const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
-                        return (
-                          <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
-                            accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
-                            onPress={() => requestClose(() => {
-                              onSelectWorkspace(workspace.id);
-                              onOpen({ id: item.id, title: item.title });
-                            })}>
-                            {item.light === 'needs_you' || itemLive ?
-                              <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
-                              <Icon name="paw" size={13} color={colors.faint} />}
-                            <Text numberOfLines={1} style={[styles.tabTitle, current && styles.selectedText]}>{item.title}</Text>
-                          </Pressable>
-                        );
-                      })}
-                      {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
-                    </View>
-                  );
-                })}
-              </View>
-            );
-          })}
-        </ScrollView>
+        {panel}
       </Animated.View>
     </View>
   );
@@ -233,6 +250,9 @@ const styles = StyleSheet.create({
   dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8,6,20,.62)' },
   panel: { width, maxWidth: '92%', height: '100%', backgroundColor: colors.panel, borderRightWidth: 1,
     borderColor: colors.glassBorder, elevation: 16 },
+  docked: { width: dockedDrawerWidth, height: '100%', backgroundColor: colors.panel, borderRightWidth: 1,
+    borderColor: colors.glassBorder },
+  close: { width: 44, height: 44, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
   header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 14, gap: 10, flexDirection: 'row', alignItems: 'center' },
   desktop: { marginHorizontal: 12, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 10,
     flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: colors.surface,

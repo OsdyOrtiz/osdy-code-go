@@ -12,6 +12,8 @@ import { useOverlayTransition } from './WorkspaceDrawer';
 export type ListDir = (path: string) => Promise<Results['list_dir']>;
 
 const width = 318;
+/** Width of the panel docked beside the chat on an unfolded phone. */
+export const dockedAgentPanelWidth = 360;
 // Desktop git badges (crates/core/src/git/status.rs): A, M, D, R, `?` untracked.
 const statusBadges: Record<GitChange['status'], { letter: string; color: string }> = {
   modified: { letter: 'M', color: colors.warn },
@@ -22,16 +24,63 @@ const statusBadges: Record<GitChange['status'], { letter: string; color: string 
 };
 const tabs = ['subagents', 'jobs', 'folders', 'git'] as const;
 
-/** Right-side drawer for the agent's live activity, project folders and Git state. */
-export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, reducedMotion }: {
+/**
+ * Right-side drawer for the agent's live activity, project folders and Git state.
+ * `docked`: a column beside the chat, without scrim or slide, that keeps Android Back.
+ */
+export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false }: {
   activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
-  loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean;
+  loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean; docked?: boolean;
 }) {
-  const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion);
+  const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
   const [tab, setTab] = useState<(typeof tabs)[number]>('subagents');
   const { subagents, jobs } = strings.light;
   const tabLabels = { subagents, jobs, ...strings.agentPanelTabs };
   const { bottom } = useSafeAreaInsets();
+
+  const panel = (
+    <>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.heading}>{strings.agentPanel}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={strings.closeAgentPanel}
+          onPress={() => requestClose()} style={styles.close}>
+          <Icon name="right" size={18} color={colors.muted} />
+        </Pressable>
+      </View>
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        {tabs.map((id) => {
+          const selected = id === tab;
+          return (
+            <Pressable key={id} accessibilityRole="tab" accessibilityLabel={tabLabels[id]}
+              accessibilityState={{ selected }} onPress={() => setTab(id)}
+              style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
+              <Text style={[styles.tabLabel, selected && styles.selectedLabel]}>{tabLabels[id]}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {(tab === 'subagents' || tab === 'jobs') &&
+          <ActivityPanel activity={activity} group={tab} loadJobOutput={loadJobOutput} embedded />}
+        {tab === 'folders' && (
+          <Section title={strings.projectFolders}><FolderTree listDir={listDir} /></Section>
+        )}
+        {tab === 'git' && (!git ? (
+          <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>
+        ) : (
+          <Section title={`${strings.gitChanges} · ${git.changes.length}`}>
+            {git.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
+            {!git.changes.length && <Text style={styles.meta}>{strings.noGitChanges}</Text>}
+            {git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
+          </Section>
+        ))}
+      </ScrollView>
+      <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
+        {git !== undefined && <BranchPill git={git} />}
+      </View>
+    </>
+  );
+  if (docked) return <View testID="docked-agent-panel" style={styles.docked}>{panel}</View>;
 
   return (
     <View collapsable={false} style={StyleSheet.absoluteFill} accessibilityViewIsModal>
@@ -40,44 +89,7 @@ export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, red
           onPress={() => requestClose()} style={StyleSheet.absoluteFill} />
       </Animated.View>
       <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.panel, { transform: [{ translateX }] }]}>
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.heading}>{strings.agentPanel}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.closeAgentPanel}
-            onPress={() => requestClose()} style={styles.close}>
-            <Icon name="right" size={18} color={colors.muted} />
-          </Pressable>
-        </View>
-        <View accessibilityRole="tablist" style={styles.tabs}>
-          {tabs.map((id) => {
-            const selected = id === tab;
-            return (
-              <Pressable key={id} accessibilityRole="tab" accessibilityLabel={tabLabels[id]}
-                accessibilityState={{ selected }} onPress={() => setTab(id)}
-                style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
-                <Text style={[styles.tabLabel, selected && styles.selectedLabel]}>{tabLabels[id]}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {(tab === 'subagents' || tab === 'jobs') &&
-            <ActivityPanel activity={activity} group={tab} loadJobOutput={loadJobOutput} embedded />}
-          {tab === 'folders' && (
-            <Section title={strings.projectFolders}><FolderTree listDir={listDir} /></Section>
-          )}
-          {tab === 'git' && (!git ? (
-            <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>
-          ) : (
-            <Section title={`${strings.gitChanges} · ${git.changes.length}`}>
-              {git.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
-              {!git.changes.length && <Text style={styles.meta}>{strings.noGitChanges}</Text>}
-              {git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
-            </Section>
-          ))}
-        </ScrollView>
-        <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
-          {git !== undefined && <BranchPill git={git} />}
-        </View>
+        {panel}
       </Animated.View>
     </View>
   );
@@ -199,6 +211,8 @@ const styles = StyleSheet.create({
   dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8,6,20,.62)' },
   panel: { position: 'absolute', top: 0, right: 0, width, maxWidth: '92%', height: '100%', backgroundColor: colors.panel,
     borderLeftWidth: 1, borderColor: colors.glassBorder, elevation: 16 },
+  docked: { width: dockedAgentPanelWidth, height: '100%', backgroundColor: colors.panel,
+    borderLeftWidth: 1, borderColor: colors.glassBorder },
   header: { paddingLeft: 16, paddingRight: 4, paddingTop: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center' },
   heading: { flex: 1, color: colors.fg, fontSize: 18, ...font.extrabold },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
