@@ -463,7 +463,7 @@ export default function App() {
       {/* Full screen: the clock and battery stay out of the way (S14). */}
       <StatusBar style="light" hidden />
       {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
-        <SafeAreaView style={styles.app} edges={hasShell ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
+        <SafeAreaView style={styles.app} edges={hasShell ? ['left', 'right'] : ['bottom', 'left', 'right']}
           accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
           {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
             screen.kind === 'pairing' ? (

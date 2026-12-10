@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { language, setLanguage } from '../../../strings';
 import { composerCapabilities } from '../../../preview/composer';
-import { AttachmentTray, ComposerBar, ComposerCapsule, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
+import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
@@ -74,23 +74,6 @@ test('one merged button opens the model and effort sheet and reflects both selec
 
 const buttonLabels = () => root.container.queryAll((node) => node.type === 'Pressable')
   .map((node) => node.props.accessibilityLabel);
-
-test('the capsule only offers attach, model and effort, and an area to expand', () => {
-  const onAttach = jest.fn();
-  const onModelPress = jest.fn();
-  const onExpand = jest.fn();
-  act(() => root.render(<ComposerCapsule model="gpt-5.5" effort="medium" placeholder="Escribí un mensaje"
-    onAttach={onAttach} onModelPress={onModelPress} onExpand={onExpand} />));
-  expect(buttonLabels().sort()).toEqual(['Adjuntar archivo (Simulado)', 'Escribí un mensaje', 'Modelo: gpt-5.5 · Medio']);
-  expect(labels()).toContain('Escribí un mensaje');
-  press('Adjuntar archivo (Simulado)');
-  press('Modelo: gpt-5.5 · Medio');
-  expect(onAttach).toHaveBeenCalledTimes(1);
-  expect(onModelPress).toHaveBeenCalledTimes(1);
-  expect(onExpand).not.toHaveBeenCalled();
-  press('Escribí un mensaje');
-  expect(onExpand).toHaveBeenCalledTimes(1);
-});
 
 test('the expanded composer renders the caller-owned permission and send slots', () => {
   render();

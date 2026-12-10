@@ -206,16 +206,13 @@ test('the panel shows one section at a time, without session history', async () 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test('unfolded at 600 dp the full composer is available and does not collapse on blur', () => {
+test('unfolded at 600 dp the full composer is available without a permission chip', () => {
   mockWidth = 600;
   renderAgent();
   expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
   expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.promptPlaceholder)).toBe(false);
   // S13: the permission modes live in the model and effort sheet, not in the bar.
   expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.currentMode(strings.mode.normal))).toBe(false);
-  act(() => promptInput()!.props.onFocus());
-  act(() => promptInput()!.props.onBlur());
-  expect(promptInput()).toBeDefined();
   expect(texts()).not.toContain('Subagentes · 2');
 });
 
@@ -235,60 +232,10 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
   expect(texts()).toContain(strings.agentGone);
 });
 
-test('the folded composer expands and focuses, and collapses on blur only with no draft or attachments', async () => {
-  mockWidth = 599;
-  renderAgent();
-  const showPermission = () => nodes('Pressable').some((node) =>
-    node.props.accessibilityLabel === strings.currentMode(strings.mode.normal));
-  expect(promptInput()).toBeUndefined();
-  expect(showPermission()).toBe(false);
-  press(strings.promptPlaceholder);
-  expect(promptInput()?.props).toMatchObject({ autoFocus: true, editable: true, value: '' });
-  expect(showPermission()).toBe(false);
-  act(() => promptInput()!.props.onBlur());
-  expect(promptInput()).toBeUndefined();
-  expect(showPermission()).toBe(false);
-
-  press(strings.promptPlaceholder);
-  typePrompt('borrador');
-  act(() => promptInput()!.props.onBlur());
-  expect(promptInput()?.props.value).toBe('borrador');
-  press('Adjuntar archivo (Simulado)');
-  await advance(250);
-  typePrompt('');
-  expect(promptInput()).toBeDefined();
-  expect(texts()).toContain('ejemplo.txt');
-  press('Quitar ejemplo.txt');
-  expect(promptInput()).toBeUndefined();
-  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
-});
-
-test('keyboard hide without blur returns the empty cover composer to its capsule', async () => {
-  mockWidth = 330;
-  renderAgent();
-  press(strings.promptPlaceholder);
-  expect(promptInput()?.props).toMatchObject({ autoFocus: true, value: '' });
-  emitKeyboard('keyboardDidHide');
-  expect(promptInput()).toBeUndefined();
-
-  press(strings.promptPlaceholder);
-  typePrompt('borrador');
-  emitKeyboard('keyboardDidHide');
-  expect(promptInput()?.props.value).toBe('borrador');
-  press('Adjuntar archivo (Simulado)');
-  await advance(250);
-  typePrompt('');
-  emitKeyboard('keyboardDidHide');
-  expect(promptInput()?.props.value).toBe('');
-  expect(texts()).toContain('ejemplo.txt');
-  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
-});
-
 test('at 330 dp the input row owns send, steer and stop and the bar keeps the full model and effort', () => {
   mockWidth = 330;
   const idle = { ...other, mode: 'super-yolo' } as const;
   renderAgent(idle);
-  press(strings.promptPlaceholder);
   const row = (id: string) => nodes('View').find((node) => node.props.testID === id);
   const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
     .map((node) => node.props.accessibilityLabel);
@@ -411,7 +358,6 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
 
 test('an idle agent still sends the prompt', async () => {
   renderAgent(other);
-  press(strings.promptPlaceholder);
   typePrompt('hola');
   press(strings.send);
   await act(async () => {});
@@ -764,14 +710,6 @@ test('the connecting screen uses the pairing sky and a gradient progress sweep',
   expect(nodes('View').find(({ props }) => props.accessibilityRole === 'progressbar')).toBeDefined();
 });
 
-test('the folded capsule shows attach, model and effort, the write area, then send at the right', () => {
-  mockWidth = 330;
-  renderAgent({ ...other, running: false });
-  const capsule = nodes('View').find((node) => node.props.testID === 'composer-capsule');
-  expect(capsule?.queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel))
-    .toEqual(['Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', strings.promptPlaceholder, strings.send]);
-});
-
 test('only the written answer is a bubble; an answer with only thinking shows no bubble', () => {
   renderAgent();
   const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
@@ -786,4 +724,29 @@ test('only the written answer is a bubble; an answer with only thinking shows no
   expect(bubbles).toHaveLength(1);
   expect(bubbles[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Respuesta']);
   expect(texts().filter((text) => text === strings.thought)).toHaveLength(2);
+});
+
+test('at 330 dp the full composer shows right away, with no capsule to expand', () => {
+  mockWidth = 330;
+  renderAgent();
+  expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
+  expect(nodes('View').some((node) => node.props.testID === 'composer-capsule')).toBe(false);
+  expect(nodes('View').some((node) => node.props.testID === 'composer-bar')).toBe(true);
+});
+
+test('the user message bubble uses a different color and border from the agent answer bubble', () => {
+  renderAgent();
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const items = [
+    { kind: 'user', text: 'Mi pedido' },
+    { kind: 'assistant', blocks: [{ type: 'text', text: 'Respuesta' }], streaming: false },
+  ];
+  act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
+  const { renderItem } = nodes('FlatList')[0].props;
+  act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
+  const bubbleOf = (label: string) => nodes('View').find((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length === 1);
+  const style = (label: string) => Object.assign({}, ...[bubbleOf(label)?.props.style].flat().filter(Boolean));
+  expect(style('Mi pedido')).toMatchObject({ alignSelf: 'flex-end', backgroundColor: 'rgba(187,154,247,0.26)', borderColor: 'rgba(187,154,247,0.6)' });
+  expect(style('Respuesta')).toMatchObject({ alignSelf: 'flex-start', backgroundColor: 'rgba(122,162,247,0.12)' });
 });

@@ -48,30 +48,6 @@ export function ComposerBar({ model, effort, context, onAttach, attaching, onMod
   );
 }
 
-/** Collapsed editor for narrow screens; the caller owns expansion and input focus. */
-export type ComposerCapsuleProps = AttachProps & ModelEffortProps & {
-  /** Visible placeholder and accessible name for the expand action. */
-  placeholder: string;
-  onExpand: () => void;
-  /** Caller-owned send/stop action, kept at the right edge. */
-  send?: ReactNode;
-};
-
-export function ComposerCapsule({ model, effort, onAttach, attaching, onModelPress,
-  placeholder, onExpand, send }: ComposerCapsuleProps) {
-  return (
-    <View testID="composer-capsule" style={[styles.strip, styles.capsule]}>
-      <AttachControl onAttach={onAttach} attaching={attaching} />
-      <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
-      <Pressable accessibilityRole="button" accessibilityLabel={placeholder} onPress={onExpand}
-        style={({ pressed }) => [styles.expand, pressed && styles.dim]}>
-        <Text style={styles.placeholder} numberOfLines={1}>{placeholder}</Text>
-      </Pressable>
-      {send}
-    </View>
-  );
-}
-
 function AttachControl({ onAttach, attaching }: AttachProps) {
   const t = composerCopy();
   return (
@@ -150,10 +126,6 @@ const styles = StyleSheet.create({
   full: { flexWrap: 'wrap' },
   controls: { maxWidth: '100%' },
   end: { marginLeft: 'auto' },
-  capsule: { paddingRight: spacing.sm, backgroundColor: colors.popover,
-    borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  expand: { flex: 1, minWidth: 44, minHeight: 44, justifyContent: 'center' },
-  placeholder: { color: colors.muted, ...font.regular, fontSize: typeSize.label },
   badge: { alignItems: 'center', flexShrink: 1 },
   target: { minWidth: 44, minHeight: 44, maxWidth: '100%', flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
   tray: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },

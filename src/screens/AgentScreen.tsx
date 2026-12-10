@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
   type FlatListProps, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { RddToggle } from '../features/account';
 import { useActivity } from '../features/activity';
-import { AttachmentTray, ComposerBar, ComposerCapsule, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
+import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
 import { TodoIsland } from '../features/todos';
 import { createActivitySource } from '../preview/activity';
 import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
@@ -18,7 +18,6 @@ import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
 import { colors, font, spacing, typeSize } from '../ui/theme';
-import { useWideLayout } from '../ui/useWideLayout';
 import { AgentPanel } from './AgentPanel';
 import { agentCopy } from './agentCopy';
 import { DialogCard } from './DialogCard';
@@ -63,8 +62,6 @@ export function AgentScreen({
   const [hint, setHint] = useState(0);
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const wide = useWideLayout();
   const [activitySource] = useState(createActivitySource);
   const activity = useActivity(activitySource);
   const composer = useComposerPreview();
@@ -77,14 +74,6 @@ export function AgentScreen({
     if (last != null) setVisibleThrough(last);
   }).current;
   const generation = connection.generation;
-
-  useEffect(() => {
-    // Android can hide the keyboard (back) without blurring the input; fall back to the capsule then.
-    // An unfinished draft or attachments keep the full composer (see fullComposer below).
-    if (wide) return;
-    const subscription = Keyboard.addListener('keyboardDidHide', () => setEditing(false));
-    return () => subscription.remove();
-  }, [wide]);
 
   useEffect(() => {
     if (status !== 'connected') return;
@@ -166,7 +155,6 @@ export function AgentScreen({
   }
 
   const showConversation = !gone && problem !== 'agentGone';
-  const fullComposer = wide || editing || !!draft || composer.attachments.length > 0;
   const promptHint = running ? strings.steerPlaceholder : promptHints[hint];
   const commandNotice = commandProblem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[commandProblem]}</Text>;
   const actions = (
@@ -244,14 +232,13 @@ export function AgentScreen({
           agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
           onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
         />}
-        {showConversation && (fullComposer ? (
+        {showConversation && (
           <Glass style={consoleStyles.composer}>
             <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
               <TextInput
                 accessibilityLabel={strings.promptPlaceholder}
-                placeholder={promptHint} autoFocus={editing}
-                onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+                placeholder={promptHint}
                 style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
                 value={draft} editable={ready && !sending} onChangeText={setDraft}
               />
@@ -261,13 +248,7 @@ export function AgentScreen({
               onContextPress={() => composer.setSheet('context')} />
             {commandNotice}
           </Glass>
-        ) : (
-          <View style={consoleStyles.capsule}>
-            <ComposerCapsule {...composerControls} placeholder={strings.promptPlaceholder} onExpand={() => setEditing(true)}
-              send={actions} />
-            {commandNotice}
-          </View>
-        ))}
+        )}
       </View>
       <ModelEffortSheet visible={composer.sheet === 'model'} models={composer.models} efforts={composer.efforts}
         selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)}>
@@ -431,7 +412,6 @@ const consoleStyles = StyleSheet.create({
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
     backgroundColor: colors.popover, boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
-  capsule: { marginHorizontal: 12, marginBottom: 12, gap: spacing.xs },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
@@ -439,7 +419,8 @@ const consoleStyles = StyleSheet.create({
   prose: { color: colors.fg, ...font.regular, fontSize: 14, lineHeight: 21 },
   userBubble: {
     alignSelf: 'flex-end', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
-    backgroundColor: colors.raised, borderTopLeftRadius: 16, borderTopRightRadius: 16,
+    backgroundColor: 'rgba(187,154,247,0.26)', borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(187,154,247,0.6)', borderTopLeftRadius: 16, borderTopRightRadius: 16,
     borderBottomRightRadius: 6, borderBottomLeftRadius: 16,
   },
   assistantBubble: {
