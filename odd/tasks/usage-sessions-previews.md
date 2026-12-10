@@ -25,7 +25,7 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S3 S5 S7 | worker (desktop repo) — `remote-protocol.md` + `crates/core/src/remote/**` + app wiring: `usage_stats` and `new_session` methods; Risk item 2 → independent verify | pending |
+| T1 | S3 S5 S7 | worker (desktop repo) — `remote-protocol.md` + `crates/core/src/remote/**` + app wiring: `usage_stats` and `new_session` methods; Risk item 2 → independent verify | desktop f5a1c828, 49901c2a, fix 7982e89a |
 | T2 | S1 S4 S6 S7 | worker (phone) — composer: context row above input, usage-button slot, model abbreviation, attachment previews | 0318ff7 |
 | T4 | S8 S9 S7 | inline (phone) — `HomeScreen.tsx` subscriptions to working agents, real counts, subagent rows, label | 67f7d81 |
 | T5 | S10 S7 | worker (phone) — account dialog as modal | 31106bb |

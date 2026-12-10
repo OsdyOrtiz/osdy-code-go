@@ -114,6 +114,44 @@ test('the usage sheet asks for usage_stats on open and shows the provider card, 
   expect(fills.map((node) => node.props.style[1].width)).toEqual(['100%', '9%']);
 });
 
+test('while the subscription is still loading the sheet asks again, keeping refresh, until it is read', async () => {
+  jest.useFakeTimers();
+  let reads = 0;
+  desktop((method) => {
+    if (method !== 'usage_stats') return undefined;
+    reads += 1;
+    return reads < 3 ? { ...usage(), subscription: { providers: [], loading: true } } : usage();
+  });
+  try {
+    await openUsage();
+    await press('Actualizar');
+    expect(texts()).toContain('Leyendo el consumo de la suscripción…');
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(usageCalls()).toEqual([['usage_stats', { range: 'all' }, { generation }],
+      ['usage_stats', { range: 'all', refresh: true }, { generation }],
+      ['usage_stats', { range: 'all', refresh: true }, { generation }]]);
+    expect(texts()).toContain('ChatGPT · Codex');
+    await act(async () => { jest.advanceTimersByTime(10_000); });
+    expect(usageCalls()).toHaveLength(3);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('closing the sheet stops asking again while the subscription loads', async () => {
+  jest.useFakeTimers();
+  desktop((method) => method === 'usage_stats' ? { ...usage(), subscription: { providers: [], loading: true } } : undefined);
+  try {
+    await openUsage();
+    expect(usageCalls()).toHaveLength(1);
+    await press('Cerrar');
+    await act(async () => { jest.advanceTimersByTime(10_000); });
+    expect(usageCalls()).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('Refresh asks again with refresh: true', async () => {
   desktop((method) => method === 'usage_stats' ? usage() : undefined);
   await openUsage();

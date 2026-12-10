@@ -26,6 +26,10 @@ export function UsageSheet({ visible, ...props }: UsageSheetProps) {
   return visible ? <UsageDetails {...props} /> : null;
 }
 
+const ASK_AGAIN_MS = 3000;
+/** Bounds the re-asks of a sheet left open on a Shell that never finishes reading. */
+const ASK_AGAIN_LIMIT = 5;
+
 function UsageDetails({ connection, generation, onClose }: Omit<UsageSheetProps, 'visible'>) {
   const t = usageCopy();
   const [tab, setTab] = useState<'subscription' | 'stats'>('subscription');
@@ -34,9 +38,12 @@ function UsageDetails({ connection, generation, onClose }: Omit<UsageSheetProps,
     { loading: true });
   // Only the latest request's answer is shown; closing the sheet drops any answer still on its way.
   const latest = useRef(0);
+  // While the desktop is still reading the subscription it says `loading`; the phone asks again (remote-protocol.md, Usage).
+  const again = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const load = useCallback(async (next: StatsRange, refresh = false) => {
+  const load = useCallback(async (next: StatsRange, refresh = false, attempt = 0): Promise<void> => {
     const id = ++latest.current;
+    clearTimeout(again.current);
     setState((current) => ({ ...current, loading: true, problem: undefined }));
     try {
       const result = await connection.request('usage_stats', { range: next, ...(refresh && { refresh: true }) },
@@ -44,6 +51,9 @@ function UsageDetails({ connection, generation, onClose }: Omit<UsageSheetProps,
       if (id !== latest.current) return;
       if (!isUsageStats(result)) throw new RemoteError('bad_response');
       setState({ data: result, loading: false });
+      if (result.subscription.loading && attempt < ASK_AGAIN_LIMIT) {
+        again.current = setTimeout(() => void load(next, refresh, attempt + 1), ASK_AGAIN_MS);
+      }
     } catch (error) {
       if (id !== latest.current) return;
       const code = error instanceof RemoteError ? error.code : undefined;
@@ -54,7 +64,7 @@ function UsageDetails({ connection, generation, onClose }: Omit<UsageSheetProps,
 
   useEffect(() => {
     void load('all');
-    return () => { latest.current += 1; };
+    return () => { latest.current += 1; clearTimeout(again.current); };
   }, [load]);
 
   function selectRange(next: StatsRange) {
