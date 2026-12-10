@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityPanel, SimulatedChip } from '../features/activity';
+import { ActivityPanel, SimulatedChip, type LoadJobOutput } from '../features/activity';
 import { composerCopy } from '../features/composer/copy';
 import { SimulatedChip as BranchChip } from '../features/composer/parts';
-import type { ActivitySnapshot } from '../preview/activity';
 import { branchPreview, gitChangesPreview, projectFoldersPreview } from '../preview/project';
+import type { Activity } from '../protocol';
 import { strings } from '../strings';
 import { Icon } from '../ui/Icon';
 import { colors, font, spacing, typeSize } from '../ui/theme';
@@ -15,9 +15,9 @@ const width = 318;
 const statusColors = { M: colors.warn, A: colors.ok, D: colors.danger };
 const tabs = ['subagents', 'jobs', 'folders', 'git'] as const;
 
-/** Right-side mirror of the workspace drawer with simulated agent and project activity. */
-export function AgentPanel({ activity, onClose, reducedMotion }: {
-  activity: ActivitySnapshot; onClose: () => void; reducedMotion: boolean;
+/** Right-side drawer for live agent activity and simulated project sections. */
+export function AgentPanel({ activity, loadJobOutput, onClose, reducedMotion }: {
+  activity: Activity | null | undefined; loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion);
   const [tab, setTab] = useState<(typeof tabs)[number]>('subagents');
@@ -52,7 +52,8 @@ export function AgentPanel({ activity, onClose, reducedMotion }: {
           })}
         </View>
         <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {(tab === 'subagents' || tab === 'jobs') && <ActivityPanel activity={activity} group={tab} embedded />}
+          {(tab === 'subagents' || tab === 'jobs') &&
+            <ActivityPanel activity={activity} group={tab} loadJobOutput={loadJobOutput} embedded />}
           {tab === 'folders' && (
             <Section title={strings.projectFolders}>
               {projectFoldersPreview.map((entry) => (

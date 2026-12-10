@@ -1,4 +1,4 @@
-import type { Connection } from '../connection';
+import { fitsUtf8, type Connection } from '../connection';
 import type { DialogEvent } from '../dialogs';
 import type { Dialog, Results } from '../protocol';
 import { strings } from '../strings';
@@ -89,9 +89,47 @@ function isIndex(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isActivityList(value: unknown, validRow: (row: Record<string, unknown>) => boolean): boolean {
+  return Array.isArray(value) && value.length <= 32 && value.every((row: unknown) => isRecord(row) && validRow(row));
+}
+
+function isActivityId(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && fitsUtf8(value, 512);
+}
+
+function isTimestamp(value: unknown): boolean {
+  return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) &&
+    Number.isFinite(new Date(value).getTime()));
+}
+
+function isActivity(value: unknown): boolean {
+  return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
+    isActivityList(value.subagents, (row) =>
+      isActivityId(row.id) && typeof row.name === 'string' && typeof row.status === 'string' &&
+      (row.model === undefined || typeof row.model === 'string') &&
+      (row.lastStep === undefined || typeof row.lastStep === 'string') &&
+      (row.elapsedMs === undefined || isIndex(row.elapsedMs))) &&
+    isActivityList(value.jobs, (row) =>
+      isActivityId(row.id) && typeof row.label === 'string' && (row.status === 'running' || row.status === 'exited') &&
+      isTimestamp(row.startedAt) && isTimestamp(row.endedAt) &&
+      (row.exitCode === undefined || row.exitCode === null ||
+        (typeof row.exitCode === 'number' && Number.isSafeInteger(row.exitCode)))) &&
+    isActivityList(value.todos, (row) =>
+      isIndex(row.id) && typeof row.title === 'string' && typeof row.status === 'string' &&
+      ['pending', 'in_progress', 'done', 'blocked', 'dropped'].includes(row.status) &&
+      (row.note === undefined || typeof row.note === 'string'));
+}
+
+export function isJobOutput(value: unknown): value is Results['get_job_output'] {
+  return isRecord(value) && typeof value.output === 'string' && fitsUtf8(value.output, 16 * 1024) &&
+    value.output.replace(/\n$/, '').split('\n').length <= 20 &&
+    (value.truncated === undefined || value.truncated === true);
+}
+
 export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent {
   const { event, data } = frame;
   return (event === 'snapshot' || event === 'patch') && isRecord(data) && typeof data.agentId === 'string' &&
     isIndex(data.epoch) && Array.isArray(data.items) && data.items.every(isRenderableItem) &&
+    (data.activity === undefined || isActivity(data.activity)) &&
     (event === 'snapshot' ? isIndex(data.omitted) : isIndex(data.from) && typeof data.running === 'boolean');
 }

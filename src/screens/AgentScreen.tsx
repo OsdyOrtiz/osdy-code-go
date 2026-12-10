@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { RddToggle } from '../features/account';
-import { useActivity } from '../features/activity';
+import { activityCopy } from '../features/activity/copy';
 import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
 import { TodoIsland } from '../features/todos';
 import { accountPreview } from '../preview/account';
-import { createActivitySource, type ActivitySnapshot } from '../preview/activity';
 import { gitChangesPreview } from '../preview/project';
-import type { Agent, Dialog, Item, ItemStatus } from '../protocol';
+import type { Activity, Agent, Dialog, Item, ItemStatus } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -26,7 +25,7 @@ import { WorkingIndicator, workingKind } from './WorkingIndicator';
 import { DialogCard } from './DialogCard';
 import { PermissionPicker } from './PermissionPicker';
 import { promptPlaceholder, randomPlaceholderIndex } from './promptPlaceholders';
-import { isTranscriptEvent, type Listen } from './remoteEvents';
+import { isJobOutput, isTranscriptEvent, type Listen } from './remoteEvents';
 import { styles } from './styles';
 import type { DrawerOpener } from './WorkspaceDrawer';
 
@@ -55,7 +54,8 @@ export function AgentScreen({
   agentId, gone, agent, inventoryGeneration,
   dialog, dialogGeneration, onDropDialog, status, connection, listen, onOpenDrawer,
 }: Props) {
-  const [transcript, setTranscript] = useState<Transcript>();
+  const [received, setReceived] = useState<{ transcript: Transcript; agentId: string; connection: Connection; generation: number }>();
+  const transcript = received?.transcript;
   const [problem, setProblem] = useState<'agentGone' | 'subscribeFailed'>();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -68,8 +68,6 @@ export function AgentScreen({
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
   const reducedMotion = useReducedMotion();
-  const [activitySource] = useState(createActivitySource);
-  const activity = useActivity(activitySource);
   const composer = useComposerPreview();
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
@@ -82,13 +80,18 @@ export function AgentScreen({
     let active = true;
     let awaitingSnapshot = true;
     const unlisten = listen(connection, (frame) => {
-      if (generation !== connection.generation || !isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
+      if (!active || generation !== connection.generation || !isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
       if (frame.event === 'snapshot') {
         awaitingSnapshot = false;
         setProblem(undefined);
         setVisibleThrough(undefined);
       }
-      if (!awaitingSnapshot) setTranscript((current) => reduceTranscript(current, frame));
+      if (!awaitingSnapshot) setReceived((current) => {
+        const previous = current?.agentId === agentId && current.connection === connection &&
+          current.generation === generation ? current.transcript : undefined;
+        const next = reduceTranscript(previous, frame);
+        return next === previous || !next ? current : { transcript: next, agentId, connection, generation };
+      });
     });
     void connection.request('subscribe', { agentId }, { generation }).catch((error: unknown) => {
       if (!active || !awaitingSnapshot || generation !== connection.generation) return;
@@ -105,6 +108,13 @@ export function AgentScreen({
 
   const notice = gone ? strings.agentGone : status !== 'connected' ? strings.status[status] : problem && strings[problem];
   const available = status === 'connected' && !gone && problem !== 'agentGone';
+  const activity = available && received?.agentId === agentId && received.connection === connection &&
+    received.generation === generation ? received.transcript.activity ?? null : undefined;
+  const loadJobOutput = useCallback(async (jobId: string) => {
+    const result = await connection.request('get_job_output', { agentId, jobId }, { generation });
+    if (!isJobOutput(result)) throw new RemoteError('bad_response');
+    return result;
+  }, [agentId, connection, generation]);
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
   const ready = available && currentAgent?.state === 'ready';
   const running = currentAgent?.running ?? false;
@@ -215,7 +225,7 @@ export function AgentScreen({
                 for (const { index } of viewableItems) if (index != null) newest = Math.min(newest, index);
                 if (newest !== Infinity) setVisibleThrough(absoluteIndex(newest));
               }}
-              contentContainerStyle={consoleStyles.transcriptContent}
+              contentContainerStyle={[consoleStyles.transcriptContent, !!activity?.todos.length && consoleStyles.todoSpace]}
               keyExtractor={(_, index) => `${transcript?.epoch}:${absoluteIndex(index)}`}
               renderItem={({ item }) => <ItemRow item={item} />}
               ListHeaderComponent={running && runningSince !== undefined ? (
@@ -233,7 +243,9 @@ export function AgentScreen({
                 mark === currentMark && consoleStyles.currentMark,
               ]} />)}
             </View>}
-            <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland /></View>
+            {!!activity?.todos.length && (
+              <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
+            )}
           </View>
         )}
         {available && dialog && dialogGeneration === generation && <DialogCard
@@ -263,42 +275,51 @@ export function AgentScreen({
       </ModelEffortSheet>
       <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
         onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
-      {panelOpen && <AgentPanel activity={activity} reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
+      {panelOpen && <AgentPanel activity={activity} loadJobOutput={loadJobOutput}
+        reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );
 }
 
-const SUBAGENT_LIMIT = 20;
-
-function ChatStatusStrip({ activity, superYolo }: { activity: ActivitySnapshot; superYolo: boolean }) {
+function ChatStatusStrip({ activity, superYolo }: { activity: Activity | null | undefined; superYolo: boolean }) {
   const { rdd } = useSyncExternalStore(accountPreview.subscribe, accountPreview.getSnapshot);
-  const jobs = activity.jobs.filter(({ status }) => status === 'running').length;
-  const subagents = activity.subagents.filter(({ status }) => status === 'running').length;
+  const jobs = activity?.jobs.filter(({ status }) => status === 'running').length;
+  const subagents = activity?.subagents.filter(({ status }) => status === 'running').length;
   const git = gitChangesPreview.length;
   const copy = strings.chatStatus;
+  const liveCopy = activityCopy();
   const jobsColor = jobs ? colors.accent : colors.muted;
   const subagentsColor = subagents ? colors.warn : colors.muted;
-  const labels = [copy.jobs(jobs), copy.git(git), copy.subagents(subagents, SUBAGENT_LIMIT),
-    rdd.enabled ? copy.rddOn : copy.rddOff];
+  const labels = [
+    ...(jobs !== undefined ? [copy.jobs(jobs)] : activity === null ? [liveCopy.unavailable] : []),
+    copy.git(git),
+    ...(subagents !== undefined ? [liveCopy.subagentsRunning(subagents)] : []),
+    rdd.enabled ? copy.rddOn : copy.rddOff,
+  ];
+  if (activity?.truncated) labels.push(strings.cut);
   if (superYolo) labels.push(strings.mode['super-yolo']);
 
   return (
     <View testID="chat-status-strip" accessible accessibilityLabel={labels.join(' · ')}
-      accessibilityHint={copy.simulated} style={consoleStyles.statusStrip}>
-      <View style={[consoleStyles.statusItem, consoleStyles.statusJobs]}>
+      accessibilityHint={liveCopy.simulatedStatus} style={consoleStyles.statusStrip}>
+      {jobs !== undefined && <View style={[consoleStyles.statusItem, consoleStyles.statusJobs]}>
         <Icon name="activity" size={13} color={jobsColor} />
         <Text numberOfLines={1} style={[consoleStyles.statusText, consoleStyles.statusJobs, { color: jobsColor }]}>
           {copy.running(jobs)}
         </Text>
-      </View>
+      </View>}
+      {activity === null && <Text style={[consoleStyles.statusText, consoleStyles.statusJobs, { color: colors.muted }]}>
+        {liveCopy.unavailable}
+      </Text>}
       <View style={consoleStyles.statusItem}>
         <Text style={[consoleStyles.statusText, { color: colors.faint }]}>±</Text>
         <Text style={[consoleStyles.statusText, { color: colors.warn }]}>{git}</Text>
       </View>
-      <View style={consoleStyles.statusItem}>
+      {subagents !== undefined && <View style={consoleStyles.statusItem}>
         <Icon name="users" size={13} color={subagentsColor} />
-        <Text numberOfLines={1} style={[consoleStyles.statusText, { color: subagentsColor }]}>{`${subagents}/${SUBAGENT_LIMIT}`}</Text>
-      </View>
+        <Text numberOfLines={1} style={[consoleStyles.statusText, { color: subagentsColor }]}>{subagents}</Text>
+      </View>}
+      {activity?.truncated && <Text style={[consoleStyles.statusText, { color: colors.muted }]}>{strings.cut}</Text>}
       <Icon name={rdd.enabled ? 'eye' : 'eye-off'} size={13} color={rdd.enabled ? colors.muted : colors.warn} />
       {superYolo && <Icon name="flame" size={13} color={colors.danger} />}
     </View>
@@ -453,8 +474,9 @@ const consoleStyles = StyleSheet.create({
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
   todoOverlay: { position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 },
+  transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   // Inverted: reserve the resting island at the visual top (the logical bottom).
-  transcriptContent: { paddingTop: 16, paddingBottom: 54, paddingLeft: 16, paddingRight: 20, gap: 14 },
+  todoSpace: { paddingBottom: 54 },
   rail: { position: 'absolute', top: 8, bottom: 16, right: 4, width: 10 },
   railMark: { position: 'absolute', alignSelf: 'center', width: 6, height: 2, borderRadius: 2, backgroundColor: colors.border },
   currentMark: { width: 10, height: 3, backgroundColor: colors.accent, zIndex: 1 },

@@ -64,6 +64,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S43** (L44, L45): "ok si todo esta bien, creo que lo que hariamos seria hacer un listado de todas las cosas que estan simuladas y hacerlas ya reales" + phases chosen "Por fases, empezando por la 1" + desktop branch "Seguir sobre feat/push-language". Inventory and desktop sources in L46. Phase 1 (read-only, live state): subagents (status, model, last step, bounded output; limit only if the desktop has one), background jobs (label/command, status, timestamps, exit code, bounded output tail on request), and the agent todo list (TodoIsland tasks with status and note) become real over the remote protocol (protocol doc first, desktop on feat/push-language, then the app), replacing src/preview/activity.ts and src/preview/todos.ts and removing their "Simulado" marks.
 
+- **S44** (L47): "cuando seleccionamos esfuerzo tenemos animacion en osdy desktop sera que nos podemos llevar algo asi en la app y que el selector sea en barra no como fichas" — the effort picker in the model/effort sheet becomes the desktop pill slider (L48): one stop per level, spring knob + growing wine→rose gradient fill (420 ms, slight overshoot), twinkling pixel sparkles revealed by the fill, knob glow rising with the level, per-level icon and headline/detail, tap or drag across stops. The post-acceptance "surge" window effect waits for real effort (phase 3).
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -82,6 +84,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
+| T29 | S44 | worker — effort pill slider like the desktop | |
 | T28 | S43 | F1 desktop worker (feat/push-language) → app worker — live subagents, jobs, todos | |
 | T27 | S43 | inventory + plan | |
 | T26 | S41 S42 | worker — branch pill to the panel bottom, smooth panel/drawer open-close | |
@@ -144,3 +147,5 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L44** (user): "ok si todo esta bien, creo que lo que hariamos seria hacer un listado de todas las cosas que estan simuladas y hacerlas ya reales"
 - **L45** (user answers): order "Por fases, empezando por la 1 (recomendado)"; desktop branch "Seguir sobre feat/push-language".
 - **L46** (explore): F1 subagents `crates/pi-rpc/src/desktop_rpc.rs:1822` DesktopAgent (status/model/last_step; no start time or limit), output `desktop_rpc/output.rs:73`; jobs `desktop_rpc.rs:1874` DesktopJob (status, timestamps, exit code), `get_job_output` `output.rs:27`; todos `crates/app/src/features/session/state.rs:378` TodoIsland.tasks / `crates/core/src/tools.rs:131` TodoTask. F2 git `crates/core/src/git/status.rs:7` + `features/git/snapshot.rs:30`; folders `features/files/listing.rs:9,25`. F3 composer `session/state.rs:138,172`, `view/plan_limits.rs:75`, `session/rpc.rs:1087,1215`, `session/attachments.rs:1`. F4 accounts `features/osdy_gentle/package/src/account-store.ts:255,272,398`, `codex-usage.ts:150`; RDD `crates/pi-rpc/src/desktop_rpc/review.rs:1`. Remote protocol today exposes only aggregate lights (`docs/remote-protocol.md:116`).
+- **L47** (user): "cuando seleccionamos esfuerzo tenemos animacion en osdy desktop sera que nos podemos llevar algo asi en la app y que el selector sea en barra no como fichas"
+- **L48** (explore): desktop `crates/app/src/features/session/view/effort.rs:17` pill slider; levels off/minimal/low/medium/high (+xhigh/max per model) (`session/state.rs:16`); labels off/min/low/med/high/xhigh/max; headlines "No thinking"…"All in"; icons moon, feather, leaf, brain, brain-circuit, zap, flame (`effort.rs:236,269,280`); knob + fill 420 ms `ui::spring` ~3% overshoot; fill wine→rose gradient; 16 pixel sparkles twinkling 1400–2440 ms; knob rose glow grows with level (`effort.rs:175,188,274,295`, `shared/ui.rs:356,1067`); tap picks zone, drag selects zones crossed (`effort.rs:106,133,393,429`); surge effect after acceptance (`shared/surge.rs`). Mobile today: chips in `src/features/composer/Sheets.tsx:21-42`, levels low|medium|high|xhigh (`src/preview/composer.ts:1,30`).

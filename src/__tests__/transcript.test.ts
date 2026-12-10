@@ -62,3 +62,19 @@ it('only updates running for an empty patch at the end', () => {
 it('ignores a patch received before any snapshot', () => {
   expect(reduceTranscript(undefined, patch(1, 0, [first], true))).toBeUndefined();
 });
+
+it('keeps activity beside the transcript and replaces it only in the current epoch', () => {
+  const activity = { subagents: [{ id: 's1', name: 'reviewer', status: 'running' }], jobs: [], todos: [] };
+  const frame = snapshot(1, 12, [first, second]);
+  const state = reduceTranscript(undefined, { ...frame, data: { ...frame.data, activity } });
+  expect(state?.activity).toEqual(activity);
+  expect(reduceTranscript(state, patch(1, 14, [], false))).toBe(state);
+  const empty = { subagents: [], jobs: [], todos: [] };
+  const wrong = patch(2, 14, [], false);
+  expect(reduceTranscript(state, { ...wrong, data: { ...wrong.data, activity: empty } })).toBe(state);
+  const update = patch(1, 14, [], false);
+  const replaced = reduceTranscript(state, { ...update, data: { ...update.data, activity: empty } });
+  expect(replaced?.activity).toEqual(empty);
+  expect(replaced?.items).toBe(state?.items);
+  expect(reduceTranscript(replaced, snapshot(2, 0, []))?.activity).toBeUndefined();
+});

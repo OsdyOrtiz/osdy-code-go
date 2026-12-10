@@ -1,8 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { simulatedTodoSource, type TodoSource, type TodoTask } from '../../preview/todos';
-import { Chip } from '../../ui/Chip';
+import type { Todo } from '../../protocol';
 import { Icon } from '../../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
@@ -19,12 +18,11 @@ const statusColors = {
   pending: colors.muted,
 };
 
-export function TodoIsland({ source = simulatedTodoSource }: { source?: TodoSource }) {
-  const tasks = useSyncExternalStore(source.subscribe, source.getSnapshot);
+export function TodoIsland({ tasks }: { tasks: readonly Todo[] }) {
   return tasks.length > 0 ? <PopulatedIsland tasks={tasks} /> : null;
 }
 
-function PopulatedIsland({ tasks }: { tasks: readonly TodoTask[] }) {
+function PopulatedIsland({ tasks }: { tasks: readonly Todo[] }) {
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
@@ -61,8 +59,7 @@ function PopulatedIsland({ tasks }: { tasks: readonly TodoTask[] }) {
   const filled = Math.round(done / total * bars.length);
   const copy = todoCopy();
   const openWidth = Math.min(420, Math.max(0, width - 2 * spacing.xl));
-  // The simulated chip needs a little more room than the desktop's 200 dp pill.
-  const closedWidth = Math.min(226, openWidth);
+  const closedWidth = Math.min(200, openWidth);
   const islandWidth = reducedMotion
     ? (expanded ? openWidth : closedWidth)
     : layout.interpolate({ inputRange: [0, 1], outputRange: [closedWidth, openWidth] });
@@ -87,7 +84,6 @@ function PopulatedIsland({ tasks }: { tasks: readonly TodoTask[] }) {
         </View>
         <Text style={styles.label}>{copy.title}</Text>
         <Text style={[styles.count, done === total && { color: tone }]}>{`${done}/${total}`}</Text>
-        <Chip label={copy.simulated} tone="idle" style={styles.chip} />
         <View style={styles.bars}>
           {bars.map((height, index) => (
             <View key={height} style={[styles.bar, { height, backgroundColor: index < filled ? tone : colors.border }]} />
@@ -153,7 +149,6 @@ const styles = StyleSheet.create({
   tile: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   label: { color: colors.fg, fontSize: typeSize.caption, ...font.medium },
   count: { color: colors.muted, fontSize: 11, ...font.mono },
-  chip: { alignSelf: 'center', paddingHorizontal: spacing.xs },
   bars: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 2 },
   bar: { width: 3, borderRadius: 2 },
   body: { borderTopWidth: 1, borderColor: colors.border, overflow: 'hidden', borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },

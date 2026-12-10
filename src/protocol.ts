@@ -24,6 +24,7 @@ export type Request =
   | { id: string; method: 'start_tab'; params: { tabId: string } }
   | { id: string; method: 'subscribe'; params: { agentId: string } }
   | { id: string; method: 'unsubscribe'; params: { agentId: string } }
+  | { id: string; method: 'get_job_output'; params: { agentId: string; jobId: string } }
   | { id: string; method: 'prompt'; params: { agentId: string; text: string } }
   | { id: string; method: 'stop'; params: { agentId: string } }
   | { id: string; method: 'answer'; params: AnswerParams }
@@ -52,6 +53,8 @@ export type Results = {
   start_tab: { agentIds: string[] };
   subscribe: Record<string, never>;
   unsubscribe: Record<string, never>;
+  /** Last 20 lines / 16 KiB; `truncated` is present only if the output was cut. */
+  get_job_output: { output: string; truncated?: true };
   prompt: Record<string, never>;
   stop: Record<string, never>;
   answer: Record<string, never>;
@@ -89,8 +92,8 @@ export type Response =
 
 export type Events = {
   agents_changed: { workspaces: Workspace[] };
-  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[] };
-  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean };
+  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity };
+  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean; activity?: Activity };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
 };
@@ -113,6 +116,37 @@ export const CloseCode = {
 } as const;
 
 // ---------------------------------------------------------------- Types
+
+// Phase 1 activity: osdy-code-desktop/docs/remote-protocol.md#types (Activity) and #events.
+// A snapshot without activity is unsupported; a patch without it leaves all three lists unchanged.
+export type Activity = { subagents: Subagent[]; jobs: Job[]; todos: Todo[]; truncated?: true };
+
+export type Subagent = {
+  id: string;
+  name: string;
+  status: string;
+  model?: string;
+  lastStep?: string;
+  elapsedMs?: number;
+};
+
+export type Job = {
+  id: string;
+  label: string;
+  status: 'running' | 'exited';
+  /** Unix milliseconds, omitted when unreported. */
+  startedAt?: number;
+  endedAt?: number;
+  /** null for a recorded exit without a code; omitted when unreported. */
+  exitCode?: number | null;
+};
+
+export type Todo = {
+  id: number;
+  title: string;
+  status: 'pending' | 'in_progress' | 'done' | 'blocked' | 'dropped';
+  note?: string;
+};
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

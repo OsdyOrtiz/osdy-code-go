@@ -1,9 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
-import { createActivitySource } from '../../../preview/activity';
+import type { Activity } from '../../../protocol';
 import { setLanguage } from '../../../strings';
-import { useReducedMotion } from '../../../ui/useReducedMotion';
-import { ActivityPanel, useActivity } from '..';
+import { ActivityPanel } from '..';
 
 jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -14,19 +13,15 @@ jest.mock('react-native', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'mock-spinner' }));
-jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn() }));
 
 let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  jest.useFakeTimers();
-  jest.mocked(useReducedMotion).mockReturnValue(true);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
   act(() => root.unmount());
   setLanguage('es');
-  jest.useRealTimers();
 });
 
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
@@ -38,99 +33,79 @@ const press = (label: string) => {
   expect(button).toBeDefined();
   act(() => button!.props.onPress());
 };
-const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+const activity: Activity = {
+  subagents: [
+    { id: 'review', name: 'reviewer', status: 'running', elapsedMs: 62000, model: 'Example', lastStep: 'Read file' },
+    { id: 'verify', name: 'verifier', status: 'done' },
+  ],
+  jobs: [
+    { id: 'test', label: 'test command', status: 'running', startedAt: 1730000000000 },
+  ],
+  todos: [],
+};
+const loadJobOutput = jest.fn().mockResolvedValue({ output: 'output tail' });
 
-test('renders only Spanish subagents with seeded statuses, then updates elapsed and completion', () => {
-  const source = createActivitySource();
-  function Panel() {
-    return <ActivityPanel activity={useActivity(source)} group="subagents" />;
-  }
-
-  act(() => root.render(<Panel />));
+test('renders only subagents and updates their real reported status and elapsed time', () => {
+  act(() => root.render(<ActivityPanel activity={activity} group="subagents" loadJobOutput={loadJobOutput} />));
   expect(labels()).toEqual(expect.arrayContaining([
-    'Subagentes · 2', 'Simulado', 'explore · src/screens', 'verify · App.tsx',
-    '1:02', 'En ejecución', 'Completado', '✓',
+    'Subagentes · 2', 'reviewer', 'verifier', '1:02', 'En ejecución', 'Completado', '✓',
   ]));
-  expect(labels()).not.toContain('Tareas · 1');
-  expect(labels()).not.toContain('npm test');
+  expect(labels()).not.toContain('test command');
+  expect(labels()).not.toContain('Simulado');
+  expect(labels()).not.toContain('0:00');
   expect(nodes('mock-spinner')).toHaveLength(1);
-  advance(1000);
-  expect(labels()).toContain('1:03');
-  advance(5000);
+  const updated = { ...activity, subagents: [{ ...activity.subagents[0], status: 'done', elapsedMs: 68000 }] };
+  act(() => root.render(<ActivityPanel activity={updated} group="subagents" loadJobOutput={loadJobOutput} />));
   expect(labels()).toContain('1:08');
   expect(labels()).not.toContain('En ejecución');
   expect(nodes('mock-spinner')).toHaveLength(0);
 });
 
-test('publishes snapshots while subscribed and stops the timer after unsubscribe or completion', () => {
-  const source = createActivitySource();
-  const listener = jest.fn();
-  const unsubscribe = source.subscribe(listener);
-  const initial = source.getSnapshot();
-  advance(1000);
-  expect(listener).toHaveBeenCalledTimes(1);
-  expect(source.getSnapshot().subagents[0].elapsedMs).toBe(initial.subagents[0].elapsedMs + 1000);
-  unsubscribe();
-  expect(jest.getTimerCount()).toBe(0);
-  advance(5000);
-  expect(listener).toHaveBeenCalledTimes(1);
-
-  const next = jest.fn();
-  const stop = source.subscribe(next);
-  advance(6000);
-  expect(source.getSnapshot().subagents.map((agent) => agent.status)).toEqual(['done', 'done']);
-  expect(source.getSnapshot().jobs[0]).toMatchObject({
-    status: 'exited', exitCode: 1, lastOutputLines: ['FAIL src/screens/AgentScreen.test.tsx'],
-  });
-  expect(jest.getTimerCount()).toBe(0);
-  const completed = source.getSnapshot();
-  const calls = next.mock.calls.length;
-  advance(1000);
-  expect(next).toHaveBeenCalledTimes(calls);
-  expect(source.getSnapshot()).toBe(completed);
-  stop();
-});
-
-test('opens subagent detail and returns only to subagent rows', () => {
-  const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<ActivityPanel activity={activity} group="subagents" />));
-  press('explore · src/screens');
-  expect(labels()).toEqual(expect.arrayContaining(['Simulado', 'Rol', 'explore', 'Modelo', 'GPT-5',
-    'Último paso', 'src/screens/AgentScreen.tsx']));
-  expect(labels()).not.toContain('Tareas · 1');
+test('opens subagent detail without missing metadata or an invented output feed, then returns to its list', () => {
+  act(() => root.render(<ActivityPanel activity={activity} group="subagents" loadJobOutput={loadJobOutput} />));
+  press('reviewer');
+  expect(labels()).toEqual(expect.arrayContaining(['reviewer', 'Modelo', 'Example', 'Último paso', 'Read file']));
+  expect(labels()).not.toContain('Salida');
+  press('Volver');
+  press('verifier');
+  expect(labels()).not.toContain('Modelo');
+  expect(labels()).not.toContain('Último paso');
+  expect(labels()).not.toContain('0:00');
   press('Volver');
   expect(labels()).toContain('Subagentes · 2');
   expect(labels()).not.toContain('Tareas · 1');
+  expect(loadJobOutput).not.toHaveBeenCalled();
 });
 
-test('shows only jobs and keeps live job detail with local back behavior', () => {
-  const source = createActivitySource();
-  function Live() {
-    return <ActivityPanel activity={useActivity(source)} group="jobs" />;
-  }
+test('updates open job detail with reported timestamps and exit code without refetching on a patch', async () => {
+  loadJobOutput.mockClear();
+  act(() => root.render(<ActivityPanel activity={activity} group="jobs" loadJobOutput={loadJobOutput} />));
+  expect(labels()).toEqual(expect.arrayContaining(['test command', 'Tareas · 1']));
+  expect(labels()).not.toContain('reviewer');
+  await act(async () => press('test command'));
+  expect(labels()).toEqual(expect.arrayContaining(['Inicio', 'Salida', 'output tail']));
+  expect(labels()).not.toContain('Fin');
+  expect(labels()).not.toContain('Código de salida');
+  expect(labels()).not.toContain('Directorio de trabajo');
 
-  act(() => root.render(<Live />));
-  expect(labels()).toEqual(expect.arrayContaining(['Simulado', 'npm test', 'Tareas · 1']));
-  expect(labels()).not.toContain('Subagentes · 2');
-  expect(labels()).not.toContain('explore · src/screens');
-  press('npm test');
-  expect(labels()).toEqual(expect.arrayContaining(['Comando', 'Directorio de trabajo',
-    '/workspace/OsdyCodeGo', 'Salida', 'RUN  src/screens/AgentScreen.test.tsx', 'Código de salida', '—']));
-  advance(12000);
-  expect(labels()).toEqual(expect.arrayContaining(['FAIL src/screens/AgentScreen.test.tsx', '1', 'Falló', '✕']));
-  const failedIcon = nodes('Text').find((node) => node.children.join('') === '✕');
-  expect(Object.assign({}, ...failedIcon?.props.style).backgroundColor).toMatch(/^#[\da-f]{6}$/i);
+  const updated: Activity = { ...activity,
+    jobs: [{ ...activity.jobs[0], status: 'exited', endedAt: 1730000010000, exitCode: 1 }] };
+  act(() => root.render(<ActivityPanel activity={updated} group="jobs" loadJobOutput={loadJobOutput} />));
+  expect(labels()).toEqual(expect.arrayContaining(['Fin', 'Código de salida', '1', 'Falló', '✕', 'output tail']));
+  expect(loadJobOutput.mock.calls).toEqual([['test']]);
+  expect(Object.assign({}, ...nodes('Text').find((node) => node.children.join('') === '✕')?.props.style).backgroundColor)
+    .toMatch(/^#[\da-f]{6}$/i);
   press('Volver');
   expect(labels()).toContain('Tareas · 1');
   expect(labels()).not.toContain('Código de salida');
-  expect(labels()).not.toContain('Subagentes · 2');
 });
 
-test('the Spanish panel uses Tareas, including the empty state', () => {
-  const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} group="jobs" />));
+test('distinguishes a supported empty view from an older desktop', () => {
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} group="jobs" loadJobOutput={loadJobOutput} />));
   expect(labels()).toEqual(expect.arrayContaining(['Tareas · 0', 'No hay tareas.']));
-  expect(labels().join(' ')).not.toMatch(/jobs/i);
+  act(() => root.render(<ActivityPanel activity={null} group="jobs" loadJobOutput={loadJobOutput} />));
+  expect(labels()).toContain('Actividad no disponible en este escritorio.');
+  expect(labels()).not.toContain('No hay tareas.');
 });
 
 test('iOS camera permission explains desktop QR pairing in Spanish by default', () => {
@@ -139,11 +114,11 @@ test('iOS camera permission explains desktop QR pairing in Spanish by default', 
   expect(options.cameraPermission).toBe('Permite que $(PRODUCT_NAME) use la cámara para escanear un código QR y vincularse con el escritorio.');
 });
 
-test('uses the app language for English headings, status and simulated copy', () => {
+test('uses the app language for English headings and status', () => {
   setLanguage('en');
-  const activity = createActivitySource().getSnapshot();
-  act(() => root.render(<ActivityPanel activity={activity} group="subagents" />));
-  expect(labels()).toEqual(expect.arrayContaining(['Subagents · 2', 'Simulated', 'Running', 'Done']));
-  act(() => root.render(<ActivityPanel activity={activity} group="jobs" />));
-  expect(labels()).toEqual(expect.arrayContaining(['Jobs · 1', 'Simulated', 'Running']));
+  act(() => root.render(<ActivityPanel activity={activity} group="subagents" loadJobOutput={loadJobOutput} />));
+  expect(labels()).toEqual(expect.arrayContaining(['Subagents · 2', 'Running', 'Done']));
+  act(() => root.render(<ActivityPanel activity={activity} group="jobs" loadJobOutput={loadJobOutput} />));
+  expect(labels()).toEqual(expect.arrayContaining(['Jobs · 1', 'Running']));
+  expect(labels()).not.toContain('Simulated');
 });

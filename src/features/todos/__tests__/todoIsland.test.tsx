@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import type { TodoSource, TodoTask } from '../../../preview/todos';
+import type { Todo } from '../../../protocol';
 import { setLanguage } from '../../../strings';
 import { colors } from '../../../ui/theme';
 import { TodoIsland } from '..';
@@ -25,17 +25,14 @@ jest.mock('react-native', () => {
 let mockReducedMotion = true;
 jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 
-const tasks: readonly TodoTask[] = [
-  { id: 'a', title: 'Revisar el esquema', status: 'done' },
-  { id: 'b', title: 'Actualizar la vista', status: 'in_progress' },
-  { id: 'c', title: 'Validar el flujo', status: 'pending' },
-  { id: 'd', title: 'Probar la sincronización', status: 'blocked', note: 'Falta el evento de escritorio.' },
-  { id: 'e', title: 'Migrar los datos', status: 'dropped' },
+const tasks: readonly Todo[] = [
+  { id: 1, title: 'Revisar el esquema', status: 'done' },
+  { id: 2, title: 'Actualizar la vista', status: 'in_progress' },
+  { id: 3, title: 'Validar el flujo', status: 'pending' },
+  { id: 4, title: 'Probar la sincronización', status: 'blocked', note: 'Falta el evento de escritorio.' },
+  { id: 5, title: 'Migrar los datos', status: 'dropped' },
 ];
 
-function source(tasks: readonly TodoTask[]): TodoSource {
-  return { getSnapshot: () => tasks, subscribe: () => () => {} };
-}
 
 let root: Root;
 beforeEach(() => {
@@ -59,21 +56,22 @@ const toggle = () => {
 };
 
 test('renders nothing without tasks', () => {
-  act(() => root.render(<TodoIsland source={source([])} />));
+  act(() => root.render(<TodoIsland tasks={[]} />));
   expect(root.container.children).toHaveLength(0);
 });
 
-test('shows the simulated pill collapsed with a localized accessible count', () => {
-  act(() => root.render(<TodoIsland />));
-  expect(labels()).toEqual(expect.arrayContaining(['Tareas', '1/4', 'Simulado']));
+test('shows the live pill collapsed with a localized accessible count', () => {
+  act(() => root.render(<TodoIsland tasks={tasks} />));
+  expect(labels()).toEqual(expect.arrayContaining(['Tareas', '1/5']));
+  expect(labels()).not.toContain('Simulado');
   expect(button()?.props).toMatchObject({
-    accessibilityLabel: 'Tareas 1 de 4', accessibilityState: { expanded: false },
+    accessibilityLabel: 'Tareas 1 de 5', accessibilityState: { expanded: false },
   });
   expect(nodes('ScrollView')).toHaveLength(0);
 });
 
 test('expands to a scrollable list with one-line titles, notes, and every Spanish status, then collapses', () => {
-  act(() => root.render(<TodoIsland source={source(tasks)} />));
+  act(() => root.render(<TodoIsland tasks={tasks} />));
   toggle();
   expect(button()?.props.accessibilityState).toEqual({ expanded: true });
   expect(labels()).toEqual(expect.arrayContaining([
@@ -89,7 +87,7 @@ test('expands to a scrollable list with one-line titles, notes, and every Spanis
 
 test('layout and native effects animate on separate views and values on both toggles', () => {
   mockReducedMotion = false;
-  act(() => root.render(<TodoIsland source={source(tasks)} />));
+  act(() => root.render(<TodoIsland tasks={tasks} />));
   toggle();
   const viewStyles = nodes('View').map((node) => StyleSheet.flatten(node.props.style));
   const width = viewStyles.find((style) => style?.width?.source);
@@ -113,7 +111,7 @@ test('layout and native effects animate on separate views and values on both tog
 });
 
 test('strikes through only completed titles', () => {
-  act(() => root.render(<TodoIsland source={source(tasks)} />));
+  act(() => root.render(<TodoIsland tasks={tasks} />));
   toggle();
   expect(StyleSheet.flatten(text(tasks[0].title)?.props.style)?.textDecorationLine).toBe('line-through');
   for (const { title } of tasks.slice(1)) {
@@ -122,25 +120,26 @@ test('strikes through only completed titles', () => {
 });
 
 test('caps the bars at six, fills the done share in accent, and changes to success when all are done', () => {
-  const eight = [...tasks.slice(0, 4), ...tasks.slice(0, 4).map((task) => ({ ...task, id: task.id + '2' }))];
+  const eight = [...tasks.slice(0, 4), ...tasks.slice(0, 4).map((task) => ({ ...task, id: task.id + 10 }))];
   const bars = () => nodes('View')
     .map((node) => StyleSheet.flatten(node.props.style))
     .filter((style) => style?.width === 3)
     .map((style) => style.backgroundColor);
-  act(() => root.render(<TodoIsland source={source(eight)} />));
+  act(() => root.render(<TodoIsland tasks={eight} />));
   expect(bars()).toHaveLength(6);
   expect(bars().filter((color) => color === colors.accent)).toHaveLength(2);
-  act(() => root.render(<TodoIsland source={source(eight.map((task) => ({ ...task, status: 'done' })))} />));
+  act(() => root.render(<TodoIsland tasks={eight.map((task) => ({ ...task, status: 'done' }))} />));
   expect(labels()).toContain('8/8');
   expect(bars()).toEqual(Array(6).fill(colors.ok));
 });
 
-test('uses the app language for English header, count, chip and statuses', () => {
+test('uses the app language for English header, count and statuses', () => {
   setLanguage('en');
-  act(() => root.render(<TodoIsland source={source(tasks)} />));
+  act(() => root.render(<TodoIsland tasks={tasks} />));
   expect(button()?.props.accessibilityLabel).toBe('Tasks 1 of 5');
   toggle();
+  expect(labels()).not.toContain('Simulated');
   expect(labels()).toEqual(expect.arrayContaining([
-    'Tasks', '1/5', 'Simulated', 'Done', 'In progress', 'Pending', 'Blocked', 'Dropped',
+    'Tasks', '1/5', 'Done', 'In progress', 'Pending', 'Blocked', 'Dropped',
   ]));
 });

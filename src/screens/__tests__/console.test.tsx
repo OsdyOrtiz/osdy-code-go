@@ -8,10 +8,11 @@ import App from '../../../App';
 import type { Connection } from '../../connection';
 import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
-import type { Agent, Workspace } from '../../protocol';
+import type { Activity, Agent, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
 import { gitChangesPreview } from '../../preview/project';
 import { setLanguage, strings } from '../../strings';
+import type { TranscriptEvent } from '../../transcript';
 import { colors } from '../../ui/theme';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
@@ -19,6 +20,7 @@ import { DesktopsScreen } from '../DesktopsScreen';
 import { HomeScreen } from '../HomeScreen';
 import { PairedScreen } from '../PairedScreen';
 import { PairingScreen } from '../PairingScreen';
+import type { Listen } from '../remoteEvents';
 import { ScanScreen } from '../ScanScreen';
 
 jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions: jest.fn(),
@@ -64,6 +66,7 @@ jest.mock('react-native', () => ({
   }), KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
+  PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
     timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
     sequence: jest.fn(), loop: () => ({ start: jest.fn(), stop: jest.fn() }) },
@@ -83,7 +86,7 @@ const generation = 3;
 const request = jest.fn();
 const connection = { generation, request } as unknown as Connection;
 const unlisten = jest.fn();
-const listen = jest.fn(() => unlisten);
+const listen = jest.fn<ReturnType<Listen>, Parameters<Listen>>(() => unlisten);
 const onOpen = jest.fn();
 const onBack = jest.fn();
 const onOpenDrawer = jest.fn();
@@ -97,6 +100,23 @@ const workspace: Workspace = { id: 'w', name: 'Proyecto', root: '/workspace', ta
   { id: 'first', title: 'Primera', started: true, agents: [agent] },
   { id: 'second', title: 'Segunda', started: true, agents: [other] },
 ] };
+const activity: Activity = {
+  subagents: [
+    { id: 'explore', name: 'Repository explorer', status: 'running', elapsedMs: 62000, lastStep: 'Read AgentScreen.tsx' },
+    { id: 'review', name: 'Reviewer', status: 'done' },
+  ],
+  jobs: [{ id: 'test', label: 'npm test', status: 'running' }],
+  todos: [],
+};
+const todoTitle = 'Revisar cambios de la sesión';
+const todoActivity: Activity = {
+  subagents: [], jobs: [], todos: [
+    { id: 1, title: 'Leer el protocolo', status: 'done' },
+    { id: 2, title: todoTitle, status: 'in_progress' },
+    { id: 3, title: 'Probar la sincronización', status: 'pending' },
+    { id: 4, title: 'Confirmar el diseño', status: 'blocked' },
+  ],
+};
 
 let root: Root;
 beforeEach(() => {
@@ -139,6 +159,18 @@ function renderAgent(current = agent, gone = false) {
     listen={listen} onDropDialog={onDropDialog} />));
 }
 
+function emitTranscript(frame: TranscriptEvent) {
+  act(() => {
+    for (const [, receive] of listen.mock.calls) receive(frame);
+  });
+}
+const activitySnapshot = (activity: Activity) => emitTranscript({
+  event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity },
+});
+const activityPatch = (activity: Activity) => emitTranscript({
+  event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: true, activity },
+});
+
 function emitKeyboard(name: KeyboardEventName) {
   act(() => {
     for (const [eventName, callback] of jest.mocked(Keyboard.addListener).mock.calls) {
@@ -171,7 +203,7 @@ test('cover preview sheets and attachments stay local; steer and stop still send
   closeSheet();
   press('Modelo: gpt-5.4-mini · Medio');
   expect(texts()).toContain('Modelo y esfuerzo');
-  press('Alto');
+  press('alto');
   closeSheet();
   expect(texts()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
 
@@ -204,8 +236,9 @@ test('cover preview sheets and attachments stay local; steer and stop still send
 const closePanel = () => act(() => nodes('Pressable')
   .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
 
-test('the panel shows one section at a time, without session history', async () => {
+test('the panel shows one section at a time, without session history', () => {
   renderAgent();
+  activitySnapshot(activity);
   expect(texts()).not.toContain('2 subagentes · 1 tarea');
   expect(nodes('Pressable').some((node) => String(node.props.accessibilityLabel).startsWith('Cambiar de perfil'))).toBe(false);
   expect(texts()).not.toContain(strings.agentPanel);
@@ -217,10 +250,11 @@ test('the panel shows one section at a time, without session history', async () 
   expect(texts()).not.toContain('Tareas · 1');
   expect(texts()).not.toContain(strings.projectFolders);
   expect(texts()).not.toContain('Historial de sesiones');
-  await advance(1000);
+  expect(texts()).toContain('1:02');
+  activityPatch({ ...activity, subagents: [{ ...activity.subagents[0], elapsedMs: 63000 }, activity.subagents[1]] });
   expect(texts()).toContain('1:03');
-  press('explore · src/screens');
-  expect(texts()).toContain('Último paso');
+  press('Repository explorer');
+  expect(texts()).toEqual(expect.arrayContaining(['Último paso', 'Read AgentScreen.tsx']));
 
   press('Tareas');
   expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'npm test']));
@@ -239,6 +273,7 @@ test('the panel shows one section at a time, without session history', async () 
 test('unfolded at 600 dp the full composer is available without a permission chip', () => {
   mockWidth = 600;
   renderAgent();
+  activitySnapshot(activity);
   expect(promptInput()?.props).toMatchObject({ value: '', editable: true });
   expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === strings.promptPlaceholder)).toBe(false);
   // S13: the permission modes live in the model and effort sheet, not in the bar.
@@ -263,17 +298,18 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
 });
 
 test.each([
-  ['es', '1 en curso', '0 en curso', '1 tarea en curso', `${gitChangesPreview.length} cambios en Git`,
-    '1 de 20 subagentes en curso', '0 de 20 subagentes en curso', 'RDD activado', 'RDD desactivado',
-    'Tareas, cambios en Git, subagentes y RDD simulados.'],
-  ['en', '1 running', '0 running', '1 running job', `${gitChangesPreview.length} Git changes`,
-    '1 of 20 subagents running', '0 of 20 subagents running', 'RDD on', 'RDD off',
-    'Jobs, Git changes, subagents, and RDD are simulated.'],
+  ['es', '1 en curso', '0 en curso', '1 tarea en curso', '0 tareas en curso', `${gitChangesPreview.length} cambios en Git`,
+    '1 subagente en curso', '0 subagentes en curso', 'RDD activado', 'RDD desactivado',
+    'Cambios en Git y RDD simulados.'],
+  ['en', '1 running', '0 running', '1 running job', '0 running jobs', `${gitChangesPreview.length} Git changes`,
+    '1 subagent running', '0 subagents running', 'RDD on', 'RDD off',
+    'Git changes and RDD are simulated.'],
 ] as const)('at 330 dp the %s chat strip shows only ordered session status and updates with its sources',
-  async (lang, running, stopped, jobs, git, helpers, noHelpers, rddOn, rddOff, hint) => {
+  (lang, running, stopped, jobs, noJobs, git, helpers, noHelpers, rddOn, rddOff, hint) => {
     mockWidth = 330;
     setLanguage(lang);
     renderAgent();
+    activitySnapshot(activity);
     const strip = () => nodes('View').find(({ props }) => props.testID === 'chat-status-strip');
     const labels = () => strip()?.props.accessibilityLabel;
     const shown = () => strip()?.queryAll(({ type }) => type === 'Text').map(({ children }) => children.join(''));
@@ -281,7 +317,7 @@ test.each([
     expect(strip()?.props.accessibilityHint).toBe(hint);
     expect(strip()?.props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-end' });
     expect(labels()).toBe([jobs, git, helpers, rddOn].join(' · '));
-    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '1/20']);
+    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '1']);
     expect(iconColors()).toEqual([colors.accent, colors.warn, colors.muted]);
 
     renderAgent({ ...agent, mode: 'super-yolo' });
@@ -296,11 +332,13 @@ test.each([
     expect(rddIcon()?.queryAll(({ type }) => type === 'Path').map(({ props }) => props.d)).not.toEqual(hiddenEye);
 
     renderAgent({ ...agent, mode: 'yolo' });
-    await advance(6000);
+    const subagentsDone = { ...activity, subagents: activity.subagents.map((subagent) => ({ ...subagent, status: 'done' })) };
+    activityPatch(subagentsDone);
     expect(labels()).toBe([jobs, git, noHelpers, rddOn].join(' · '));
-    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '0/20']);
-    await advance(6000);
-    expect(shown()).toEqual([stopped, '±', String(gitChangesPreview.length), '0/20']);
+    expect(shown()).toEqual([running, '±', String(gitChangesPreview.length), '0']);
+    activityPatch({ ...subagentsDone, jobs: [{ ...activity.jobs[0], status: 'exited', exitCode: 1 }] });
+    expect(labels()).toBe([noJobs, git, noHelpers, rddOn].join(' · '));
+    expect(shown()).toEqual([stopped, '±', String(gitChangesPreview.length), '0']);
     expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted]);
   });
 
@@ -336,13 +374,16 @@ test('the expanded todo island is scoped below the agent panel and workspace dra
   const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
     selectedAgent: agent, onDropDialog, onBack, onOpen };
   await act(async () => root.render(<DesktopScreen {...props} />));
+  activitySnapshot(todoActivity);
   press('Tareas 1 de 4');
   press(strings.openAgentPanel);
   const transcript = nodes('FlatList')[0].parent;
   const layerOrder = () => nodes('View').filter((node) => node === transcript || node.props.accessibilityViewIsModal);
   const [, panel] = layerOrder();
   expect(transcript?.props.collapsable).toBe(false);
-  expect(transcript?.queryAll((node) => node.props.accessibilityLabel === 'Tareas 1 de 4')).toHaveLength(1);
+  const todoButtons = transcript?.queryAll((node) => node.props.accessibilityLabel === 'Tareas 1 de 4');
+  expect(todoButtons).toHaveLength(1);
+  expect(todoButtons?.[0].props.accessibilityState).toEqual({ expanded: true });
   const expectScrimBelowPanel = (overlay: typeof panel, label: string) => {
     expect(overlay?.props.collapsable).toBe(false);
     const layers = overlay!.queryAll((node) => node.type === 'AnimatedView' && node.parent === overlay);
@@ -359,17 +400,20 @@ test('the expanded todo island is scoped below the agent panel and workspace dra
   expect(shellContent?.parent).toBe(drawer.parent);
 });
 
-test('the simulated todo island floats above the transcript and expands', () => {
+test('the live todo island floats above the transcript and expands', () => {
   renderAgent();
-  const island = nodes('View').find((node) => node.props.style?.position === 'absolute' &&
+  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel?.startsWith('Tareas '))).toBe(false);
+  activitySnapshot(todoActivity);
+  const island = () => nodes('View').find((node) => node.props.style?.position === 'absolute' &&
     node.props.pointerEvents === 'box-none' &&
     node.queryAll((child) => child.props.accessibilityLabel === 'Tareas 1 de 4').length === 1);
-  expect(island).toBeDefined();
-  expect(island?.queryAll((node) => node.type === 'FlatList')).toHaveLength(0);
+  expect(island()).toBeDefined();
+  expect(island()?.queryAll((node) => node.type === 'FlatList')).toHaveLength(0);
   expect(nodes('FlatList')).toHaveLength(1);
-  expect(texts()).toContain('Simulado');
   press('Tareas 1 de 4');
-  expect(texts()).toContain('Actualizar la vista de conversación');
+  const islandText = island()?.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+  expect(islandText).toContain(todoTitle);
+  expect(islandText).not.toContain('Simulado');
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
