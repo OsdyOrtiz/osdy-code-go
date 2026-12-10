@@ -1,12 +1,17 @@
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { colors } from './theme';
 
 export function Backdrop() {
+  const [layout, setLayout] = useState<LayoutRectangle>();
   return (
     <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      pointerEvents="none" style={[StyleSheet.absoluteFill, styles.canvas]}>
-      <Svg width="100%" height="100%">
+      pointerEvents="none" style={[StyleSheet.absoluteFill, styles.canvas]}
+      onLayout={({ nativeEvent }) => setLayout(nativeEvent.layout)}>
+      {/* Recreate the SVG so Android drops percentage geometry cached at the old size. */}
+      <Svg key={layout && `${layout.width}x${layout.height}`}
+        width={layout?.width ?? '100%'} height={layout?.height ?? '100%'}>
         <Defs>
           {/* Matches the desktop parity canvas .phone::before. */}
           <RadialGradient id="canvas-glow" cx="50%" cy="115%" rx="120%" ry="55%">

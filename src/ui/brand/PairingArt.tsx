@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
@@ -11,6 +11,7 @@ const hidden = { accessibilityElementsHidden: true, importantForAccessibility: '
 
 /** design/go-pairing `.phone`: radial-gradient(ellipse at 50% 125%, sky3, sky2 33%, bg 68%). */
 export function PairingSky({ breathing = false }: { breathing?: boolean } = {}) {
+  const [layout, setLayout] = useState<LayoutRectangle>();
   const reduced = useReducedMotion();
   const [breath] = useState(() => new Animated.Value(0));
   const animate = breathing && !reduced;
@@ -27,8 +28,10 @@ export function PairingSky({ breathing = false }: { breathing?: boolean } = {}) 
   return (
     <Animated.View pointerEvents="none" {...hidden} style={[StyleSheet.absoluteFill, animate && {
       opacity: breath.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] }),
-    }]}>
-      <Svg width="100%" height="100%">
+    }]} onLayout={({ nativeEvent }) => setLayout(nativeEvent.layout)}>
+      {/* Reset only the SVG's cached geometry; the breathing view stays mounted. */}
+      <Svg key={layout && `${layout.width}x${layout.height}`}
+        width={layout?.width ?? '100%'} height={layout?.height ?? '100%'}>
         <Defs>
           <RadialGradient id="pairing-sky" cx="50%" cy="125%" rx="71%" ry="177%">
             <Stop offset="0" stopColor={colors.sky[3]} />
