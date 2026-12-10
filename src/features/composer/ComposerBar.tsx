@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
+import type { Plan } from '../../protocol';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
@@ -33,6 +34,8 @@ type ContextUsage = { percent?: number; estimated?: boolean };
 export type ComposerBarProps = AttachProps & ModelEffortProps & {
   /** Opens the usage sheet; without it the usage button is hidden. */
   onUsagePress?: () => void;
+  /** The plan's most-used window, drawn inside the usage ring; without it the ring stays empty. */
+  usagePercent?: number;
   /** Optional compact permission picker, without the header summary. */
   permission?: ReactNode;
   /** Caller-owned send, stop, or steer actions; omit when the caller places them beside the input. */
@@ -40,7 +43,7 @@ export type ComposerBarProps = AttachProps & ModelEffortProps & {
 };
 
 export function ComposerBar({ model, effort, onAttach, attaching, attachDisabled, onModelPress, onEffortPress,
-  onUsagePress, permission, send }: ComposerBarProps) {
+  onUsagePress, usagePercent, permission, send }: ComposerBarProps) {
   const t = composerCopy();
   return (
     <View testID="composer-bar" style={styles.strip}>
@@ -48,9 +51,10 @@ export function ComposerBar({ model, effort, onAttach, attaching, attachDisabled
       <View style={[styles.strip, styles.controls]}>
         <AttachControl onAttach={onAttach} attaching={attaching} attachDisabled={attachDisabled} />
         <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} onEffortPress={onEffortPress} />
-        {onUsagePress && <Control label={t.usage} onPress={onUsagePress}>
-          {/* The same ring as the context meter, as an icon. */}
-          <Ring percent={65} size={32} />
+        {onUsagePress && <Control label={usagePercent === undefined ? t.usage : `${t.usage}: ${usagePercent}%`}
+          onPress={onUsagePress}>
+          <Ring percent={usagePercent ?? 0} size={32}
+            label={usagePercent === undefined ? undefined : `${usagePercent}%`} />
         </Control>}
         {permission}
       </View>
@@ -96,7 +100,12 @@ export function contextLabel({ percent, estimated }: ContextUsage) {
   return percent === undefined ? '–' : `${estimated ? '~' : ''}${percent}%`;
 }
 
-/** A small context meter for above the input; pressing it opens the context sheet. */
+/** The most-used plan window's percent, or undefined without plan windows. */
+export function planPercent(plan?: Plan) {
+  return plan?.windows.length ? Math.max(...plan.windows.map(({ percent }) => percent)) : undefined;
+}
+
+/** A compact context meter for the chat status row: a ring and its percent; pressing it opens the context sheet. */
 export function ContextMeter({ context, onPress }: { context?: ContextUsage; onPress: () => void }) {
   if (!context) return null;
   const t = composerCopy();
@@ -106,23 +115,26 @@ export function ContextMeter({ context, onPress }: { context?: ContextUsage; onP
       onPress={onPress} hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       style={({ pressed }) => [styles.meter, pressed && styles.dim]}>
       <Ring percent={context.percent ?? 0} size={14} />
-      <Text style={styles.meterText}>{t.context}</Text>
       <Text style={[styles.meterText, styles.percent]}>{label}</Text>
     </Pressable>
   );
 }
 
-function Ring({ percent, size }: { percent: number; size: number }) {
+/** The arc stops at 100; an optional `label` sits centered inside. */
+function Ring({ percent, size, label }: { percent: number; size: number; label?: string }) {
   const radius = 13;
   const circumference = 2 * Math.PI * radius;
   const used = Math.max(0, Math.min(100, percent));
   return (
-    <Svg width={size} height={size} viewBox="0 0 32 32" fill="none" accessible={false}>
-      <Circle cx={16} cy={16} r={radius} stroke={colors.border} strokeWidth={2.5} />
-      {used > 0 && <Circle cx={16} cy={16} r={radius} stroke={colors.accent} strokeWidth={2.5}
-        strokeDasharray={`${circumference * used / 100} ${circumference}`} strokeLinecap="round"
-        transform="rotate(-90 16 16)" />}
-    </Svg>
+    <View style={styles.ring}>
+      <Svg width={size} height={size} viewBox="0 0 32 32" fill="none" accessible={false}>
+        <Circle cx={16} cy={16} r={radius} stroke={colors.border} strokeWidth={2.5} />
+        {used > 0 && <Circle cx={16} cy={16} r={radius} stroke={colors.accent} strokeWidth={2.5}
+          strokeDasharray={`${circumference * used / 100} ${circumference}`} strokeLinecap="round"
+          transform="rotate(-90 16 16)" />}
+      </Svg>
+      {label !== undefined && <Text style={styles.ringLabel} numberOfLines={1}>{label}</Text>}
+    </View>
   );
 }
 
@@ -242,10 +254,12 @@ const styles = StyleSheet.create({
   modelName: { flexShrink: 1, minWidth: 24 },
   label: { ...font.regular, fontSize: typeSize.caption, color: colors.fg },
   mono: { ...font.mono },
-  meter: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 24,
-    paddingHorizontal: spacing.xs },
+  meter: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 24 },
   meterText: { color: colors.muted, ...font.regular, fontSize: 11 },
   percent: { fontVariant: ['tabular-nums'] },
+  ring: { alignItems: 'center', justifyContent: 'center' },
+  ringLabel: { position: 'absolute', textAlign: 'center', color: colors.muted, ...font.regular, fontSize: 9,
+    fontVariant: ['tabular-nums'] },
   file: { backgroundColor: colors.surface, paddingLeft: spacing.xs, paddingVertical: spacing.xs, maxWidth: '100%',
     flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderRadius: radii.pill },
   failed: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.danger },

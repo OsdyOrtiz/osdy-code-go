@@ -123,3 +123,33 @@ test('a mark whose row is not rendered yet jumps to an estimated offset and retr
   expect(mockScrollToIndex).toHaveBeenCalledTimes(2);
   expect(mockScrollToIndex).toHaveBeenLastCalledWith({ index: 5, viewPosition: 1, animated: false });
 });
+
+const toEnd = () => root.container.queryAll((node) => node.type === 'Pressable' &&
+  ['Ir al final del chat', 'Jump to the end of the chat'].includes(node.props.accessibilityLabel));
+const scrollTo = (y: number) => act(() => flat().onScroll({ nativeEvent: { contentOffset: { x: 0, y } } }));
+
+test('a jump-to-end button appears once the reader scrolls up and takes the chat back to its end', () => {
+  renderChat();
+  // At the end (offset zero in the inverted list) there is no button.
+  expect(toEnd()).toHaveLength(0);
+  scrollTo(120);
+  expect(toEnd()).toHaveLength(0);
+  scrollTo(600);
+  const [button] = toEnd();
+  expect(button.props.accessibilityRole).toBe('button');
+  const style = Object.assign({}, ...[button.props.style({ pressed: false })].flat());
+  expect(style.width).toBeGreaterThanOrEqual(44);
+  expect(style.height).toBeGreaterThanOrEqual(44);
+  act(() => button.props.onPress());
+  expect(mockScrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+  // Back at the end, it hides again.
+  scrollTo(0);
+  expect(toEnd()).toHaveLength(0);
+  mockReducedMotion = false;
+  act(() => setLanguage('en'));
+  renderChat();
+  scrollTo(600);
+  expect(toEnd()[0].props.accessibilityLabel).toBe('Jump to the end of the chat');
+  act(() => toEnd()[0].props.onPress());
+  expect(mockScrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: true });
+});

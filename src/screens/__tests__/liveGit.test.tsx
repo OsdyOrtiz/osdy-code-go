@@ -19,7 +19,7 @@ jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg',
 }));
 jest.mock('../../features/composer', () => ({
   AttachmentTray: 'AttachmentTray', AttachSheet: () => null, ComposerBar: 'ComposerBar', ContextMeter: 'ContextMeter',
-  ContextSheet: () => null, EffortSheet: () => null, ModelSheet: () => null,
+  ContextSheet: () => null, EffortSheet: () => null, ModelSheet: () => null, planPercent: () => undefined,
   useAttachments: () => ({ chips: [], uploadIds: [] }),
   useLiveComposer: () => ({ setSheet: () => {}, errorFor: () => undefined }),
 }));

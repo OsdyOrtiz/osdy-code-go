@@ -7,7 +7,8 @@ import { language, setLanguage } from '../../../strings';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
 import { useState } from 'react';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
+  useLiveComposer,
 } from '..';
 import { EffortSurge, surgeLevel } from '../EffortSurge';
 import { openFile, pickFiles } from '../pickers';
@@ -664,6 +665,45 @@ test('the usage button sits where the context ring was, only when the caller han
   setLanguage('en');
   act(() => root.render(<Harness composer={desktop} onUsagePress={onUsagePress} />));
   expect(barLabels()).toContain('Usage');
+});
+
+test('the usage ring draws the plan percent inside and fills to it; without one it stays empty', () => {
+  const ring = (usagePercent?: number) => {
+    act(() => root.render(<ComposerBar model="gpt-5.5" onAttach={jest.fn()} onModelPress={jest.fn()}
+      onEffortPress={jest.fn()} onUsagePress={jest.fn()} usagePercent={usagePercent} />));
+    // Attach, model, then usage: the last button in the bar.
+    const usage = bar().queryAll((node) => node.type === 'Pressable').at(-1)!;
+    return {
+      label: usage.props.accessibilityLabel,
+      texts: usage.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')),
+      arc: usage.queryAll((node) => node.type === 'Circle' && node.props.strokeDasharray)[0]?.props.strokeDasharray,
+      text: usage.queryAll((node) => node.type === 'Text')[0],
+    };
+  };
+  const arc = (percent: number) => `${2 * Math.PI * 13 * percent / 100} ${2 * Math.PI * 13}`;
+  const shown = ring(68);
+  expect(shown).toMatchObject({ label: 'Consumo: 68%', texts: ['68%'], arc: arc(68) });
+  expect(flat(shown.text.props.style)).toMatchObject({ position: 'absolute', fontVariant: ['tabular-nums'] });
+  expect(flat(shown.text.props.style).fontSize).toBeLessThanOrEqual(10);
+  // Over the limit: the arc stops full, the number stays real.
+  expect(ring(120)).toMatchObject({ label: 'Consumo: 120%', texts: ['120%'], arc: arc(100) });
+  expect(ring(undefined)).toMatchObject({ label: 'Consumo', texts: [], arc: undefined });
+  setLanguage('en');
+  expect(ring(5).label).toBe('Usage: 5%');
+});
+
+test('the most-used plan window is the usage percent; no windows, no percent', () => {
+  expect(planPercent(desktop.plan)).toBe(64);
+  expect(planPercent({ windows: [{ label: 'A', percent: 3 }, { label: 'B', percent: 91 }] })).toBe(91);
+  expect(planPercent({ windows: [] })).toBeUndefined();
+  expect(planPercent(undefined)).toBeUndefined();
+});
+
+test('the context meter is just a ring and its percent', () => {
+  render();
+  const meter = root.container.queryAll((node) => node.props.testID === 'context-meter')[0];
+  expect(meter.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['43%']);
+  expect(meter.props.accessibilityLabel).toBe('Contexto: 43%');
 });
 
 test('a long model name stays on one line with an ellipsis and the bar never wraps', () => {

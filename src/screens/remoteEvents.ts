@@ -1,6 +1,6 @@
 import { fitsUtf8, type Connection } from '../connection';
 import type { DialogEvent } from '../dialogs';
-import type { Dialog, Model, Results } from '../protocol';
+import type { Dialog, Events, Model, Results } from '../protocol';
 import { strings } from '../strings';
 import type { TranscriptEvent } from '../transcript';
 
@@ -233,6 +233,38 @@ export function isUsageStats(value: unknown): value is Results['usage_stats'] {
     isOptional(subscription.error, isText) && isOptional(subscription.truncated, isTrue);
 }
 
+const isNullableText = (value: unknown) => value === null || isText(value);
+const isTier = (value: unknown) => value === 'fast' || value === 'standard';
+const isRoute = (row: Record<string, unknown>) =>
+  isOptional(row.model, isText) && isOptional(row.thinking, isText) && isOptional(row.tier, isTier);
+
+function isProfile(row: Record<string, unknown>): boolean {
+  return isText(row.name) && isIndex(row.roles) &&
+    ['default', 'session', 'pinned', 'declared', 'controlledEngineering'].every((key) => typeof row[key] === 'boolean') &&
+    (row.mode === 'organic' || row.mode === 'full-delegation') &&
+    isList(row.routes, (route) => isText(route.row) && isRoute(route)) && isTexts(row.notes);
+}
+
+/** `get_profiles`: the desktop's Profiles screen for an agent; unknown fields are ignored. */
+export function isProfiles(value: unknown): value is Results['get_profiles'] {
+  if (!isRecord(value)) return false;
+  const { pin } = value;
+  return isList(value.profiles, isProfile) && isTexts(value.agents) && isTexts(value.thinkingLevels) &&
+    isList(value.models, (model) => isText(model.id) && isText(model.name) && typeof model.reasoning === 'boolean' &&
+      typeof model.fast === 'boolean') &&
+    isNullableText(value.default) && isNullableText(value.session) && isNullableText(value.shown) &&
+    (pin === null || (isRecord(pin) && isNullableText(pin.local) && isNullableText(pin.declaration) &&
+      isNullableText(pin.winner))) &&
+    isOptional(value.piDefault, (route) => isRecord(route) && isRoute(route)) && isTexts(value.notices);
+}
+
+/** `profile_action`: the screen after the operation, with its message, a confirmation or an export. */
+export function isProfileActionResult(value: unknown): value is Results['profile_action'] {
+  return isRecord(value) && isProfiles(value.state) && isOptional(value.message, isText) &&
+    isOptional(value.confirm, (confirm) => isRecord(confirm) && isText(confirm.text) && isActivityId(confirm.token)) &&
+    isOptional(value.export, (file) => isRecord(file) && isText(file.fileName) && isText(file.text));
+}
+
 /** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */
 export function isDirListing(value: unknown): value is Results['list_dir'] {
   return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
@@ -245,6 +277,30 @@ export function isJobOutput(value: unknown): value is Results['get_job_output'] 
   return isRecord(value) && typeof value.output === 'string' && fitsUtf8(value.output, 16 * 1024) &&
     value.output.replace(/\n$/, '').split('\n').length <= 20 &&
     (value.truncated === undefined || value.truncated === true);
+}
+
+/** Atlas rows per sheet version; the sheet has 8 columns. */
+export const palRows = { 1: 9, 2: 11 } as const;
+
+// `sprite` names the cache file, so only a SHA-256 hex digest passes. Unknown poses play their row and frames.
+function isPal(value: unknown): boolean {
+  return isRecord(value) && isActivityId(value.id) && isText(value.name) &&
+    (value.version === 1 || value.version === 2) && typeof value.sprite === 'string' &&
+    /^[0-9a-f]{64}$/.test(value.sprite) && isText(value.pose) &&
+    isIndex(value.row) && (value.row as number) < palRows[value.version] &&
+    Array.isArray(value.frames) && value.frames.length > 0 && value.frames.length <= 8 &&
+    value.frames.every((ms) => isIndex(ms) && ms > 0);
+}
+
+/** The `pal` event's data: the desktop's Pal, or null for none. */
+export function isPalData(value: unknown): value is Events['pal'] {
+  return isRecord(value) && (value.pal === null || isPal(value.pal));
+}
+
+/** One `pal_sprite` chunk. */
+export function isPalSprite(value: unknown): value is Results['pal_sprite'] {
+  return isRecord(value) && isText(value.data) && isIndex(value.offset) && isIndex(value.total) &&
+    isText(value.mime);
 }
 
 export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent {

@@ -1,4 +1,4 @@
-export { AttachmentTray, AttachSheet, ComposerBar, ContextMeter, type AttachmentTrayProps, type ComposerBarProps } from './ComposerBar';
+export { AttachmentTray, AttachSheet, ComposerBar, ContextMeter, planPercent, type AttachmentTrayProps, type ComposerBarProps } from './ComposerBar';
 export {
   ContextSheet, EffortSheet, ModelSheet, QuotaMeter,
   type ContextSheetProps, type EffortSheetProps, type ModelSheetProps, type QuotaMeterProps,

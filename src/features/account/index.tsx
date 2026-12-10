@@ -9,6 +9,7 @@ import { Chip } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
 import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { ProfilesSection } from '../profiles';
 import { accountCopy } from './copy';
 import { useLiveAccounts } from './useLiveAccounts';
 
@@ -67,6 +68,7 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   const [switching, setSwitching] = useState<Switching>();
   const [refreshing, setRefreshing] = useState<string | null>();
   const [error, setError] = useState<string>();
+  const [section, setSection] = useState<'accounts' | 'profiles'>('accounts');
   // Pending until a patch shows the account active, or until the extension's dialog closes without it.
   if (switching && accounts?.active === switching.name) setSwitching(undefined);
   else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
@@ -114,14 +116,33 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
     <ScrollView contentContainerStyle={styles.screen}>
       <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
       <AppSettingsEntry />
+      <View accessibilityRole="tablist" style={styles.row}>
+        {(['accounts', 'profiles'] as const).map((key) => {
+          const selected = section === key;
+          return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={t.sections[key]}
+            accessibilityState={{ selected }} onPress={() => setSection(key)}
+            style={({ pressed }) => [styles.tab, selected && styles.active, pressed && styles.pressed]}>
+            <Text style={[styles.tabLabel, selected && styles.tabSelected]}>{t.sections[key]}</Text>
+          </Pressable>;
+        })}
+      </View>
+      {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
+      {accounts && dialog}
+      {section === 'profiles'
+        ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
+        : accountsSection()}
+    </ScrollView>
+  );
+
+  // A plain render helper, not a component: it reads this render's state.
+  function accountsSection() {
+    return <>
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.label, styles.grow]}>{t.accounts}</Text>
         {!!accounts?.accounts.length && <Button title={t.refresh} variant="ghost"
           disabled={refreshing !== undefined} onPress={() => { void refresh(); }} />}
       </View>
       {notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
-      {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
-      {accounts && dialog}
       {accounts && switching && <View style={styles.status}>
         <Spinner />
         <Text accessibilityLiveRegion="polite" style={styles.note}>{t.switching(switching.name)}</Text>
@@ -146,8 +167,8 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
         </View>
       ))}
       {accounts?.truncated && <Text style={styles.note}>{t.truncated}</Text>}
-    </ScrollView>
-  );
+    </>;
+  }
 }
 
 function ActionLink({ title, label, disabled, onPress }: {
@@ -212,6 +233,11 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.border, borderRadius: radii.card,
   },
   check: { color: colors.accent, ...font.regular, fontSize: typeSize.label },
+  tab: { minHeight: 44, minWidth: 44, flexGrow: 1, paddingHorizontal: spacing.md, justifyContent: 'center',
+    alignItems: 'center', borderRadius: radii.well, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.surface },
+  tabLabel: { color: colors.muted, fontSize: typeSize.small, ...font.semibold },
+  tabSelected: { color: colors.fg },
   active: { borderColor: colors.accent },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
   grow: { flex: 1 },

@@ -5,12 +5,14 @@ import {
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { activityCopy } from '../features/activity/copy';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
+  useLiveComposer,
 } from '../features/composer';
+import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
 import { UsageSheet } from '../features/usage';
-import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode, Review } from '../protocol';
+import type { Activity, Agent, Dialog, Git, Item, ItemStatus, Pal, PermissionMode, Review } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -47,6 +49,8 @@ type Props = DrawerOpener & {
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
+  /** The desktop's Pal, shown in place of the raccoon; null or absent keeps the raccoon. */
+  pal?: Pal | null;
 };
 
 const lightTones: Record<Agent['light'], ChipTone> = {
@@ -59,7 +63,7 @@ export function AgentLightChip({ light }: { light: Agent['light'] }) {
 
 export function AgentScreen({
   agentId, gone, agent, inventoryGeneration,
-  dialog, dialogGeneration, onDropDialog, status, connection, listen, onOpenDrawer, dockedPanel, onToggleAgentPanel,
+  dialog, dialogGeneration, onDropDialog, status, connection, listen, pal, onOpenDrawer, dockedPanel, onToggleAgentPanel,
 }: Props) {
   const [received, setReceived] = useState<{ transcript: Transcript; agentId: string; connection: Connection; generation: number }>();
   const transcript = received?.transcript;
@@ -164,6 +168,8 @@ export function AgentScreen({
     // Inverted (newest first): viewPosition 1 puts the message at the top of the viewport.
     if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 1, animated: !reducedMotion });
   }
+  // In the inverted list the offset is the distance from the end; past this the jump-to-end button shows.
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
   function pressMark(mark: number) {
     clearTimeout(markTarget.current?.retry);
     markTarget.current = { mark, lastItemIndex };
@@ -232,7 +238,7 @@ export function AgentScreen({
     onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
     onEffortPress: () => composer.setSheet('effort'),
-    onUsagePress: () => composer.setSheet('usage'),
+    onUsagePress: () => composer.setSheet('usage'), usagePercent: planPercent(composerState?.plan),
   };
 
   return (
@@ -249,11 +255,13 @@ export function AgentScreen({
                 onPress={onOpenDrawer} style={consoleStyles.headerButton}>
                 <Icon name="menu" size={24} />
               </Pressable>
-              {/* The raccoon sits centered and keeps its idle bob and blinks (same badge as the intro). */}
-              <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-                style={consoleStyles.headerBadge}>
-                <AnimatedLogo size={40} />
-              </View>
+              {/* The desktop's Pal sits centered; without one, the raccoon with its idle bob and blinks (intro badge). */}
+              <PalLogo pal={pal} connection={connection} size={40} style={consoleStyles.headerBadge} fallback={
+                <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+                  style={consoleStyles.headerBadge}>
+                  <AnimatedLogo size={40} />
+                </View>
+              } />
               <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
                 accessibilityState={{ expanded: panelOpen || dockedPanel === 'agent' }}
                 onPress={onToggleAgentPanel ?? (() => setPanelOpen(true))} style={consoleStyles.headerButton}>
@@ -274,6 +282,8 @@ export function AgentScreen({
                   // FlatList skips the working header; index 1 also skips the growing newest row so
                   // history stays anchored. Only readers already at offset zero are returned there.
                   maintainVisibleContentPosition={{ minIndexForVisible: 1, autoscrollToTopThreshold: 0 }}
+                  scrollEventThrottle={100}
+                  onScroll={({ nativeEvent }) => setAwayFromEnd(nativeEvent.contentOffset.y > 400)}
                   onViewableItemsChanged={({ viewableItems }) => {
                     // The smallest list index is the newest visible item, at the bottom of the viewport.
                     let newest = Infinity;
@@ -314,8 +324,19 @@ export function AgentScreen({
                     </Fragment>;
                   })}
                 </View>}
-                {!!activity?.todos.length && (
-                  <View pointerEvents="box-none" style={consoleStyles.todoOverlay}><TodoIsland tasks={activity.todos} /></View>
+                {awayFromEnd && <Pressable accessibilityRole="button" accessibilityLabel={strings.scrollToEnd}
+                  onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reducedMotion })}
+                  style={({ pressed }) => [consoleStyles.toEnd, pressed && consoleStyles.toEndPressed]}>
+                  <Icon name="down" size={20} color={colors.fg} />
+                </Pressable>}
+                {(!!activity?.todos.length || !!composerState?.context) && (
+                  <View testID="todo-row" pointerEvents="box-none" style={consoleStyles.todoOverlay}>
+                    {/* The wrapper shrinks so the open island leaves room for the context beside it. */}
+                    {!!activity?.todos.length && <View style={consoleStyles.todoSlot}><TodoIsland tasks={activity.todos} /></View>}
+                    <View style={consoleStyles.contextSlot}>
+                      <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
+                    </View>
+                  </View>
                 )}
               </View>
             )}
@@ -328,7 +349,6 @@ export function AgentScreen({
             {showConversation && (
               <Glass style={consoleStyles.composer}>
                 <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
-                <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
                 <View testID="composer-input-row" style={consoleStyles.inputRow}>
                   <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
                     value={draft} editable={ready && !sending} onChangeText={setDraft} />
@@ -575,7 +595,15 @@ const consoleStyles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   conversation: { flex: 1, minWidth: 0, maxWidth: 720, alignSelf: 'center', width: '100%', gap: spacing.sm },
   transcript: { flex: 1, minHeight: 0 },
-  todoOverlay: { position: 'absolute', top: 8, left: 0, right: 0, zIndex: 1 },
+  todoOverlay: { position: 'absolute', top: 8, left: spacing.xl, right: spacing.xl, zIndex: 1, flexDirection: 'row',
+    justifyContent: 'center', alignItems: 'flex-start', gap: spacing.sm },
+  todoSlot: { flexShrink: 1, minWidth: 0 },
+  toEnd: { position: 'absolute', right: spacing.xl, bottom: spacing.md, width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.popover, borderWidth: 1,
+    borderColor: colors.border, zIndex: 2 },
+  toEndPressed: { opacity: 0.7 },
+  // As tall as the island's header (36 + its borders), so the meter stays centered on it when the island opens.
+  contextSlot: { minHeight: 38, justifyContent: 'center' },
   transcriptContent: { paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 20, gap: 14 },
   // Inverted: reserve the resting island at the visual top (the logical bottom).
   todoSpace: { paddingBottom: 54 },

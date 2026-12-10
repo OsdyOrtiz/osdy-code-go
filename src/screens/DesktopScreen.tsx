@@ -16,10 +16,10 @@ import { dockedAgentPanelWidth } from './AgentPanel';
 import { AgentScreen } from './AgentScreen';
 import { DialogCard } from './DialogCard';
 import { HomeScreen } from './HomeScreen';
-import { isInventory, isSessionResumed, type Listen } from './remoteEvents';
+import { isInventory, isPalData, isSessionResumed, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
-import { dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
+import { closeSession, dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
 
 /** The chat panel docked beside the transcript on an unfolded phone; one at a time. */
 export type DockedPanel = 'workspaces' | 'agent';
@@ -72,6 +72,9 @@ export function DesktopScreen({
   // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
   const reducedMotion = useReducedMotion();
   const [loadFailed, setLoadFailed] = useState(false);
+  // The connection keeps the last `pal` event, which can come before this screen; each one renders it again.
+  const [, setPalEvents] = useState(0);
+  const pal = isPalData(connection.pal) ? connection.pal.pal : null;
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
   const generation = connection.generation;
@@ -96,6 +99,7 @@ export function DesktopScreen({
     let active = true;
     let receivedInventory = false;
     const unlisten = listen(connection, ({ event, data }) => {
+      if (generation === connection.generation && event === 'pal') setPalEvents((count) => count + 1);
       if (generation !== connection.generation || event !== 'agents_changed' || !isInventory(data)) return;
       receivedInventory = true;
       setInventory({ generation, workspaces: data.workspaces });
@@ -217,7 +221,7 @@ export function DesktopScreen({
         agent={agent} inventoryGeneration={inventory?.generation}
         dialog={dialogs.get(selectedAgent.id)?.[0]} dialogGeneration={dialogGeneration}
         onDropDialog={(requestId, generation) => onDropDialog(selectedAgent.id, requestId, generation)}
-        status={status} connection={connection} listen={listen}
+        status={status} connection={connection} listen={listen} pal={pal}
       />
     );
   } else if (showAccount) {
@@ -265,6 +269,8 @@ export function DesktopScreen({
     activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
     onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),
     newSession, onNewSession: (id: string) => createSession(id, 'drawer'), onDesktops: () => onDesktops?.(),
+    // A closed tab drops out of the next agents_changed; its open chat then shows as gone.
+    onCloseSession: (tabId: string) => closeSession(connection, generation, tabId),
   };
 
   return (

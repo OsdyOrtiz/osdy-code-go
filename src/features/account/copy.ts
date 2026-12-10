@@ -2,6 +2,7 @@ import { language } from '../../strings';
 
 const copy = {
   es: {
+    sections: { accounts: 'Cuentas', profiles: 'Perfiles de modelo' },
     accounts: 'Cuentas Osdy',
     noAgent: 'Abrí un chat para ver tus cuentas.',
     loading: 'Cargando cuentas…',
@@ -24,6 +25,7 @@ const copy = {
     close: 'Cerrar',
   },
   en: {
+    sections: { accounts: 'Accounts', profiles: 'Model profiles' },
     accounts: 'Osdy accounts',
     noAgent: 'Open a chat to see your accounts.',
     loading: 'Loading accounts…',

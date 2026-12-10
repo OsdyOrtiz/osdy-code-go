@@ -33,6 +33,8 @@ export type Request =
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
   | { id: string; method: 'new_session'; params: { workspaceId: string } }
+  /** A `Tab.id`; `not_ready` when the tab has unsaved desktop edits. */
+  | { id: string; method: 'close_session'; params: { tabId: string } }
   | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
@@ -43,6 +45,10 @@ export type Request =
   | { id: string; method: 'account_usage'; params: { agentId: string; name?: string } }
   /** `range` omitted: `"all"`. */
   | { id: string; method: 'usage_stats'; params?: { range?: StatsRange; refresh?: boolean } }
+  | { id: string; method: 'get_profiles'; params: { agentId: string } }
+  | { id: string; method: 'profile_action'; params: ProfileActionParams }
+  /** `offset`: bytes already received, below the sheet's size. */
+  | { id: string; method: 'pal_sprite'; params: { sprite: string; offset: number } }
   | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
   | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
@@ -80,6 +86,8 @@ export type Results = {
   resume_session: { tabId: string; agentIds: string[] };
   /** A new agent tab in the workspace's folder, as the desktop's New Tab. */
   new_session: { tabId: string; agentIds: string[] };
+  /** Once the desktop closed the tab; it leaves the inventory in the next `agents_changed`. */
+  close_session: Record<string, never>;
   /** What the desktop's Usage & stats screen shows, from the same sources. */
   usage_stats: { subscription: Subscription; stats: Stats };
   register_push: Record<string, never>;
@@ -95,6 +103,11 @@ export type Results = {
   switch_account: Record<string, never>;
   /** Once the extension ran `/osdy-usage`; the usage text arrives in a later `patch`. */
   account_usage: Record<string, never>;
+  /** The desktop's Profiles screen (`/gentle:profiles`) for the agent's tab. */
+  get_profiles: Profiles;
+  profile_action: ProfileActionResult;
+  /** Up to 524288 bytes of the current Pal's sheet from `offset`, base64 in `data`; `total` is its size. */
+  pal_sprite: { data: string; offset: number; total: number; mime: string };
   /** `confirm`: nothing changed yet, show `text` and send `token` back only if approved; `state`: applied. */
   set_review_mode: { confirm: { text: string; token: string } } | { state: ReviewState };
   /** A stale or unknown token is `bad_request`: ask again with `set_review_mode`. */
@@ -156,6 +169,8 @@ export type Events = {
   };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
+  /** Connection-wide: after hello or pair, then whenever the desktop's Pal or its pose changes. */
+  pal: { pal: Pal | null };
 };
 
 export type Event = { [K in keyof Events]: { event: K; data: Events[K] } }[keyof Events];
@@ -272,7 +287,7 @@ export type Review = { state: ReviewState; scope?: 'default' | 'global' | 'repos
 export type ReviewChangeScope = 'repository' | 'global';
 
 // Usage: osdy-code-desktop/docs/remote-protocol.md#usage and #types (Subscription, Stats). A desktop without
-// usage_stats or new_session answers them with `unknown_method`.
+// usage_stats, new_session or close_session answers them with `unknown_method`.
 /** `loading` and `error` come only with an empty `providers`; `others` have no usage endpoint. */
 export type Subscription = {
   providers: UsageProvider[]; others?: string[]; loading?: true; error?: string; truncated?: true;
@@ -327,6 +342,99 @@ export type StatsModel = { name: string; provider?: string; messages: number; to
 export type StatsProvider = { name: string; messages: number; tokens: number; cost: number; share: number };
 
 export type StatsProject = { name: string; sessions: number; messages: number; tokens: number; cost: number };
+
+// Model profiles: osdy-code-desktop/docs/remote-protocol.md#model-profiles and #types (Profiles, Profile, RouteRow,
+// Route, ProfileModel, Pin). A desktop without get_profiles or profile_action answers them with `unknown_method`.
+export type Profiles = {
+  profiles: Profile[];
+  /** The table's agent rows in its order; the orchestrator is not one. */
+  agents: string[];
+  models: ProfileModel[];
+  thinkingLevels: string[];
+  /** The global default. */
+  default: string | null;
+  /** The profile the agent's session is bound to. */
+  session: string | null;
+  /** null outside a Git worktree: nothing can be pinned. */
+  pin: Pin | null;
+  /** The profile the screen opens on. */
+  shown: string | null;
+  piDefault?: Route;
+  notices: string[];
+};
+
+export type ProfileMode = 'organic' | 'full-delegation';
+
+export type Profile = {
+  name: string;
+  roles: number;
+  default: boolean;
+  session: boolean;
+  pinned: boolean;
+  declared: boolean;
+  mode: ProfileMode;
+  controlledEngineering: boolean;
+  /** The orchestrator first when routed, then agents; a row without one inherits. */
+  routes: RouteRow[];
+  notes: string[];
+};
+
+export type ServiceTier = 'fast' | 'standard';
+
+/** Each field omitted when it inherits. */
+export type Route = { model?: string; thinking?: string; tier?: ServiceTier };
+
+export type RouteRow = Route & { row: string };
+
+/** `reasoning: false` offers only the `off` effort; `fast` offers the Fast tier. */
+export type ProfileModel = { id: string; name: string; reasoning: boolean; fast: boolean };
+
+export type Pin = { local: string | null; declaration: string | null; winner: string | null };
+
+/** `orchestrator`, one of `Profiles.agents`, or `all` (every agent row). */
+export type ProfileRow = string;
+
+export type ProfileEdit =
+  | { kind: 'model'; row: ProfileRow; model: string | null }
+  | { kind: 'thinking'; row: ProfileRow; level: string | null }
+  /** Not for the `all` row. */
+  | { kind: 'tier'; row: ProfileRow; tier: ServiceTier }
+  | { kind: 'allFast' }
+  | { kind: 'mode'; mode: ProfileMode }
+  | { kind: 'controlledEngineering'; enabled: boolean };
+
+/** Every op except create, import, unlink and confirm names a saved `profile`. */
+export type ProfileActionParams = { agentId: string } & (
+  | { op: 'create'; name: string }
+  | { op: 'duplicate'; profile: string; name?: string }
+  | { op: 'rename'; profile: string; name: string }
+  | { op: 'delete' | 'use_in_session' | 'make_default' | 'use_in_repository' | 'publish' | 'export'; profile: string }
+  /** At most 512 edits, applied in order. */
+  | { op: 'save'; profile: string; edits: ProfileEdit[] }
+  | { op: 'unlink' }
+  | { op: 'import'; text: string }
+  | { op: 'confirm'; token: string }
+);
+
+/** `confirm`: nothing done yet; send its `token` with op `confirm` only if the user approves. */
+export type ProfileActionResult = {
+  state: Profiles;
+  message?: string;
+  confirm?: { text: string; token: string };
+  export?: { fileName: string; text: string };
+};
+
+// Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal). Read-only; a desktop without it never sends
+// `pal` and answers `pal_sprite` with `unknown_method`.
+export type PalPose = 'idle' | 'running' | 'waiting' | 'review' | 'jumping' | 'failed';
+
+/**
+ * `sprite`: SHA-256 of the sheet (lowercase hex). The sheet is 8 columns of 192×208 cells, 9 rows in version 1 and
+ * 11 in version 2. `row` is the pose's atlas row; `frames` how long each column shows, in milliseconds, from column 0.
+ */
+export type Pal = {
+  id: string; name: string; version: 1 | 2; sprite: string; pose: PalPose | (string & {}); row: number; frames: number[];
+};
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 
