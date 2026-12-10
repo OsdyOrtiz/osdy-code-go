@@ -43,6 +43,8 @@ export type Request =
   | { id: string; method: 'account_usage'; params: { agentId: string; name?: string } }
   /** `range` omitted: `"all"`. */
   | { id: string; method: 'usage_stats'; params?: { range?: StatsRange; refresh?: boolean } }
+  | { id: string; method: 'get_profiles'; params: { agentId: string } }
+  | { id: string; method: 'profile_action'; params: ProfileActionParams }
   | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
   | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
@@ -95,6 +97,9 @@ export type Results = {
   switch_account: Record<string, never>;
   /** Once the extension ran `/osdy-usage`; the usage text arrives in a later `patch`. */
   account_usage: Record<string, never>;
+  /** The desktop's Profiles screen (`/gentle:profiles`) for the agent's tab. */
+  get_profiles: Profiles;
+  profile_action: ProfileActionResult;
   /** `confirm`: nothing changed yet, show `text` and send `token` back only if approved; `state`: applied. */
   set_review_mode: { confirm: { text: string; token: string } } | { state: ReviewState };
   /** A stale or unknown token is `bad_request`: ask again with `set_review_mode`. */
@@ -327,6 +332,87 @@ export type StatsModel = { name: string; provider?: string; messages: number; to
 export type StatsProvider = { name: string; messages: number; tokens: number; cost: number; share: number };
 
 export type StatsProject = { name: string; sessions: number; messages: number; tokens: number; cost: number };
+
+// Model profiles: osdy-code-desktop/docs/remote-protocol.md#model-profiles and #types (Profiles, Profile, RouteRow,
+// Route, ProfileModel, Pin). A desktop without get_profiles or profile_action answers them with `unknown_method`.
+export type Profiles = {
+  profiles: Profile[];
+  /** The table's agent rows in its order; the orchestrator is not one. */
+  agents: string[];
+  models: ProfileModel[];
+  thinkingLevels: string[];
+  /** The global default. */
+  default: string | null;
+  /** The profile the agent's session is bound to. */
+  session: string | null;
+  /** null outside a Git worktree: nothing can be pinned. */
+  pin: Pin | null;
+  /** The profile the screen opens on. */
+  shown: string | null;
+  piDefault?: Route;
+  notices: string[];
+};
+
+export type ProfileMode = 'organic' | 'full-delegation';
+
+export type Profile = {
+  name: string;
+  roles: number;
+  default: boolean;
+  session: boolean;
+  pinned: boolean;
+  declared: boolean;
+  mode: ProfileMode;
+  controlledEngineering: boolean;
+  /** The orchestrator first when routed, then agents; a row without one inherits. */
+  routes: RouteRow[];
+  notes: string[];
+};
+
+export type ServiceTier = 'fast' | 'standard';
+
+/** Each field omitted when it inherits. */
+export type Route = { model?: string; thinking?: string; tier?: ServiceTier };
+
+export type RouteRow = Route & { row: string };
+
+/** `reasoning: false` offers only the `off` effort; `fast` offers the Fast tier. */
+export type ProfileModel = { id: string; name: string; reasoning: boolean; fast: boolean };
+
+export type Pin = { local: string | null; declaration: string | null; winner: string | null };
+
+/** `orchestrator`, one of `Profiles.agents`, or `all` (every agent row). */
+export type ProfileRow = string;
+
+export type ProfileEdit =
+  | { kind: 'model'; row: ProfileRow; model: string | null }
+  | { kind: 'thinking'; row: ProfileRow; level: string | null }
+  /** Not for the `all` row. */
+  | { kind: 'tier'; row: ProfileRow; tier: ServiceTier }
+  | { kind: 'allFast' }
+  | { kind: 'mode'; mode: ProfileMode }
+  | { kind: 'controlledEngineering'; enabled: boolean };
+
+/** Every op except create, import, unlink and confirm names a saved `profile`. */
+export type ProfileActionParams = { agentId: string } & (
+  | { op: 'create'; name: string }
+  | { op: 'duplicate'; profile: string; name?: string }
+  | { op: 'rename'; profile: string; name: string }
+  | { op: 'delete' | 'use_in_session' | 'make_default' | 'use_in_repository' | 'publish' | 'export'; profile: string }
+  /** At most 512 edits, applied in order. */
+  | { op: 'save'; profile: string; edits: ProfileEdit[] }
+  | { op: 'unlink' }
+  | { op: 'import'; text: string }
+  | { op: 'confirm'; token: string }
+);
+
+/** `confirm`: nothing done yet; send its `token` with op `confirm` only if the user approves. */
+export type ProfileActionResult = {
+  state: Profiles;
+  message?: string;
+  confirm?: { text: string; token: string };
+  export?: { fileName: string; text: string };
+};
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

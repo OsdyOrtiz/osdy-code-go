@@ -233,6 +233,38 @@ export function isUsageStats(value: unknown): value is Results['usage_stats'] {
     isOptional(subscription.error, isText) && isOptional(subscription.truncated, isTrue);
 }
 
+const isNullableText = (value: unknown) => value === null || isText(value);
+const isTier = (value: unknown) => value === 'fast' || value === 'standard';
+const isRoute = (row: Record<string, unknown>) =>
+  isOptional(row.model, isText) && isOptional(row.thinking, isText) && isOptional(row.tier, isTier);
+
+function isProfile(row: Record<string, unknown>): boolean {
+  return isText(row.name) && isIndex(row.roles) &&
+    ['default', 'session', 'pinned', 'declared', 'controlledEngineering'].every((key) => typeof row[key] === 'boolean') &&
+    (row.mode === 'organic' || row.mode === 'full-delegation') &&
+    isList(row.routes, (route) => isText(route.row) && isRoute(route)) && isTexts(row.notes);
+}
+
+/** `get_profiles`: the desktop's Profiles screen for an agent; unknown fields are ignored. */
+export function isProfiles(value: unknown): value is Results['get_profiles'] {
+  if (!isRecord(value)) return false;
+  const { pin } = value;
+  return isList(value.profiles, isProfile) && isTexts(value.agents) && isTexts(value.thinkingLevels) &&
+    isList(value.models, (model) => isText(model.id) && isText(model.name) && typeof model.reasoning === 'boolean' &&
+      typeof model.fast === 'boolean') &&
+    isNullableText(value.default) && isNullableText(value.session) && isNullableText(value.shown) &&
+    (pin === null || (isRecord(pin) && isNullableText(pin.local) && isNullableText(pin.declaration) &&
+      isNullableText(pin.winner))) &&
+    isOptional(value.piDefault, (route) => isRecord(route) && isRoute(route)) && isTexts(value.notices);
+}
+
+/** `profile_action`: the screen after the operation, with its message, a confirmation or an export. */
+export function isProfileActionResult(value: unknown): value is Results['profile_action'] {
+  return isRecord(value) && isProfiles(value.state) && isOptional(value.message, isText) &&
+    isOptional(value.confirm, (confirm) => isRecord(confirm) && isText(confirm.text) && isActivityId(confirm.token)) &&
+    isOptional(value.export, (file) => isRecord(file) && isText(file.fileName) && isText(file.text));
+}
+
 /** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */
 export function isDirListing(value: unknown): value is Results['list_dir'] {
   return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
