@@ -32,7 +32,10 @@ export type Request =
   | { id: string; method: 'list_sessions'; params: { workspaceId: string; cursor?: string } }
   | { id: string; method: 'resume_session'; params: { workspaceId: string; sessionId: string } }
   | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
-  | { id: string; method: 'list_dir'; params: { agentId: string; path: string } };
+  | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
+  | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
+  | { id: string; method: 'set_thinking_level'; params: { agentId: string; level: string } }
+  | { id: string; method: 'compact'; params: { agentId: string } };
 
 export type Method = Request['method'];
 
@@ -65,6 +68,12 @@ export type Results = {
   register_push: Record<string, never>;
   /** One folder level, folders first; at most 500 entries, `truncated` when more were left out. */
   list_dir: { entries: Entry[]; truncated?: true };
+  /** Once the agent switched; new thinking levels arrive in the next patch. */
+  set_model: { model: Model };
+  /** Once the agent accepted the level; `not_ready` when it refused (the desktop undoes its change). */
+  set_thinking_level: { level: string };
+  /** Once the compaction was requested; its progress arrives as `Composer.compacting`. */
+  compact: Record<string, never>;
 };
 
 export type ErrorCode =
@@ -95,8 +104,13 @@ export type Response =
 
 export type Events = {
   agents_changed: { workspaces: Workspace[] };
-  snapshot: { agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git };
-  patch: { agentId: string; epoch: number; from: number; items: Item[]; running: boolean; activity?: Activity; git?: Git };
+  snapshot: {
+    agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git; composer?: Composer;
+  };
+  patch: {
+    agentId: string; epoch: number; from: number; items: Item[]; running: boolean;
+    activity?: Activity; git?: Git; composer?: Composer;
+  };
   dialog_opened: { agentId: string; dialog: Dialog };
   dialog_closed: { agentId: string; requestId: string };
 };
@@ -166,6 +180,37 @@ export type GitChange = {
 };
 
 export type Entry = { name: string; kind: 'dir' | 'file' };
+
+// Phase 3 composer: osdy-code-desktop/docs/remote-protocol.md#types (Composer, Model, Context, Plan, PlanWindow),
+// #events and #requests (set_model, set_thinking_level, compact). A snapshot without composer is unsupported;
+// a patch carries it whole only when it changed, and its absence keeps the last one.
+export type Composer = {
+  /** The desktop picker's models in its order, at most 200. */
+  models: Model[];
+  /** null when the agent hasn't reported it. */
+  model: Model | null;
+  /** Only when the selected model thinks: its levels, lowest to highest (at most 16), and the selected one. */
+  thinkingLevels?: string[];
+  thinkingLevel?: string;
+  /** Only while the desktop shows the context ring. */
+  context?: ComposerContext;
+  compacting: boolean;
+  /** Only when the model's provider reports subscription windows. */
+  plan?: Plan;
+  truncated?: true;
+};
+
+/** Send `id` and `provider` back in `set_model`; `provider` is omitted when the agent reports none. */
+export type Model = { id: string; name: string; provider?: string };
+
+/** The doc's `Context`. Unknown numbers are omitted; `estimated` numbers get a `~` prefix. */
+export type ComposerContext = { tokens?: number; window?: number; percent?: number; estimated?: true };
+
+/** Windows shortest first, at most 16. */
+export type Plan = { name?: string; windows: PlanWindow[] };
+
+/** `label` in the desktop's language; `percent` 0–100 used; `resetsAt` Unix milliseconds. */
+export type PlanWindow = { label: string; percent: number; resetsAt?: number };
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 

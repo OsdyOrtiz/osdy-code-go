@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import type { ComposerEffort, ContextUsage, PreviewAttachment } from '../../preview/composer';
+import type { PreviewAttachment } from '../../preview/composer';
 import { Icon } from '../../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
-import { composerCopy } from './copy';
+import { composerCopy, effortName } from './copy';
 import { SimulatedChip } from './parts';
 
 type AttachProps = {
@@ -13,15 +13,18 @@ type AttachProps = {
   attaching?: boolean;
 };
 type ModelEffortProps = {
-  model: string;
-  effort: ComposerEffort;
+  /** The selected model's name; without it the button shows a neutral label. */
+  model?: string;
+  /** Only when the model thinks. */
+  effort?: string;
   /** Opens the shared model and effort sheet. */
   onModelPress: () => void;
 };
 
 /** Controls for the expanded editor; the caller owns the input and sheets. */
 export type ComposerBarProps = AttachProps & ModelEffortProps & {
-  context: ContextUsage;
+  /** The context ring, only while the desktop shows it; `estimated` numbers get a `~`. */
+  context?: { percent?: number; estimated?: boolean };
   onContextPress: () => void;
   /** Optional compact permission picker, without the header summary. */
   permission?: ReactNode;
@@ -37,9 +40,9 @@ export function ComposerBar({ model, effort, context, onAttach, attaching, onMod
       <View style={[styles.strip, styles.controls]}>
         <AttachControl onAttach={onAttach} attaching={attaching} />
         <ModelEffortControl model={model} effort={effort} onModelPress={onModelPress} />
-        <Control label={`${t.context}: ${context.percent}%`} onPress={onContextPress}>
-          <ContextRing percent={context.percent} />
-        </Control>
+        {context && <Control label={`${t.context}: ${contextLabel(context)}`} onPress={onContextPress}>
+          <ContextRing percent={context.percent ?? 0} label={contextLabel(context)} />
+        </Control>}
         {permission}
       </View>
       {/* Move the actions together if the controls and actions cannot all fit on one line. */}
@@ -60,20 +63,28 @@ function AttachControl({ onAttach, attaching }: AttachProps) {
 
 function ModelEffortControl({ model, effort, onModelPress }: ModelEffortProps) {
   const t = composerCopy();
-  const effortLabel = t.efforts[effort];
+  const effortLabel = model && effort ? effortName(effort) : undefined;
   return (
-    <Control label={`${t.model}: ${model} · ${effortLabel}`} onPress={onModelPress}>
+    <Control label={model ? [`${t.model}: ${model}`, effortLabel].filter(Boolean).join(' · ') : t.model}
+      onPress={onModelPress}>
       <View style={styles.pill}>
-        <Text style={styles.pillText}>{model}</Text>
-        <Text style={styles.pillText} accessible={false}>·</Text>
-        <Icon name="bolt" size={12} color={colors.muted} />
-        <Text style={styles.pillText}>{effortLabel}</Text>
+        <Text style={styles.pillText}>{model ?? t.model}</Text>
+        {effortLabel && <>
+          <Text style={styles.pillText} accessible={false}>·</Text>
+          <Icon name="bolt" size={12} color={colors.muted} />
+          <Text style={styles.pillText}>{effortLabel}</Text>
+        </>}
       </View>
     </Control>
   );
 }
 
-function ContextRing({ percent }: { percent: number }) {
+/** "26%", "~26%" for compaction's estimate, or "–" when the desktop doesn't know the percent. */
+export function contextLabel({ percent, estimated }: { percent?: number; estimated?: boolean }) {
+  return percent === undefined ? '–' : `${estimated ? '~' : ''}${percent}%`;
+}
+
+function ContextRing({ percent, label }: { percent: number; label: string }) {
   const radius = 13;
   const circumference = 2 * Math.PI * radius;
   const used = Math.max(0, Math.min(100, percent));
@@ -85,7 +96,7 @@ function ContextRing({ percent }: { percent: number }) {
           strokeDasharray={`${circumference * used / 100} ${circumference}`} strokeLinecap="round"
           transform="rotate(-90 16 16)" />}
       </Svg>
-      <Text style={styles.percent} numberOfLines={1}>{percent}%</Text>
+      <Text style={styles.percent} numberOfLines={1}>{label}</Text>
     </View>
   );
 }

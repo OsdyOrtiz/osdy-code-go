@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
-import type { ComposerEffort } from '../../preview/composer';
 import { Icon, type IconName } from '../../ui/Icon';
 import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
-import { composerCopy } from './copy';
+import { composerCopy, effortName, effortStop, type KnownEffort } from './copy';
 import { EffortSurge, ROSE, SPARKLE, WINE, surgeDuration, surgeEnd, surgeLevel, surgeShake } from './EffortSurge';
 
 const TRACK_HEIGHT = 40;
@@ -16,9 +15,10 @@ const TARGET = 44;
 // and ωn ≈ 13 rad/s, so it peaks near 320 ms and settles within ~2% by 420 ms.
 const SPRING = { stiffness: 170, damping: 19.5, mass: 1 } as const;
 
-const effortIcons: Record<ComposerEffort, IconName> = {
-  off: 'moon', minimal: 'feather', low: 'leaf', medium: 'brain', high: 'brain-circuit', xhigh: 'zap',
+const effortIcons: Record<KnownEffort, IconName> = {
+  off: 'moon', minimal: 'feather', low: 'leaf', medium: 'brain', high: 'brain-circuit', xhigh: 'zap', max: 'flame',
 };
+const effortIcon = (level: string): IconName => effortIcons[level as KnownEffort] ?? 'brain';
 
 // x across the full track, y and size in dp, then the phase in the twinkle cycle.
 const pixels = [
@@ -31,9 +31,10 @@ const twinkleSteps = Array.from({ length: 17 }, (_, i) => i / 16);
 const twinkle = (phase: number) => 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(2 * Math.PI * phase));
 
 export function EffortSlider({ levels, value, onChange }: {
-  levels: readonly ComposerEffort[];
-  value: ComposerEffort;
-  onChange: (effort: ComposerEffort) => void;
+  levels: readonly string[];
+  value: string;
+  /** Requests the level; resolves true once the desktop accepted it (set_thinking_level). */
+  onChange: (effort: string) => Promise<boolean>;
 }) {
   const t = composerCopy();
   const reduced = useReducedMotion();
@@ -65,7 +66,7 @@ export function EffortSlider({ levels, value, onChange }: {
   }, [fraction, moveTo]);
 
   // Each confirmed change plays its level's surge; a new change restarts it.
-  const [surge, setSurge] = useState<{ run: number; effort: ComposerEffort; at: number } | null>(null);
+  const [surge, setSurge] = useState<{ run: number; effort: string; at: number } | null>(null);
   const [clock] = useState(() => new Animated.Value(0));
   const effort = surge?.effort;
   const surging = useMemo(() => effort ? surgeLevel(effort) : null, [effort]);
@@ -84,23 +85,26 @@ export function EffortSlider({ levels, value, onChange }: {
   // The same responder must own the whole drag, even as selection changes re-render the sheet.
   const current = useRef({ value, onChange });
   useLayoutEffect(() => { current.current = { value, onChange }; }, [value, onChange]);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   const select = useCallback((stop: number) => {
     const at = Math.max(0, Math.min(last, stop));
     const next = levels[at];
     if (next === undefined || next === current.current.value) return;
     current.current.value = next;
-    current.current.onChange(next);
-    // Simulated effort: the surge plays on the local selection. With real effort (phase 3) it
-    // should play once the desktop accepts the level, as the desktop does after set_thinking_level.
-    if (!reduced) setSurge((playing) => surgeLevel(next)
-      ? { run: (playing?.run ?? 0) + 1, effort: next, at: at / Math.max(1, last) } : null);
+    // Like the desktop after set_thinking_level, the surge waits for the desktop to accept the level,
+    // and only plays if that level is still the one shown (a later change or a rejection wins).
+    void current.current.onChange(next).then((accepted) => {
+      if (!accepted || reduced || !mounted.current || current.current.value !== next) return;
+      setSurge((playing) => surgeLevel(next)
+        ? { run: (playing?.run ?? 0) + 1, effort: next, at: at / Math.max(1, last) } : null);
+    });
   }, [levels, last, reduced]);
   const pan = useMemo(() => {
     let startX = 0;
     const fractionAt = (x: number) => span ? Math.max(0, Math.min(1, (x - TRACK_HEIGHT / 2) / span)) : 0;
     const stopAt = (x: number) => Math.round(fractionAt(x) * last);
-    // Commits on the snap only: each commit will become a set_thinking_level request (phase 3) and
-    // restarts the surge, so crossing stops previews them (headline, labels) instead of selecting each one.
+    // Commits on the snap only: each commit is a set_thinking_level request and restarts the surge, so crossing stops previews them (headline, labels) instead of selecting each one.
     const snap = (x: number) => {
       dragging.current = false;
       setHover(null);
@@ -130,20 +134,20 @@ export function EffortSlider({ levels, value, onChange }: {
   const paintShift = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [span, 0], extrapolate: 'clamp' }), [position, span]);
   if (level === undefined) return null;
 
-  const { title, detail } = t.effortSlider[level];
+  const { title, detail } = effortStop(level);
   const glow = shown / Math.max(1, last);
   const labelWidth = width && last ? Math.min(TARGET, span / last) : TARGET;
   return (
     <View style={styles.slider}>
       <View testID="effort-header" style={styles.header}>
         <View style={styles.headline}>
-          <Icon name={effortIcons[level]} color={ROSE} size={18} />
+          <Icon name={effortIcon(level)} color={ROSE} size={18} />
           <Text style={styles.title}>{title}</Text>
         </View>
         <Text style={styles.detail}>{detail}</Text>
       </View>
       <View {...pan.panHandlers} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-        accessible accessibilityRole="adjustable" accessibilityLabel={t.effort} accessibilityValue={{ text: t.efforts[levels[index] ?? level] }}
+        accessible accessibilityRole="adjustable" accessibilityLabel={t.effort} accessibilityValue={{ text: effortName(levels[index] ?? level) }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={({ nativeEvent }) => {
           if (nativeEvent.actionName === 'increment') select(index + 1);
@@ -186,7 +190,7 @@ export function EffortSlider({ levels, value, onChange }: {
                 <Rect width={64} height={64} fill="url(#effort-glow)" />
               </Svg>
               <View style={styles.knob}>
-                <Icon name={effortIcons[level]} size={16} color={WINE} />
+                <Icon name={effortIcon(level)} size={16} color={WINE} />
               </View>
             </Animated.View>
           )}
@@ -201,7 +205,7 @@ export function EffortSlider({ levels, value, onChange }: {
         {levels.map((stop, i) => (
           <Pressable key={stop} accessible={false} onPress={() => select(i)}
             style={[styles.label, { left: `${100 * i / Math.max(1, last)}%`, width: labelWidth, marginLeft: -labelWidth / 2 }]}>
-            <Text numberOfLines={1} style={[styles.stop, i === shown && styles.selected]}>{t.effortSlider[stop].stop}</Text>
+            <Text numberOfLines={1} style={[styles.stop, i === shown && styles.selected]}>{effortStop(stop).stop}</Text>
           </Pressable>
         ))}
       </View>

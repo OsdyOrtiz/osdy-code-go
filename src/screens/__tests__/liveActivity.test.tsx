@@ -20,7 +20,8 @@ jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg',
 jest.mock('../../features/composer', () => ({
   AttachmentTray: 'AttachmentTray', ComposerBar: 'ComposerBar',
   ContextSheet: () => null, ModelEffortSheet: () => null,
-  useComposerPreview: () => ({ selection: { model: 'test-model', effort: 'low' }, attachments: [] }),
+  useComposerPreview: () => ({ attachments: [] }),
+  useLiveComposer: () => ({ setSheet: () => {}, errorFor: () => undefined }),
 }));
 jest.mock('../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
 jest.mock('../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseRing: 'PulseRing' }));

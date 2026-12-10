@@ -5,7 +5,9 @@ import {
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { RddToggle } from '../features/account';
 import { activityCopy } from '../features/activity/copy';
-import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '../features/composer';
+import {
+  AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview, useLiveComposer,
+} from '../features/composer';
 import { TodoIsland } from '../features/todos';
 import { accountPreview } from '../preview/account';
 import type { Activity, Agent, Dialog, Git, Item, ItemStatus, PermissionMode } from '../protocol';
@@ -67,7 +69,7 @@ export function AgentScreen({
   const [visibleThrough, setVisibleThrough] = useState<number>();
   const [panelOpen, setPanelOpen] = useState(false);
   const reducedMotion = useReducedMotion();
-  const composer = useComposerPreview();
+  const attachments = useComposerPreview();
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
   const generation = connection.generation;
@@ -112,6 +114,8 @@ export function AgentScreen({
   // undefined: waiting for the snapshot; null: this desktop does not send it.
   const activity = live ? live.activity ?? null : undefined;
   const git = live ? live.git ?? null : undefined;
+  const composerState = live ? live.composer ?? null : undefined;
+  const composer = useLiveComposer({ composer: composerState, agentId, connection, generation });
   const loadJobOutput = useCallback(async (jobId: string) => {
     const result = await connection.request('get_job_output', { agentId, jobId }, { generation });
     if (!isJobOutput(result)) throw new RemoteError('bad_response');
@@ -186,8 +190,8 @@ export function AgentScreen({
     </View>
   );
   const composerControls = {
-    model: composer.selection.model, effort: composer.selection.effort,
-    attaching: composer.attaching, onAttach: composer.attach,
+    model: composerState?.model?.name, effort: composerState?.thinkingLevels ? composer.level : undefined,
+    attaching: attachments.attaching, onAttach: attachments.attach,
     onModelPress: () => composer.setSheet('model'),
   };
 
@@ -263,25 +267,27 @@ export function AgentScreen({
         {showConversation && <ChatStatusStrip activity={activity} git={git} mode={currentAgent?.mode ?? null} />}
         {showConversation && (
           <Glass style={consoleStyles.composer}>
-            <AttachmentTray attachments={composer.attachments} onRemove={composer.removeAttachment} />
+            <AttachmentTray attachments={attachments.attachments} onRemove={attachments.removeAttachment} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
               <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
                 value={draft} editable={ready && !sending} onChangeText={setDraft} />
             </View>
-            <ComposerBar {...composerControls} context={composer.context}
+            <ComposerBar {...composerControls} context={composerState?.context}
               onContextPress={() => composer.setSheet('context')} send={actions} />
             {commandNotice}
           </Glass>
         )}
       </View>
-      <ModelEffortSheet visible={composer.sheet === 'model'} models={composer.models} efforts={composer.efforts}
-        selection={composer.selection} onChange={composer.setSelection} onClose={() => composer.setSheet(null)}>
+      <ModelEffortSheet visible={composer.sheet === 'model'} composer={composerState} level={composer.level}
+        modelPending={composer.modelPending} error={composer.errorFor('model')}
+        onSelectModel={composer.selectModel} onSelectLevel={composer.selectLevel} onClose={() => composer.setSheet(null)}>
         {ready && <PermissionPicker key={generation} agentId={agentId} mode={currentAgent.mode}
           connection={connection} generation={generation} inline />}
         <RddToggle />
       </ModelEffortSheet>
-      <ContextSheet visible={composer.sheet === 'context'} context={composer.context} quota={composer.quota}
-        onCompact={composer.compact} onClose={() => composer.setSheet(null)} />
+      {composerState && <ContextSheet visible={composer.sheet === 'context'} composer={composerState}
+        compacting={composer.compacting} error={composer.errorFor('context')}
+        onCompact={() => void composer.compact()} onClose={() => composer.setSheet(null)} />}
       {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>

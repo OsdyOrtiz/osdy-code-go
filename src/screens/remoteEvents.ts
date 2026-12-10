@@ -1,6 +1,6 @@
 import { fitsUtf8, type Connection } from '../connection';
 import type { DialogEvent } from '../dialogs';
-import type { Dialog, Results } from '../protocol';
+import type { Dialog, Model, Results } from '../protocol';
 import { strings } from '../strings';
 import type { TranscriptEvent } from '../transcript';
 
@@ -131,6 +131,34 @@ function isGit(value: unknown): boolean {
       (change.added === undefined || isIndex(change.added)) && (change.removed === undefined || isIndex(change.removed)));
 }
 
+function isModel(value: unknown): value is Model {
+  return isRecord(value) && isActivityId(value.id) && typeof value.name === 'string' &&
+    (value.provider === undefined || isActivityId(value.provider));
+}
+
+function isPercent(value: unknown): boolean {
+  return isIndex(value) && (value as number) <= 100;
+}
+
+// docs/remote-protocol.md#types (Composer): at most 200 models, 16 thinking levels and 16 plan windows.
+function isComposer(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.compacting !== 'boolean' ||
+    (value.truncated !== undefined && value.truncated !== true) ||
+    !Array.isArray(value.models) || value.models.length > 200 || !value.models.every(isModel) ||
+    (value.model !== null && !isModel(value.model))) return false;
+  const { thinkingLevels, thinkingLevel, context, plan } = value;
+  if (thinkingLevels !== undefined && !(Array.isArray(thinkingLevels) && thinkingLevels.length <= 16 &&
+    thinkingLevels.every(isActivityId))) return false;
+  if (thinkingLevel !== undefined && !isActivityId(thinkingLevel)) return false;
+  if (context !== undefined && !(isRecord(context) &&
+    (context.tokens === undefined || isIndex(context.tokens)) && (context.window === undefined || isIndex(context.window)) &&
+    (context.percent === undefined || isIndex(context.percent)) &&
+    (context.estimated === undefined || context.estimated === true))) return false;
+  return plan === undefined || (isRecord(plan) && (plan.name === undefined || typeof plan.name === 'string') &&
+    Array.isArray(plan.windows) && plan.windows.length <= 16 && plan.windows.every((window: unknown) =>
+      isRecord(window) && typeof window.label === 'string' && isPercent(window.percent) && isTimestamp(window.resetsAt)));
+}
+
 /** One `list_dir` level: at most 500 entries, each a named `dir` or `file`. */
 export function isDirListing(value: unknown): value is Results['list_dir'] {
   return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
@@ -150,5 +178,6 @@ export function isTranscriptEvent(frame: RemoteFrame): frame is TranscriptEvent 
   return (event === 'snapshot' || event === 'patch') && isRecord(data) && typeof data.agentId === 'string' &&
     isIndex(data.epoch) && Array.isArray(data.items) && data.items.every(isRenderableItem) &&
     (data.activity === undefined || isActivity(data.activity)) && (data.git === undefined || isGit(data.git)) &&
+    (data.composer === undefined || isComposer(data.composer)) &&
     (event === 'snapshot' ? isIndex(data.omitted) : isIndex(data.from) && typeof data.running === 'boolean');
 }

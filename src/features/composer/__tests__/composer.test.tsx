@@ -1,10 +1,11 @@
 import { act } from 'react';
 import { Animated, Text } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
+import type { Connection } from '../../../connection';
+import type { Composer as ComposerState } from '../../../protocol';
 import { language, setLanguage } from '../../../strings';
-import { composerCapabilities } from '../../../preview/composer';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
-import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview } from '..';
+import { AttachmentTray, ComposerBar, ContextSheet, ModelEffortSheet, useComposerPreview, useLiveComposer } from '..';
 import { EffortSurge, surgeLevel } from '../EffortSurge';
 
 jest.mock('react-native', () => {
@@ -37,19 +38,38 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
 }));
 
-function Composer() {
-  const preview = useComposerPreview();
+const NOW = Date.UTC(2026, 6, 15, 12, 0);
+const gpt = { id: 'gpt-5.5', name: 'gpt-5.5', provider: 'openai-codex' };
+const mini = { id: 'gpt-5.4-mini', name: 'gpt-5.4-mini', provider: 'openai-codex' };
+const opus = { id: 'claude-opus-4.7', name: 'claude-opus-4.7', provider: 'anthropic' };
+// The desktop's composer state as a snapshot sends it; tests re-render with the next patch's state.
+const desktop: ComposerState = {
+  models: [gpt, mini, opus], model: gpt,
+  thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'], thinkingLevel: 'medium',
+  context: { tokens: 54_400, window: 128_000, percent: 43 }, compacting: false,
+  plan: { name: 'plus', windows: [
+    { label: '5-hour limit', percent: 64, resetsAt: NOW + (2 * 60 + 5) * 60_000 },
+    { label: 'Weekly limit', percent: 27, resetsAt: NOW + (4 * 24 + 3) * 3_600_000 },
+  ] },
+};
+const request = jest.fn();
+const connection = { generation: 1, request } as unknown as Connection;
+
+function Harness({ composer }: { composer: ComposerState }) {
+  const attachments = useComposerPreview();
+  const live = useLiveComposer({ composer, agentId: 'a1', connection, generation: 1 });
   return <>
-    <AttachmentTray attachments={preview.attachments} onRemove={preview.removeAttachment} />
-    <ComposerBar model={preview.selection.model} effort={preview.selection.effort}
-      context={preview.context} onAttach={preview.attach} attaching={preview.attaching}
-      onModelPress={() => preview.setSheet('model')}
-      onContextPress={() => preview.setSheet('context')}
+    <AttachmentTray attachments={attachments.attachments} onRemove={attachments.removeAttachment} />
+    <ComposerBar model={composer.model?.name} effort={composer.thinkingLevels ? live.level : undefined}
+      context={composer.context} onAttach={attachments.attach} attaching={attachments.attaching}
+      onModelPress={() => live.setSheet('model')}
+      onContextPress={() => live.setSheet('context')}
       permission={<Text>Caller permission slot</Text>} send={<Text>Caller send slot</Text>} />
-    <ModelEffortSheet visible={preview.sheet === 'model'} models={preview.models} efforts={preview.efforts}
-      selection={preview.selection} onChange={preview.setSelection} onClose={() => preview.setSheet(null)} />
-    <ContextSheet visible={preview.sheet === 'context'} context={preview.context} quota={preview.quota}
-      onCompact={preview.compact} onClose={() => preview.setSheet(null)} />
+    <ModelEffortSheet visible={live.sheet === 'model'} composer={composer} level={live.level}
+      modelPending={live.modelPending} error={live.errorFor('model')}
+      onSelectModel={live.selectModel} onSelectLevel={live.selectLevel} onClose={() => live.setSheet(null)} />
+    <ContextSheet visible={live.sheet === 'context'} composer={composer} compacting={live.compacting}
+      error={live.errorFor('context')} onCompact={() => void live.compact()} onClose={() => live.setSheet(null)} />
   </>;
 }
 
@@ -57,8 +77,10 @@ let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   root = createRoot({ textComponentTypes: ['Text'] });
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
+  // The desktop accepts every request.
+  request.mockReset().mockResolvedValue({});
   jest.mocked(useReducedMotion).mockReturnValue(true);
 });
 afterEach(() => {
@@ -67,7 +89,8 @@ afterEach(() => {
   setLanguage('es');
 });
 
-const render = () => act(() => root.render(<Composer />));
+const render = (composer = desktop) => act(() => root.render(<Harness composer={composer} />));
+const settle = () => act(async () => {});
 const labels = () => root.container.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
 const press = (label: string) => {
   const target = root.container.queryAll((node) => node.type === 'Pressable' &&
@@ -78,18 +101,24 @@ const press = (label: string) => {
 };
 const finishPreviewAction = () => act(async () => { await jest.runAllTimersAsync(); });
 
-test('one merged button opens the model and effort sheet and reflects both selections', () => {
+test('one merged button opens the model and effort sheet and reflects both selections', async () => {
   expect(language).toBe('es');
   render();
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
   expect(labels()).not.toContain('Simulado');
-  expect(buttonLabels()).toEqual([
-    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', `Contexto: ${composerCapabilities.context.percent}%`,
-  ]);
+  expect(buttonLabels()).toEqual(['Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%']);
   press('Modelo: gpt-5.5 · Medio');
-  expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini · Simulado', 'claude-opus-4.7 · Simulado']));
-  press('gpt-5.4-mini · Simulado');
+  expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini', 'claude-opus-4.7']));
+  expect(labels()).not.toContain('Simulado');
+  press('gpt-5.4-mini · openai-codex');
+  expect(request).toHaveBeenLastCalledWith('set_model',
+    { agentId: 'a1', model: 'gpt-5.4-mini', provider: 'openai-codex' }, { generation: 1 });
+  await settle();
+  // The model changes with the desktop's next state.
+  render({ ...desktop, model: mini });
   press('alto');
+  expect(request).toHaveBeenLastCalledWith('set_thinking_level', { agentId: 'a1', level: 'high' }, { generation: 1 });
+  await settle();
   press('Cerrar');
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
   expect(labels()).not.toContain('gpt-5.5');
@@ -121,7 +150,7 @@ test('the sheet has six ordered slider stops and only models remain radio chips'
   expect(labels().filter((label) => stops.includes(label))).toEqual(stops);
   expect(root.container.queryAll((node) => node.props.accessibilityRole === 'radio')
     .map(({ props }) => props.accessibilityLabel)).toEqual([
-    'gpt-5.5 · Simulated', 'gpt-5.4-mini · Simulated', 'claude-opus-4.7 · Simulated',
+    'gpt-5.5 · openai-codex', 'gpt-5.4-mini · openai-codex', 'claude-opus-4.7 · anthropic',
   ]);
 });
 
@@ -222,12 +251,13 @@ test('touching the track or a stop label springs the knob and fill to that stop'
   expect(jest.mocked(Animated.spring).mock.calls.every(([value]) => value === jest.mocked(Animated.spring).mock.calls[0][0])).toBe(true);
 });
 
-test('every slider and surge animation runs on the native driver and animates only transform or opacity', () => {
+test('every slider and surge animation runs on the native driver and animates only transform or opacity', async () => {
   jest.mocked(useReducedMotion).mockReturnValue(false);
   openSlider();
   layoutTrack(300);
   drag(176, [240, 280]);
   release(176, 280);
+  await settle();
   expect(beats()).toEqual(['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'effort-shake']);
   const configs = [Animated.spring, Animated.timing].flatMap((animate) => jest.mocked(animate).mock.calls.map(([, config]) => config));
   expect(configs.length).toBeGreaterThan(16);
@@ -242,7 +272,7 @@ test('every slider and surge animation runs on the native driver and animates on
   }
 });
 
-test('each confirmed change plays its level surge, none for off, and a new change restarts it', () => {
+test('each accepted change plays its level surge, none for off, and a new change restarts it', async () => {
   jest.mocked(useReducedMotion).mockReturnValue(false);
   openSlider();
   layoutTrack(300);
@@ -255,9 +285,14 @@ test('each confirmed change plays its level surge, none for off, and a new chang
     ['m.alto', ['surge-comet', 'surge-flare', 'surge-core', 'surge-hatch', 'surge-raccoon', 'effort-shake'], 3000],
   ] as const;
   let previous: { stop: jest.Mock } | undefined;
+  let beatsBefore: readonly string[] = [];
   for (const [label, expected, duration] of cases) {
+    beatsBefore = beats();
     const before = jest.mocked(Animated.timing).mock.results.length;
     press(label);
+    // The surge waits for the desktop to accept the level.
+    expect(beats()).toEqual(previous ? beatsBefore : []);
+    await settle();
     expect(beats()).toEqual(expected);
     const runs = jest.mocked(Animated.timing).mock.calls.slice(before).map(([, config]) => config);
     expect(runs).toEqual([expect.objectContaining({ duration, useNativeDriver: true })]);
@@ -266,8 +301,9 @@ test('each confirmed change plays its level surge, none for off, and a new chang
   }
   press('no');
   expectEffort('Desactivado');
+  await settle();
   expect(beats()).toEqual([]);
-  // Max adds the wink to xhigh's show (no phone level offers it yet).
+  // Max adds the wink to xhigh's show.
   expect(surgeLevel('off')).toBeNull();
   expect(surgeLevel('max')).toEqual({ ...surgeLevel('xhigh'), wink: true });
   act(() => root.render(<EffortSurge level={surgeLevel('max')!} clock={new Animated.Value(0)}
@@ -314,48 +350,46 @@ test('the expanded composer renders the caller-owned permission and send slots',
   expect(labels()).toEqual(expect.arrayContaining(['Caller permission slot', 'Caller send slot']));
 });
 
-test('context and both quota windows show percentages and reset times from the preview source', () => {
+test('context and the plan windows show the desktop percentages and the time left until each reset', () => {
   setLanguage('en');
   render();
-  const { context, quota } = composerCapabilities;
-  expect(labels()).toEqual(expect.arrayContaining([`${context.percent}%`]));
-  press(`Context: ${context.percent}%`);
-  const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  expect(labels()).toEqual(expect.arrayContaining(['43%']));
+  press('Context: 43%');
   const tokens = new Intl.NumberFormat('en-US');
   expect(labels()).toEqual(expect.arrayContaining([
     'Context usage', 'Tokens used', 'Tokens available', 'Token limit',
-    tokens.format(context.usedTokens), tokens.format(context.limitTokens - context.usedTokens), tokens.format(context.limitTokens),
-    'Plan limits', '5-hour limit', 'Weekly limit', 'Simulated',
-    `${quota.fiveHour.percent}%`, `${quota.weekly.percent}%`,
-    `Resets ${date.format(new Date(quota.fiveHour.resetsAt))}`,
-    `Resets ${date.format(new Date(quota.weekly.resetsAt))}`,
+    tokens.format(54_400), tokens.format(128_000 - 54_400), tokens.format(128_000),
+    'Plan limits', 'plus', '5-hour limit', 'Weekly limit', '64%', '27%',
+    'Resets in 2 h 5 min', 'Resets in 4 d 3 h',
   ]));
+  expect(labels()).not.toContain('Simulated');
 });
 
-test('compacting is opt-in, leaves context unchanged on cancel, and reports a simulated result', async () => {
+test('compacting is opt-in, sends compact, and shows compacting until the desktop finishes', async () => {
   render();
-  const initial = composerCapabilities.context.percent;
-  press(`Contexto: ${initial}%`);
+  press('Contexto: 43%');
   press('Compactar conversación');
-  expect(labels()).toContain('¿Simular la compactación? No se cambiará la conversación en el escritorio.');
-  await finishPreviewAction();
-  expect(labels()).toContain(`${initial}%`);
+  expect(labels()).toContain('¿Compactar la conversación? El agente resumirá el historial en el escritorio.');
   press('Cancelar');
   expect(labels()).not.toContain('Confirmar compactación');
-  expect(labels()).toContain(`${initial}%`);
+  expect(request).not.toHaveBeenCalled();
   press('Compactar conversación');
   press('Confirmar compactación');
-  expect(labels()).toContain('Simulando compactación…');
-  expect(labels()).toContain(`${initial}%`);
-  await finishPreviewAction();
-  expect(labels()).toContain('Compactación simulada. No se modificó el escritorio.');
-  expect(labels()).toContain('Simulado');
-  expect(labels()).not.toContain(`${initial}%`);
-  const { usedTokens, limitTokens } = composerCapabilities.context;
-  const compacted = Math.round(Math.round(usedTokens / 2) / limitTokens * 100);
-  expect(labels()).toContain(`${compacted}%`);
+  expect(request.mock.calls).toEqual([['compact', { agentId: 'a1' }, { generation: 1 }]]);
+  const compacting = () => root.container.queryAll((node) => node.type === 'Pressable' &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === 'Compactando…').length > 0);
+  expect(compacting()).toHaveLength(1);
+  expect(compacting()[0].props.disabled).toBe(true);
+  await settle();
+  render({ ...desktop, compacting: true });
+  expect(compacting()[0].props.disabled).toBe(true);
+  expect(labels()).toContain('43%');
+  render({ ...desktop, context: { tokens: 8_960, window: 128_000, percent: 7 } });
+  expect(compacting()).toHaveLength(0);
+  expect(labels()).toContain('Compactar conversación');
   press('Cerrar');
-  expect(labels()).toContain(`${compacted}%`);
+  expect(labels()).toContain('7%');
+  expect(labels()).not.toContain('Simulado');
 });
 
 test('attaching adds a simulated sample chip that can be removed locally', async () => {

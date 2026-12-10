@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { composerCapabilities, composerPreview, type ComposerSelection, type PreviewAttachment } from '../../preview/composer';
+import { composerPreview, type PreviewAttachment } from '../../preview/composer';
 
+/** Attachments stay simulated until the protocol carries them (phase 3b). */
 export function useComposerPreview() {
-  const [selection, setSelection] = useState<ComposerSelection>(composerCapabilities.selection);
-  const [context, setContext] = useState(composerCapabilities.context);
   const [attachments, setAttachments] = useState<PreviewAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
-  const [sheet, setSheet] = useState<'model' | 'context' | null>(null);
 
   async function attach() {
     if (attaching) return;
@@ -23,11 +21,5 @@ export function useComposerPreview() {
     setAttachments((pending) => pending.filter((attachment) => attachment.id !== id));
   }
 
-  async function compact() {
-    const result = await composerPreview.compact(context);
-    setContext(result.context);
-  }
-
-  const { models, efforts, quota } = composerCapabilities;
-  return { models, efforts, quota, selection, setSelection, context, compact, attachments, attaching, attach, removeAttachment, sheet, setSheet };
+  return { attachments, attaching, attach, removeAttachment };
 }

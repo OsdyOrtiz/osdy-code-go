@@ -8,7 +8,7 @@ import App from '../../../App';
 import type { Connection } from '../../connection';
 import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
-import type { Activity, Agent, Git, Workspace } from '../../protocol';
+import type { Activity, Agent, Composer, Git, Workspace } from '../../protocol';
 import { accountPreview } from '../../preview/account';
 import { setLanguage, strings } from '../../strings';
 import type { TranscriptEvent } from '../../transcript';
@@ -171,6 +171,20 @@ const liveGit: Git = { branch: 'feat/desktop-parity-ui', changes: [
 const activitySnapshot = (activity: Activity, git: Git | undefined = liveGit) => emitTranscript({
   event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [], activity, ...(git && { git }) },
 });
+const gpt = { id: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex' };
+const opus = { id: 'claude-opus-4.7', name: 'Claude Opus 4.7', provider: 'anthropic' };
+const liveComposer: Composer = {
+  models: [gpt, opus], model: gpt,
+  thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'], thinkingLevel: 'medium',
+  context: { tokens: 55040, window: 128000, percent: 43 }, compacting: false,
+  plan: { windows: [{ label: 'Límite de 5 horas', percent: 64 }, { label: 'Límite semanal', percent: 27 }] },
+};
+const composerSnapshot = (agentId = agent.id) => emitTranscript({
+  event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], composer: liveComposer },
+});
+const composerPatch = (composer: Composer, agentId = agent.id, running = true) => emitTranscript({
+  event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running, composer },
+});
 const activityPatch = (activity: Activity) => emitTranscript({
   event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: true, activity },
 });
@@ -190,9 +204,10 @@ function typePrompt(text: string) {
   act(() => input!.props.onChangeText(text));
 }
 
-test('cover preview sheets and attachments stay local; steer and stop still send only protocol parameters', async () => {
+test('attachments stay local; model, effort, compact, steer and stop send only protocol parameters', async () => {
   renderAgent();
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }]]);
+  composerSnapshot();
   press('Adjuntar archivo (Simulado)');
   await advance(250);
   expect(texts()).toContain('ejemplo.txt');
@@ -201,31 +216,37 @@ test('cover preview sheets and attachments stay local; steer and stop still send
   press('Adjuntar archivo (Simulado)');
   await advance(250);
 
-  press('Modelo: gpt-5.5 · Medio');
+  press('Modelo: GPT-5.5 · Medio');
   expect(texts()).toContain('Modelo y esfuerzo');
-  press('gpt-5.4-mini · Simulado');
+  press('Claude Opus 4.7 · anthropic');
+  await act(async () => {});
+  composerPatch({ ...liveComposer, model: opus });
   closeSheet();
-  press('Modelo: gpt-5.4-mini · Medio');
+  press('Modelo: Claude Opus 4.7 · Medio');
   expect(texts()).toContain('Modelo y esfuerzo');
   press('alto');
+  await act(async () => {});
   closeSheet();
-  expect(texts()).toEqual(expect.arrayContaining(['gpt-5.4-mini', 'Alto']));
+  expect(texts()).toEqual(expect.arrayContaining(['Claude Opus 4.7', 'Alto']));
 
   press('Contexto: 43%');
   expect(texts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Límites del plan', 'Límite semanal']));
   press('Compactar conversación');
   press('Confirmar compactación');
-  await advance(250);
-  expect(texts()).toContain('Compactación simulada. No se modificó el escritorio.');
+  await act(async () => {});
   closeSheet();
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls.slice(1)).toEqual([
+    ['set_model', { agentId: agent.id, model: 'claude-opus-4.7', provider: 'anthropic' }, { generation }],
+    ['set_thinking_level', { agentId: agent.id, level: 'high' }, { generation }],
+    ['compact', { agentId: agent.id }, { generation }],
+  ]);
 
   typePrompt('sigue con esto');
   press(strings.steer);
   await act(async () => {});
   press(strings.stop);
   await act(async () => {});
-  expect(request.mock.calls.slice(1)).toEqual([
+  expect(request.mock.calls.slice(4)).toEqual([
     ['prompt', { agentId: agent.id, text: 'sigue con esto' }, { generation }],
     ['stop', { agentId: agent.id }, { generation }],
   ]);
@@ -360,18 +381,19 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   mockWidth = 330;
   const idle = { ...other, mode: 'super-yolo' } as const;
   renderAgent(idle);
+  composerSnapshot(idle.id);
   const row = (id: string) => nodes('View').find((node) => node.props.testID === id);
   const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
     .map((node) => node.props.accessibilityLabel);
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo (Simulado)', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%', strings.send,
+    'Adjuntar archivo (Simulado)', 'Modelo: GPT-5.5 · Medio', 'Contexto: 43%', strings.send,
   ]);
-  press('Modelo: gpt-5.5 · Medio');
-  press('claude-opus-4.7 · Simulado');
+  press('Modelo: GPT-5.5 · Medio');
+  composerPatch({ ...liveComposer, model: opus }, idle.id, false);
   closeSheet();
-  for (const label of ['claude-opus-4.7', 'Medio']) {
+  for (const label of ['Claude Opus 4.7', 'Medio']) {
     const entry = row('composer-bar')?.queryAll((node) => node.type === 'Text' && node.children.join('') === label);
     expect(entry).toHaveLength(1);
     expect(entry?.[0].props.numberOfLines).toBeUndefined();
@@ -536,7 +558,8 @@ test('an idle agent still sends the prompt', async () => {
 
 test('the model and effort sheet holds the real permission modes and the RDD toggle', async () => {
   renderAgent();
-  press('Modelo: gpt-5.5 · Medio');
+  composerSnapshot();
+  press('Modelo: GPT-5.5 · Medio');
   expect(texts()).toEqual(expect.arrayContaining([strings.permissionMode, 'Modo de revisión (RDD)']));
   request.mockResolvedValueOnce({ mode: 'auto', persisted: true });
   press(strings.mode.auto);
