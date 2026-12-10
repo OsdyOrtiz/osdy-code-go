@@ -17,6 +17,9 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **S10** (user, L8): "esta pregunta deberianser un modal porque se pierde hasta arriba, esto es para cambiar cuenta" — on the Cuenta screen, the pending dialog (e.g. the extension's "Cambiar de perfil" confirmation after "Usar esta cuenta") shows as a modal over the screen instead of an inline card at the top; answering, cancelling or Android back closes it as the inline card did.
 - **S11** (user, L9): "estos no funcionan en el app en la parte de chat que son los que marcan lo que yo le envio al agente y al presionarlos debe moverme a esa seccion en el chat" — the marks on the chat's right edge (one per user message) are pressable: pressing one scrolls the transcript to that user message.
 - **S12** (user, L11): "quisiera que cuando esta en fold y yo abra uno de los paneles en el chat se quede abierto y se acomode el chat y si abro el otro se cierra el que estaba abierto y se mantiene abierto pero esto solo cuando el celular este desplegado" — in the wide layout only (unfolded, `useWideLayout` ≥ 600 dp), the chat's panels (left workspace drawer, right "Panel del agente") open docked: they stay open beside the chat and the chat column resizes instead of being covered; opening the other panel closes the open one, which stays docked until closed. The cover screen (< 600 dp) keeps today's overlay behavior.
+- **S13** (user, L12): "aqui  quiero un buscador para buscar los modelos" — the model sheet ("Modelo y esfuerzo", now model only) gets a search field at the top that filters the model list as you type (name and provider, case- and accent-insensitive); the selected model stays marked; empty result shows a "Sin resultados" line.
+- **S14** (user, L12): "quiero llevarme el effort a un modal aparte que aparezca cuando presione el effort que tenemos en el chat" — the effort choice leaves the model sheet: the composer pill's effort part ("⚡ Medio") is its own button that opens a separate effort modal; pressing the model name opens the model sheet only.
+- **S15** (user, L13): "la seccion de modelos en seleccionar modelo podemos hacerlo en un box con su propio scroll porque para seleccionar las demas cosas tengo que bajar mucho" — in the model sheet the model list sits in a bounded box with its own scroll, so the rest of the sheet stays reachable; the selected model is scrolled into view on open.
 
 ## Tasks
 
@@ -27,7 +30,8 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 | T4 | S8 S9 S7 | inline (phone) — `HomeScreen.tsx` subscriptions to working agents, real counts, subagent rows, label | 67f7d81 |
 | T5 | S10 S7 | worker (phone) — account dialog as modal | 31106bb |
 | T6 | S11 S7 | worker (phone) — chat prompt marks scroll to their message | fd70bdb |
-| T7 | S12 S7 | worker (phone) — docked panels in wide chat, after T6 (shares AgentScreen) | pending |
+| T7 | S12 S7 | worker (phone) — docked panels in wide chat, after T6 (shares AgentScreen) | 00d5b22 |
+| T8 | S13 S14 S15 S7 | worker (phone) — model search + separate effort modal, after T7 (shares AgentScreen) | 669d365 |
 | T3 | S2 S3 S5 S7 | phone — `src/protocol.ts` mirror, usage modal, drawer new-session, after T1's doc | 0990d2b |
 
 ## Log
@@ -43,3 +47,5 @@ Branches: phone `feat/usage-sessions-previews`, desktop `feat/remote-usage-new-s
 - **L9** (user, screenshot of the chat's right edge: small horizontal marks down the edge, the latest highlighted in accent): "estos no funcionan en el app en la parte de chat que son los que marcan lo que yo le envio al agente y al presionarlos debe moverme a esa seccion en el chat".
 - **L10** (T5 evidence): the red "La extensión Osdy Gentle no está disponible." came from `switch_account` returning `not_ready` "The desktop did not answer in time" after the desktop's 2 s `INVENTORY_WAIT` (`osdy-code-desktop/crates/app/src/features/remote/server.rs:45,182,1019-1022`) while `/osdy-profile` waits for the user's confirmation; the phone mapped every `not_ready` to the missing-extension text. Phone fixed in 31106bb; desktop wait still open (follow-up with T1's verify findings).
 - **L11** (user): "fijate que quisiera hacer otro cambio pero es mas de diseño quisiera que cuando esta en fold y yo abra uno de los paneles en el chat se quede abierto y se acomode el chat y si abro el otro se cierra el que estaba abierto y se mantiene abierto pero esto solo cuando el celular este desplegado"
+- **L12** (user, screenshot of the "Modelo y esfuerzo" sheet listing Claude models with provider, Claude Opus 5.5 checked; composer pill "Claude Opus 5.5 · ⚡ Medio" and a 17% ring still in the bar, i.e. the device runs a bundle from before T2): "aqui  quiero un buscador para buscar los modelos, quiero llevarme el effort a un modal aparte que aparezca cuando presione el effort que tenemos en el chat"
+- **L13** (user): "la seccion de modelos en seleccionar modelo podemos hacerlo en un box con su propio scroll porque para seleccionar las demas cosas tengo que bajar mucho" — added to T8's running worker.
