@@ -8,6 +8,9 @@ import { uploadFile, type UploadControl } from './uploads';
 export type AttachmentChip = {
   key: number;
   name: string;
+  /** The local file, for its preview. */
+  uri: string;
+  mimeType?: string;
   size: number;
   received: number;
   status: 'uploading' | 'done' | 'failed';
@@ -91,7 +94,7 @@ export function useAttachments({ agentId, connection, generation }: {
     }
     let pending = latest.current.chips.length;
     const notices: string[] = [];
-    for (const { uri, name } of picked) {
+    for (const { uri, name, mimeType } of picked) {
       if (pending >= MAX_PENDING_UPLOADS) {
         notices.push(t.tooMany(MAX_PENDING_UPLOADS));
         break;
@@ -113,7 +116,7 @@ export function useAttachments({ agentId, connection, generation }: {
       const control: UploadControl = { cancelled: false };
       controls.current.set(key, control);
       update(from, (current) => ({ ...current,
-        chips: [...current.chips, { key, name, size: file.size, received: 0, status: 'uploading' }] }));
+        chips: [...current.chips, { key, name, uri, mimeType, size: file.size, received: 0, status: 'uploading' }] }));
       void upload(from, key, control, { name, ...file });
     }
     if (notices.length) update(from, (current) => ({ ...current, notice: notices.join(' ') }));

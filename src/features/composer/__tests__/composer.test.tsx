@@ -7,7 +7,7 @@ import { language, setLanguage } from '../../../strings';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
 import { useState } from 'react';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
 } from '..';
 import { EffortSurge, surgeLevel } from '../EffortSurge';
 import { openFile, pickFiles } from '../pickers';
@@ -22,7 +22,7 @@ jest.mock('react-native', () => {
   }
   const animation = () => ({ start: jest.fn(), stop: jest.fn() });
   return {
-    Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    Image: 'Image', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
     StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
     Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
     PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
@@ -61,7 +61,9 @@ const desktop: ComposerState = {
 const request = jest.fn();
 const connection = { generation: 1, request } as unknown as Connection;
 
-function Harness({ composer, generation = 1 }: { composer: ComposerState; generation?: number }) {
+function Harness({ composer, generation = 1, onUsagePress }: {
+  composer: ComposerState; generation?: number; onUsagePress?: () => void;
+}) {
   const attachments = useAttachments({ agentId: 'a1', connection, generation });
   const [menu, setMenu] = useState(false);
   const live = useLiveComposer({ composer, agentId: 'a1', connection, generation: 1 });
@@ -69,11 +71,11 @@ function Harness({ composer, generation = 1 }: { composer: ComposerState; genera
     <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
     <AttachSheet visible={menu} onClose={() => setMenu(false)}
       onPick={(source) => { setMenu(false); void attachments.attach(source); }} />
+    <ContextMeter context={composer.context} onPress={() => live.setSheet('context')} />
     <ComposerBar model={composer.model?.name} effort={composer.thinkingLevels ? live.level : undefined}
-      context={composer.context} onAttach={() => setMenu(true)} attaching={attachments.picking}
+      onAttach={() => setMenu(true)} attaching={attachments.picking}
       attachDisabled={attachments.unsupported}
-      onModelPress={() => live.setSheet('model')}
-      onContextPress={() => live.setSheet('context')}
+      onModelPress={() => live.setSheet('model')} onUsagePress={onUsagePress}
       permission={<Text>Caller permission slot</Text>} send={<Text>Caller send slot</Text>} />
     <ModelEffortSheet visible={live.sheet === 'model'} composer={composer} level={live.level}
       modelPending={live.modelPending} error={live.errorFor('model')}
@@ -117,7 +119,7 @@ test('one merged button opens the model and effort sheet and reflects both selec
   render();
   expect(labels()).toEqual(expect.arrayContaining(['gpt-5.5', 'Medio', 'Caller send slot']));
   expect(labels()).not.toContain('Simulado');
-  expect(buttonLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5 · Medio', 'Contexto: 43%']);
+  expect(buttonLabels()).toEqual(['Contexto: 43%', 'Adjuntar archivo', 'Modelo: gpt-5.5 · Medio']);
   press('Modelo: gpt-5.5 · Medio');
   expect(labels()).toEqual(expect.arrayContaining(['Modelo y esfuerzo', 'gpt-5.4-mini', 'claude-opus-4.7']));
   expect(labels()).not.toContain('Simulado');
@@ -406,8 +408,8 @@ test('compacting is opt-in, sends compact, and shows compacting until the deskto
 // --- Attachments (docs/remote-protocol.md#uploads) ---
 
 const fileBytes = (size: number) => Uint8Array.from({ length: size }, (_, index) => index % 251);
-function pick(...files: { name: string; size: number }[]) {
-  jest.mocked(pickFiles).mockResolvedValueOnce(files.map(({ name }) => ({ uri: `file:///cache/${name}`, name })));
+function pick(...files: { name: string; size: number; mimeType?: string }[]) {
+  jest.mocked(pickFiles).mockResolvedValueOnce(files.map(({ name, mimeType }) => ({ uri: `file:///cache/${name}`, name, mimeType })));
   jest.mocked(openFile).mockImplementation((uri) => {
     const { size } = files.find(({ name }) => uri.endsWith(`/${name}`))!;
     return { size, read: async (offset, length) => fileBytes(Math.min(length, size - offset)), close: jest.fn() };
@@ -537,4 +539,90 @@ test('after a reconnect the uploads of the old connection are dropped with a not
   expect(labels()).toContain('Se reconectó con el escritorio: vuelve a adjuntar los archivos.');
   // Nothing is sent on the new connection for an id that meant something only on the old one.
   expect(request.mock.calls.filter(([, , options]) => options?.generation === 2)).toEqual([]);
+});
+
+// --- Usage button, model pill and attachment previews ---
+
+const bar = () => root.container.queryAll((node) => node.props.testID === 'composer-bar')[0];
+const barLabels = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
+
+test('the usage button sits where the context ring was, only when the caller handles it, and calls it', () => {
+  render();
+  expect(barLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5 · Medio']);
+  const onUsagePress = jest.fn();
+  act(() => root.render(<Harness composer={desktop} onUsagePress={onUsagePress} />));
+  expect(barLabels()).toEqual(['Adjuntar archivo', 'Modelo: gpt-5.5 · Medio', 'Consumo']);
+  // Same ring icon as the context meter, with no percent text inside the bar.
+  const usage = bar().queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Consumo')[0];
+  expect(usage.queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+  expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).not.toContain('43%');
+  press('Consumo');
+  expect(onUsagePress).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+  setLanguage('en');
+  act(() => root.render(<Harness composer={desktop} onUsagePress={onUsagePress} />));
+  expect(barLabels()).toContain('Usage');
+});
+
+test('a long model name stays on one line with an ellipsis and the bar never wraps', () => {
+  const long = { id: 'long', name: 'claude-opus-4.7-extended-thinking-preview-20260715', provider: 'anthropic' };
+  render({ ...desktop, models: [long], model: long });
+  const [name] = bar().queryAll((node) => node.type === 'Text' && node.children.join('') === long.name);
+  expect(name.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+  expect(flat(name.props.style)).toMatchObject({ flexShrink: 1 });
+  // The full name stays in the accessibility label.
+  expect(barLabels()).toContain(`Modelo: ${long.name} · Medio`);
+  expect(flat(bar().props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap' });
+  const effort = bar().queryAll((node) => node.type === 'Text' && node.children.join('') === 'Medio')[0];
+  expect(effort.props.numberOfLines).toBeUndefined();
+});
+
+test('an image chip shows its thumbnail and opens full screen; back or Close returns', async () => {
+  uploadDesktop();
+  render();
+  pick({ name: 'foto.png', size: 8, mimeType: 'image/png' });
+  await attachFrom('Fotos');
+  const thumbnail = () => root.container.queryAll((node) => node.type === 'Image' && node.props.testID === 'attachment-thumbnail');
+  expect(thumbnail()).toHaveLength(1);
+  expect(thumbnail()[0].props.source).toEqual({ uri: 'file:///cache/foto.png' });
+  const full = () => root.container.queryAll((node) => node.props.testID === 'attachment-full-image');
+  expect(full()).toHaveLength(0);
+  press('Ver foto.png');
+  expect(full()).toHaveLength(1);
+  expect(full()[0].props).toMatchObject({ source: { uri: 'file:///cache/foto.png' }, resizeMode: 'contain' });
+  // Android back closes the viewer.
+  const viewer = () => root.container.queryAll((node) => node.type === 'Modal' &&
+    node.queryAll((child) => child.props.testID === 'attachment-full-image').length > 0);
+  act(() => viewer()[0].props.onRequestClose());
+  expect(full()).toHaveLength(0);
+  press('Ver foto.png');
+  press('Cerrar');
+  expect(full()).toHaveLength(0);
+  // The remove button stays.
+  press('Quitar foto.png');
+  expect(thumbnail()).toHaveLength(0);
+});
+
+test('a file the desktop sends as an image gets a thumbnail; other files show an icon with their extension', async () => {
+  const desktopUploads = uploadDesktop({ kind: 'file' });
+  render();
+  pick({ name: 'informe.pdf', size: 8, mimeType: 'application/pdf' }, { name: 'LEEME', size: 8 });
+  await attachFrom('Archivos');
+  const icons = () => root.container.queryAll((node) => node.props.testID === 'attachment-file-icon');
+  expect(icons().map((icon) => icon.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))))
+    .toEqual([['PDF'], []]);
+  await desktopUploads.release();
+  await desktopUploads.release();
+  await settle();
+  expect(icons()).toHaveLength(2);
+  expect(root.container.queryAll((node) => node.type === 'Image')).toHaveLength(0);
+
+  const imageDesktop = uploadDesktop({ kind: 'image' });
+  pick({ name: 'captura', size: 8 });
+  await attachFrom('Archivos');
+  await imageDesktop.release();
+  await imageDesktop.release();
+  await settle();
+  expect(root.container.queryAll((node) => node.props.testID === 'attachment-thumbnail')
+    .map((node) => node.props.source)).toEqual([{ uri: 'file:///cache/captura' }]);
 });

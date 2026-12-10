@@ -2,7 +2,7 @@ import { language } from '../../strings';
 
 const copy = {
   es: {
-    attach: 'Adjuntar archivo', attaching: 'Adjuntando archivo', remove: 'Quitar', close: 'Cerrar',
+    attach: 'Adjuntar archivo', attaching: 'Adjuntando archivo', remove: 'Quitar', close: 'Cerrar', viewImage: 'Ver',
     attachFrom: 'Adjuntar', sources: { library: 'Fotos', camera: 'Cámara', files: 'Archivos' },
     attachUnavailable: 'Adjuntos no disponibles en este escritorio.',
     tooMany: (limit: number) => `Hasta ${limit} adjuntos a la vez.`,
@@ -25,7 +25,7 @@ const copy = {
       xhigh: { stop: 'm.alto', title: 'Razonamiento muy profundo', detail: 'Razonamiento prolongado; consume más rápido la cuota' },
       max: { stop: 'máx', title: 'A fondo', detail: 'Todo el razonamiento posible; consume la cuota muy rápido' },
     },
-    context: 'Contexto', contextUsage: 'Uso del contexto', used: 'Tokens usados',
+    usage: 'Consumo', context: 'Contexto', contextUsage: 'Uso del contexto', used: 'Tokens usados',
     remaining: 'Tokens disponibles', limit: 'Límite de tokens',
     compact: 'Compactar conversación',
     confirmation: '¿Compactar la conversación? El agente resumirá el historial en el escritorio.',
@@ -35,7 +35,7 @@ const copy = {
     locale: 'es-ES',
   },
   en: {
-    attach: 'Attach file', attaching: 'Attaching file', remove: 'Remove', close: 'Close',
+    attach: 'Attach file', attaching: 'Attaching file', remove: 'Remove', close: 'Close', viewImage: 'View',
     attachFrom: 'Attach', sources: { library: 'Photos', camera: 'Camera', files: 'Files' },
     attachUnavailable: 'Attachments are not available on this desktop.',
     tooMany: (limit: number) => `Up to ${limit} attachments at a time.`,
@@ -58,7 +58,7 @@ const copy = {
       xhigh: { stop: 'xhigh', title: 'Extra deep', detail: 'Long reasoning; consumes usage limits faster' },
       max: { stop: 'max', title: 'All in', detail: 'Every bit of reasoning; consumes usage limits fastest' },
     },
-    context: 'Context', contextUsage: 'Context usage', used: 'Tokens used',
+    usage: 'Usage', context: 'Context', contextUsage: 'Context usage', used: 'Tokens used',
     remaining: 'Tokens available', limit: 'Token limit',
     compact: 'Compact conversation',
     confirmation: 'Compact the conversation? The agent will summarize its history on the desktop.',

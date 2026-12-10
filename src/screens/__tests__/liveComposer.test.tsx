@@ -16,7 +16,7 @@ jest.mock('react-native', () => {
   const animation = () => ({ start: jest.fn(), stop: jest.fn() });
   return {
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
-    FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+    FlatList: 'FlatList', Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
     Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
     Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
     PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
@@ -108,6 +108,7 @@ const all = (match: (node: Root['container']) => boolean) => root.container.quer
 const texts = () => all((node) => node.type === 'Text').map((node) => node.children.join(''));
 const bar = () => all((node) => node.props.testID === 'composer-bar')[0];
 const barButtons = () => bar().queryAll((node) => node.type === 'Pressable').map((node) => node.props.accessibilityLabel);
+const meter = () => all((node) => node.props.testID === 'context-meter')[0];
 const sheetTexts = () => all((node) => node.type === 'Modal')
   .flatMap((modal) => modal.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')));
 const radios = () => all((node) => node.props.accessibilityRole === 'radio')
@@ -139,11 +140,11 @@ const openSlider = () => {
   act(() => sliders()[0].props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
 };
 
-test('a snapshot composer shows the real model, level, context ring and plan windows', () => {
+test('a snapshot composer shows the real model, level, context meter and plan windows', () => {
   snapshot({ composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Consumo', 'Enviar']);
   expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
-    .toEqual(['Claude Sonnet 4.5', '·', 'Medio', '26%']);
+    .toEqual(['Claude Sonnet 4.5', '·', 'Medio']);
 
   press('Modelo: Claude Sonnet 4.5 · Medio');
   expect(radios()).toEqual([['Claude Sonnet 4.5 · anthropic', true], ['GPT-5 · openai-codex', false], ['Local', false]]);
@@ -173,7 +174,7 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
   snapshot({ composer: { ...realComposer, context: { tokens: 1200, window: 200000, percent: 1, estimated: true },
     plan: { windows: [{ label: '5-hour limit', percent: 100, resetsAt: NOW + 3 * 86_400_000 + 3_600_000 },
       { label: 'Due', percent: 5, resetsAt: NOW - 1 }] } } });
-  expect(barButtons()).toContain('Context: ~1%');
+  expect(meter()?.props.accessibilityLabel).toBe('Context: ~1%');
   press('Context: ~1%');
   expect(sheetTexts()).toEqual(expect.arrayContaining(['~1%', `~${(1200).toLocaleString('en-US')}`,
     'Resets in 3 d 1 h', 'Resets shortly']));
@@ -182,12 +183,14 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
 test('a patch with composer replaces it whole; a patch without it keeps it', () => {
   snapshot({ composer: realComposer });
   patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Contexto: 26%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5 · Medio', 'Consumo', 'Enviar']);
+  expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
   patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
+  expect(meter()).toBeUndefined();
   patch({ from: 2, agentId: 'other', composer: realComposer });
   patch({ from: 2, epoch: 3, composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
   // A malformed composer drops the whole frame.
   patch({ from: 2, items: [{ kind: 'message', text: 'Roto' }], composer: { ...realComposer, compacting: 'no' } });
   expect(texts()).not.toContain('Roto');
@@ -276,7 +279,7 @@ test('compact asks first, sends the request and shows compacting while the deskt
   expect(compacting()[0].props.disabled).toBe(true);
   patch({ composer: { ...realComposer, context: { tokens: 9000, window: 200000, percent: 5 } } });
   expect(compacting()).toHaveLength(0);
-  expect(barButtons()).toContain('Contexto: 5%');
+  expect(meter()?.props.accessibilityLabel).toBe('Contexto: 5%');
 
   press('Compactar conversación');
   press('Confirmar compactación');
@@ -291,7 +294,7 @@ test.each([
   setLanguage(lang);
   snapshot({});
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
-  expect(barButtons()?.some((label) => label.startsWith('Contexto') || label.startsWith('Context'))).toBe(false);
+  expect(meter()).toBeUndefined();
   press(model);
   expect(sheetTexts()).toContain(unavailable);
   expect(radios()).toEqual([]);
@@ -302,4 +305,24 @@ test.each([
   snapshot({ composer: realComposer }, 3);
   snapshot({}, 4);
   expect(barButtons()?.slice(1, 2)).toEqual([model]);
+});
+
+test('the context meter sits small above the input, outside the bar, and opens the context sheet', () => {
+  snapshot({ composer: realComposer });
+  const card = meter().parent!;
+  const inputRow = card.children.find((child) => typeof child !== 'string' && child.props.testID === 'composer-input-row');
+  expect(card.children.indexOf(meter())).toBeLessThan(card.children.indexOf(inputRow!));
+  expect(bar().queryAll((node) => node.props.testID === 'context-meter')).toHaveLength(0);
+  expect(meter().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Contexto', '26%']);
+  expect(meter().props.hitSlop).toEqual({ top: 10, bottom: 10, left: 8, right: 8 });
+  press('Contexto: 26%');
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Uso del contexto', 'Compactar conversación']));
+});
+
+test('the usage button opens no sheet yet and leaves the context meter alone', () => {
+  snapshot({ composer: realComposer });
+  press('Consumo');
+  expect(all((node) => node.type === 'Modal')).toHaveLength(0);
+  expect(sentAfterSubscribe()).toEqual([]);
+  expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
 });

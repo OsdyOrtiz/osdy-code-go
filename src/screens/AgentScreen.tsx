@@ -5,7 +5,7 @@ import {
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { activityCopy } from '../features/activity/copy';
 import {
-  AttachmentTray, AttachSheet, ComposerBar, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
+  AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, ModelEffortSheet, useAttachments, useLiveComposer,
 } from '../features/composer';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -207,6 +207,8 @@ export function AgentScreen({
     attaching: attachments.picking, attachDisabled: !available || attachments.unsupported,
     onAttach: () => setAttachMenu(true),
     onModelPress: () => composer.setSheet('model'),
+    // The usage sheet comes with the desktop's usage method.
+    onUsagePress: () => composer.setSheet('usage'),
   };
 
   return (
@@ -282,12 +284,12 @@ export function AgentScreen({
         {showConversation && (
           <Glass style={consoleStyles.composer}>
             <AttachmentTray chips={attachments.chips} notice={attachments.notice} onRemove={attachments.remove} />
+            <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
             <View testID="composer-input-row" style={consoleStyles.inputRow}>
               <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
                 value={draft} editable={ready && !sending} onChangeText={setDraft} />
             </View>
-            <ComposerBar {...composerControls} context={composerState?.context}
-              onContextPress={() => composer.setSheet('context')} send={actions} />
+            <ComposerBar {...composerControls} send={actions} />
             {commandNotice}
           </Glass>
         )}

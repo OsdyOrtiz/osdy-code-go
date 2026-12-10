@@ -62,7 +62,7 @@ jest.mock('react-native', () => ({
     const React = jest.requireActual<typeof import('react')>('react');
     React.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
     return React.createElement('FlatList', props);
-  }), KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
+  }), Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth }),
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
@@ -436,7 +436,7 @@ test.each([
     expect(iconColors()).toEqual([colors.muted, colors.muted, colors.muted, colors.warn]);
   });
 
-test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the full model and effort', () => {
+test('at 330 dp send, steer and stop sit at the bottom-right of the card and the bar keeps the model and effort on one line', () => {
   mockWidth = 330;
   const idle = { ...other, mode: 'super-yolo' } as const;
   renderAgent(idle);
@@ -447,7 +447,7 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo', 'Modelo: GPT-5.5 · Medio', 'Contexto: 43%', strings.send,
+    'Adjuntar archivo', 'Modelo: GPT-5.5 · Medio', 'Consumo', strings.send,
   ]);
   press('Modelo: GPT-5.5 · Medio');
   composerPatch({ ...liveComposer, model: opus }, idle.id, false);
@@ -455,7 +455,8 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   for (const label of ['Claude Opus 4.7', 'Medio']) {
     const entry = row('composer-bar')?.queryAll((node) => node.type === 'Text' && node.children.join('') === label);
     expect(entry).toHaveLength(1);
-    expect(entry?.[0].props.numberOfLines).toBeUndefined();
+    // The model name ellipsizes on one line; the effort stays whole.
+    expect(entry?.[0].props.numberOfLines).toBe(label === 'Medio' ? undefined : 1);
   }
   renderAgent({ ...idle, running: true });
   // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
