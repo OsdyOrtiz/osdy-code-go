@@ -74,6 +74,8 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 
 - **S49** (L56–L57): "dale vamos con eso voy a probarlo todo junto terminemos todos los desarrollos" + choice "Imágenes y archivos (recomendado)" — Phase 3b: real attachments from the phone. Images (gallery/camera) and files (document picker) are uploaded to the desktop in chunks under the 1 MiB frame cap; a prompt references the uploads; the desktop treats images like its own image attachments (sent with the prompt) and other files like its own file attachments (named by path, stored in a desktop temporary folder). Chips show progress, errors and removal; no simulated marks remain for attachments. Then Phase 4 (accounts, RDD) finishes the plan.
 
+- **S50** (L56, L60): "terminemos todos los desarrollos" + "el uso lo vamos a ver en cuentas?" — Phase 4: Cuenta shows the real Osdy (Codex) accounts from the osdy-gentle extension feed: names, which is active, model-profile binding, and each account's usage as the extension's display text (refreshable, as the desktop does with /osdy-usage); switching account runs the extension's own /osdy-profile command, whose confirmation reaches the phone as an ordinary dialog. No invented ids, emails, plans or percentages. RDD becomes real: enabled/disabled/unknown with its scope, changed with the desktop's confirm-then-apply flow; hidden or "no disponible" when the desktop or gentle-ai lacks it.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -92,6 +94,7 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 | T20 | S26 | inline — static placeholder dots | a43643d |
 | T21 | S27 | worker — backgrounds refill after unfolding (needs user unfold check) | 2105b32 |
 | T22 | S28 S29 S30 | worker — animated logos/banners everywhere, Escritorios cleanup, funny greetings | 149f075 |
+| T35 | S50 | F4 desktop worker (accounts feed + RDD over the protocol) → app worker (Cuenta, RDD sheet/strip) | |
 | T34 | S49 | F3b desktop worker (upload + prompt attachments) → verify (writes phone data to desktop disk) → app worker (pickers, native rebuild) | desktop a3ae5696, app b381b30 |
 | T33 | S48 | F3a desktop worker (feat/push-language) → app worker — real models, effort, context, compact, quota | desktop 950afda7, app f1abc6a |
 | T31 | S46 | F2 desktop worker (feat/push-language) → app worker — real git, branch, folders | desktop 135113b8, app 6e85b40 |
@@ -172,3 +175,5 @@ Branch: `feat/desktop-parity-ui`. Protocol v1 has no file tree, git status, or s
 - **L57** (user choice): "Imágenes y archivos (recomendado)" — images go with the message; files are uploaded to a desktop temporary folder and named by path, like the desktop.
 - **L58** (user): "vamos a sacar una version nueva hacelo vos" — choice: release the desktop when everything is done (attachments + Phase 4) as 2.10.0: PR feat/push-language → main, merge, version bump with docs/releases notes, tag v2.10.0 (release workflow publishes).
 - **L59** (agent): Phase 3b desktop a3ae5696 (chunked uploads under <data_dir>/remote-uploads, sanitized names, 8 pending / 100 MiB / 512 KiB chunks, images become prompt images, files named by path; 2,434 tests). Independent verifier unavailable (provider flagged the request; not retried); parent spot check of sanitize_name and the 7-day sweep (lstat metadata, removes links not targets) found no defect; Windows reserved names (CON, NUL) are not renamed — files sit in their own folder, noted for later. App b381b30: Fotos/Cámara/Archivos with expo-image-picker, expo-document-picker, expo-file-system; 325/325. Native rebuild pending: the phone was not connected over adb.
+- **L60** (user): "el uso lo vamos a ver en cuentas?"
+- **L61** (agent): Phase 4 map — accounts are the osdy-gentle extension widget feed (name, active, binding, quota display string; no ids/emails/structured %); usage per account via /osdy-usage <name> or --all; switch via /osdy-profile <name> through run_gated_codex_command (extension confirms). Structured plan windows exist only for the current provider (already in composer.plan). RDD: get/set_review_mode with confirmation token, states enabled/disabled/unknown, repository vs global scope, hidden when unsupported.
