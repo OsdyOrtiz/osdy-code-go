@@ -210,7 +210,7 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-left corner o
 test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo spaces its petals out in time on %ix%i, never dropping them all at once', (width, height) => {
   show('Mapache Neon Tokyo', width, height);
   // Where each petal starts in its fall, from 0 (top) to 1 (bottom).
-  const phases = holding('mapache-petal').map(({ props }) => {
+  const phases = holding('mapache-far-petal').map(({ props }) => {
     const { outputRange: [start, to, from] } = props.style.transform[0].translateY;
     return (start - from) / (to - from);
   }).sort((a, b) => a - b);
@@ -218,11 +218,10 @@ test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo spaces its petals out i
   expect(Math.min(...gaps)).toBeGreaterThan(0.1);
 });
 
-test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling like the desktop ones', () => {
+test('Mapache Neon Tokyo petals tumble like the desktop ones, drifting right with the wind', () => {
   show('Mapache Neon Tokyo', 390, 850);
-  const petals = holding('mapache-petal');
-  // A light fall: four on a phone.
-  expect(petals).toHaveLength(4);
+  const petals = holding('mapache-far-petal');
+  expect(petals.length).toBeGreaterThan(0);
   for (const petal of petals) {
     const { style } = petal.props;
     // The desktop tumble never rotates the petal: it swaps the open, half and edge-on frames, mirrored on the far side.
@@ -239,50 +238,51 @@ test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling 
       expect(shown.every((frame) => frame.inputRange[k] === shown[0].inputRange[k])).toBe(true);
     }
     expect(shown[0].inputRange.every((at, k) => k === 0 || at >= shown[0].inputRange[k - 1])).toBe(true);
-    // The nearest petals glow like the desktop's; the others don't.
-    if (style.shadowColor) expect(style.shadowColor).toBe('#ff007c');
-    const fall = outputs(style.transform[0].translateY);
-    expect(Math.max(...fall)).toBeGreaterThan(850);
-    expect(rises(style.transform[0].translateY)).toBe(false);
     // Wind from the left-side sakura: every petal drifts right while it falls, never back left.
     const drift: Interpolation = style.transform[1].translateX;
     expect(Math.min(...drift.outputRange)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...drift.outputRange)).toBeGreaterThan(0);
     expect(rises(drift)).toBe(false);
-    // Starts on screen and the diagonal ends on screen, so every petal reaches the bottom edge before leaving.
-    expect(style.left).toBeGreaterThanOrEqual(0);
-    expect(style.left + Math.max(...drift.outputRange) + style.width).toBeLessThanOrEqual(390);
-    // The desktop's depth alphas: far 0.45, mid 0.7, near 0.95.
-    const opacity = typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
-    expect([0.45, 0.7, 0.95]).toContain(opacity);
   }
-  // Some break off a blossom and fade in there.
-  expect(petals.filter(({ props }) => typeof props.style.opacity === 'object' && props.style.opacity.outputRange.includes(0)).length)
-    .toBeGreaterThanOrEqual(1);
 });
 
-test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo sends some petals far back, behind the city, on %ix%i', (width, height) => {
+test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo sends every petal far back, behind the city, on %ix%i', (width, height) => {
   show('Mapache Neon Tokyo', width, height);
-  const near = holding('mapache-petal');
+  const wide = width > 600;
+  // None in front: all of them far back.
+  expect(holding('mapache-petal')).toHaveLength(0);
   const far = holding('mapache-far-petal');
-  expect(near).toHaveLength(width > 600 ? 5 : 4);
-  expect(far).toHaveLength(2);
+  expect(far).toHaveLength(wide ? 7 : 5);
   // Drawn before the city layers, so the skyline hides them.
   const order = root.container.queryAll((node) => node.props.testID === 'mapache-city' || far.includes(node));
-  expect(order.slice(0, 2)).toEqual(far);
-  expect(order[2].props.testID).toBe('mapache-city');
+  expect(order.slice(0, far.length)).toEqual(far);
+  expect(order[far.length].props.testID).toBe('mapache-city');
   const opacity = (style: { opacity: number | Interpolation }) =>
     typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
+  // One (phone) or two (wide) are a bit brighter and no smaller than the rest.
+  const levels = far.map(({ props }) => opacity(props.style));
+  const dim = Math.min(...levels);
+  const bright = far.filter(({ props }) => opacity(props.style) > dim);
+  const rest = far.filter((petal) => !bright.includes(petal));
+  expect(bright).toHaveLength(wide ? 2 : 1);
+  const fill = (petal: (typeof far)[number]) => petal.queryAll((node) => node.props.testID === 'mapache-far-petal')[0].props.fill;
+  for (const petal of bright) {
+    expect(petal.props.style.width).toBeGreaterThan(Math.max(...rest.map(({ props }) => props.style.width)));
+    expect(fill(petal)).not.toBe(fill(rest[0]));
+  }
+  // Small: under the smallest petal art at the old front petals' full size.
+  const unit = Math.max(2, Math.round(Math.min(width, 600) / 130));
   const city = layer('city').props.style;
-  for (const { props: { style } } of far) {
-    // Smaller, dimmer and unlit next to every near petal, tinted off the near rose.
-    expect(style.width).toBeLessThan(Math.min(...near.map(({ props }) => props.style.width)));
-    expect(opacity(style)).toBeLessThan(Math.min(...near.map(({ props }) => opacity(props.style))));
+  for (const petal of far) {
+    const { style } = petal.props;
+    expect(style.width).toBeLessThan(3 * unit);
+    expect(opacity(style)).toBeLessThan(0.7);
+    // Unlit, tinted off the bright neon rose.
     expect(style.shadowColor).toBeUndefined();
-    expect(style.backgroundColor).not.toBe('#ff007c');
+    expect(fill(petal)).not.toBe('#ff007c');
     // Slower: the slowest clocks.
     expect(period(style.transform[0].translateY)).toBeGreaterThanOrEqual(55000);
-    // They fall into the skyline and sink behind it, drifting right like the near ones, never up.
+    // They fall into the skyline and sink behind it, drifting right, never up.
     const fall: Interpolation = style.transform[0].translateY;
     expect(rises(fall)).toBe(false);
     expect(Math.max(...fall.outputRange)).toBeGreaterThan(city.top);
@@ -302,7 +302,7 @@ const composition = (width: number, height: number) => {
   const [, , cols] = city.queryAll((node) => node.type === 'Svg')[0].props.viewBox.split(' ').map(Number);
   const blocks = city.queryAll((node) => node.props.testID === 'mapache-blocks')[0].props.d.split('M').length - 1;
   const trees = root.container.queryAll((node) => node.props.testID === 'mapache-sakura').map((node) => node.props.style);
-  const petalsX = holding('mapache-petal').map(({ props }) => props.style.left);
+  const petalsX = holding('mapache-far-petal').map(({ props }) => props.style.left);
   const particles = root.container.queryAll((node) => node.props.testID === 'sky-particle').length;
   const [train] = holding('mapache-train');
   // Top-level scene layers in drawing order, back to front.
@@ -327,9 +327,9 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(upper.left).toBeLessThanOrEqual(0);
   expect(upper.left + upper.width).toBeLessThan(880 / 2);
   expect(upper.top).toBeLessThanOrEqual(0);
-  // Petals spread across the whole width, and a few more of them.
+  // The far petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
-  expect(wide.petalsX).toHaveLength(5);
+  expect(wide.petalsX).toHaveLength(7);
   // They start left of where the wind carries them, from near the left edge.
   expect(Math.min(...wide.petalsX)).toBeLessThan(880 * 0.4);
   // Spread over the whole unfolded width, not just one half.
@@ -380,6 +380,43 @@ test('Mapache Neon Tokyo seats the Mapache\'s dark silhouette on the ledge at th
   // The train still crosses the whole width; it only passes behind the Mapache at the far right.
   const [train] = holding('mapache-train');
   expect(train.props.style.left + Math.max(...outputs(train.props.style.transform[0].translateX))).toBeGreaterThanOrEqual(880);
+});
+
+test('Mapache Neon Tokyo lays a tiny fallen rose on the ledge just left of the Mapache, on an unfolded screen only', () => {
+  const phone = composition(390, 850);
+  expect(root.container.queryAll((node) => node.props.testID === 'mapache-rose')).toHaveLength(0);
+  const wide = composition(880, 1000);
+  const roses = root.container.queryAll((node) => node.props.testID === 'mapache-rose');
+  expect(roses).toHaveLength(1);
+  const [rose] = roses;
+  // Static and outside the animated element budget.
+  expect(rose.type).toBe('View');
+  expect(rose.queryAll((node) => node.type === 'AnimatedView' || node.props.testID === 'motif-element')).toHaveLength(0);
+  expect(wide.budget).toBeLessThanOrEqual(70);
+  expect(phone.budget).toBeLessThanOrEqual(70);
+  const [raccoon] = root.container.queryAll((node) => node.props.testID === 'mapache-raccoon');
+  const { left, top, width, height } = rose.props.style;
+  const seat = raccoon.props.style;
+  // Just left of the Mapache, a few pixels apart, lying on the same ledge top.
+  expect(left + width).toBeLessThan(seat.left);
+  expect(seat.left - (left + width)).toBeLessThanOrEqual(4 * wide.unit);
+  expect(left).toBeGreaterThanOrEqual(880 * 0.72);
+  expect(top + height).toBe(seat.top + seat.height);
+  // Tiny, lying flat: at most 3.5 city pixels tall, 6–9 long, at the city's pixel size.
+  expect(height).toBeLessThanOrEqual(3.5 * wide.unit);
+  expect(width).toBeGreaterThanOrEqual(6 * wide.unit);
+  expect(width).toBeLessThanOrEqual(9 * wide.unit);
+  const [, , cols, rows] = rose.queryAll((node) => node.type === 'Svg')[0].props.viewBox.split(' ').map(Number);
+  expect(width / cols).toBe(wide.unit);
+  expect(height / rows).toBe(wide.unit);
+  // A neon pink bloom with a darker shade and a leaf.
+  const fills = rose.queryAll((node) => node.type === 'Path').map((node) => node.props.fill);
+  expect(fills).toContain(PINK);
+  expect(fills.length).toBeGreaterThanOrEqual(3);
+  // In front of the street, with the Mapache.
+  const order = root.container.queryAll((node) => ['mapache-street', 'mapache-raccoon', 'mapache-rose'].includes(node.props.testID))
+    .map((node) => node.props.testID);
+  expect(order).toEqual(['mapache-street', 'mapache-raccoon', 'mapache-rose']);
 });
 
 test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the whole width', () => {

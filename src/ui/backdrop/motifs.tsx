@@ -501,7 +501,6 @@ const isWide = (area: Area) => area.width >= 600 || area.width / area.height > 0
 
 /**
  * The desktop's neon sakura, static: one canopy hangs from the top-left corner. Its lit blossoms glow softly.
- * Returns the drawn layers and the canopy's on-screen blossoms, where some petals break off.
  */
 function sakura({ clocks, area }: Scene, wide: boolean) {
   const unit = Math.min(4, Math.max(2, Math.round(Math.min(area.width, area.height) / 180)));
@@ -521,7 +520,7 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
       </Svg>
     </View>
   );
-  if (!lit.length) return { layers: [tree], blossoms };
+  if (!lit.length) return [tree];
   // A soft rose halo behind each lit blossom, breathing slowly.
   const halo = piece(800, {
     x: 0, y: 0, width: area.width, height: area.height,
@@ -540,57 +539,7 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
       </Svg>
     ),
   });
-  return { layers: [halo, tree], blossoms };
-}
-
-/**
- * Neon petals blown off the top-left sakura, moving like the desktop's: the wind comes from the left, so they
- * start around and left of the canopy's reach and drift right while falling across the screen, near ones faster (desktop
- * 9 : 16 : 28 px/s far, mid, near), swaying on a slow breeze and tumbling without rotating, through the open,
- * half and edge-on frames, mirrored on the far side; each loops offscreen. A third break off one of its blossoms
- * and fade in there. Desktop alphas per depth; only the near ones glow.
- */
-function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: number; y: number }[]) {
-  const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
-  // A gentle diagonal that never carries a petal off the right edge before it reaches the bottom.
-  const drift = Math.min(area.height * 0.25, area.width * 0.45);
-  const count = wide ? 5 : 4;
-  return range(count).map((i) => {
-    const depth = noise(i, 91);
-    const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
-    const frames = PETAL_ART[tier];
-    const [open] = frames;
-    const width = open.width * unit;
-    const height = open.height * unit;
-    const source = i % 3 === 0 && blossoms.length ? blossoms[Math.floor(noise(i, 96) * blossoms.length)] : undefined;
-    // Fall times in the desktop's speed ratios: far 57–74 s, mid 34–39 s, near 19–23 s at normal speed.
-    const clock = clocks[pick([[3, 4], [9, 11], [5, 6]][tier], i, 92)];
-    // Golden-ratio phases: each petal is at a different point of its fall, so they never drop all together.
-    const phase = (0.2 + i * 0.618 + 0.1 * noise(i, 93)) % 1;
-    const alpha = [0.45, 0.7, 0.95][tier];
-    const from = source ? source.y : -2 * height;
-    const to = area.height + height;
-    // The desktop's breeze: about ±7.5 art pixels, drifting over some 20 s.
-    const sway = between(i, 98, 5, 9) * unit;
-    // The desktop spins at 0.6–2.2 rad/s: one tumble every 2.9–10.5 s.
-    const spin = clocks[pick([0, 1, 2] as const, i, 95)];
-    const turn = noise(i, 99);
-    return piece(700 + i, {
-      // Far enough left that the whole fall and sway stay on screen down to the bottom edge.
-      // One slot per petal across the width, so a few petals still cover the whole screen.
-      x: Math.min(source ? source.x : sway + (area.width - 2 * width - drift - 2 * sway) * ((i + 0.15 + 0.7 * noise(i, 94)) / count),
-        area.width - 2 * width - drift - sway),
-      y: 0, width, height, color: TOKYO.rose, glow: tier === 2 ? 6.5 * unit : undefined,
-      opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
-      transform: [
-        { translateY: travel(clock, phase, 1, from, to) },
-        { translateX: travel(clock, phase, 1, 0, (drift * (to - from)) / area.height) },
-        { translateX: wave(clocks[pick([5, 6, 10] as const, i, 97)], noise(i, 100), sway) },
-        { scaleX: stepped(spin, turn, TUMBLE_EDGES, (sine) => (sine < 0 ? -1 : 1)) },
-      ],
-      children: tumbling(frames, unit, spin, turn, PETAL_COLORS, 'mapache-petal'),
-    });
-  });
+  return [halo, tree];
 }
 
 /** The desktop tumble's open, half and edge-on frames, one shown at a time; the open frame's rose carries `testID`. */
@@ -612,38 +561,48 @@ function tumbling(frames: (typeof PETAL_ART)[number], unit: number, spin: Animat
   ));
 }
 
-/** Far petals take on the violet of the night haze. */
-const DISTANT_COLORS = Object.fromEntries(Object.entries(PETAL_COLORS).map(([letter, color]) => [letter, mix(color, TOKYO.violet, 0.5)]));
+/** Far petals take on the violet of the night haze; the brighter ones less so. */
+const haze = (share: number) =>
+  Object.fromEntries(Object.entries(PETAL_COLORS).map(([letter, color]) => [letter, mix(color, TOKYO.violet, share)]));
+const DISTANT_COLORS = haze(0.5);
+const BRIGHT_COLORS = haze(0.25);
 
 /**
- * Two petals far behind the city, for depth: the smallest art at a fraction of the near petals' size, dim, violet
- * tinted, unlit, on the slowest clocks with a shorter drift and breeze. Drawn before the city, they sink behind the
- * skyline at `horizon` instead of reaching the street.
+ * Every petal falls far behind the city, for depth (5 on a phone, 7 on a wide screen), spread across the width: the
+ * smallest art, small, dim, violet tinted, unlit, on the slowest clocks with a short drift and breeze. One (phone) or
+ * two (wide) are a little larger, brighter and less tinted. Drawn before the city, they sink behind the skyline at
+ * `horizon` instead of reaching the street.
  */
-function distantPetals({ clocks, area }: Scene, horizon: number) {
-  const unit = 0.75 * Math.max(2, Math.round(Math.min(area.width, 600) / 130));
+function distantPetals({ clocks, area }: Scene, wide: boolean, horizon: number) {
+  const count = wide ? 7 : 5;
+  const brightest = wide ? [1, 5] : [2];
+  const base = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
   const frames = PETAL_ART[0];
   const [open] = frames;
-  const width = open.width * unit;
-  const height = open.height * unit;
   const drift = 0.4 * Math.min(area.height * 0.25, area.width * 0.45);
-  return range(2).map((k) => {
+  return range(count).map((k) => {
     const i = 10 + k;
-    const clock = clocks[[3, 4][k]];
-    const phase = (0.5 + k * 0.618 + 0.1 * noise(i, 93)) % 1;
+    const bright = brightest.includes(k);
+    const unit = (bright ? 0.9 : 0.75) * base;
+    const width = open.width * unit;
+    const height = open.height * unit;
+    const clock = clocks[[3, 4][k % 2]];
+    // Evenly spaced phases, shuffled across the width: a full 1/count of a fall apart, so they never drop together.
+    const phase = (((k * 3) % count) + 0.5) / count;
     const sway = between(i, 98, 2, 4) * unit;
     const spin = clocks[pick([0, 1, 2] as const, i, 95)];
     const turn = noise(i, 99);
+    const colors = bright ? BRIGHT_COLORS : DISTANT_COLORS;
     return piece(720 + k, {
-      x: sway + (area.width - width - drift - 2 * sway) * ((k + 0.25 + 0.5 * noise(i, 94)) / 2),
-      y: 0, width, height, color: DISTANT_COLORS.r, opacity: 0.3,
+      x: sway + (area.width - width - drift - 2 * sway) * ((k + 0.25 + 0.5 * noise(i, 94)) / count),
+      y: 0, width, height, color: colors.r, opacity: bright ? 0.55 : 0.3,
       transform: [
         { translateY: travel(clock, phase, 1, -2 * height, horizon) },
         { translateX: travel(clock, phase, 1, 0, (drift * horizon) / area.height) },
         { translateX: wave(clocks[pick([5, 6, 10] as const, i, 97)], noise(i, 100), sway) },
         { scaleX: stepped(spin, turn, TUMBLE_EDGES, (sine) => (sine < 0 ? -1 : 1)) },
       ],
-      children: tumbling(frames, unit, spin, turn, DISTANT_COLORS, 'mapache-far-petal'),
+      children: tumbling(frames, unit, spin, turn, colors, 'mapache-far-petal'),
     });
   });
 }
@@ -654,8 +613,8 @@ const CAR = 14;
 /**
  * Mapache Neon Tokyo: the desktop's Tokyo night city along the bottom (static layers), its windows switching in
  * warm and cool groups, humming vertical neon signs, blinking aircraft lights on the Skytree, Tokyo Tower and
- * spires, a train crossing the elevated track; the desktop's neon sakura with glowing blossoms, bright neon petals
- * falling with the wind from the left (two far ones sinking behind the city) and an occasional comet; on wide
+ * spires, a train crossing the elevated track; the desktop's neon sakura with glowing blossoms, small neon petals
+ * falling far behind the city with the wind from the left, one or two of them brighter, and an occasional comet; on wide
  * screens, the Mapache's silhouette on the ledge. The street line stands above the bottom bars
  * so the train stays in view. Nothing rises: the theme's generic particles stay in place (`stillParticles`).
  * Re-composed, not stretched, on wide screens. Within the shared animated element budget, on the shared clocks.
@@ -787,17 +746,16 @@ function mapache(scene: Scene) {
   });
 
   const wide = isWide(area);
-  const tree = sakura(scene, wide);
   // Far petals sink behind the city, a quarter of its band above the bottom, below the lowest mid block.
-  return [...distantPetals(scene, area.height - height * 0.25), back, ...tips, ...windows, ...signs, train, front, ...street, ...(wide ? [mapacheOnLedge(scene, city)] : []),
-    ...tree.layers, ...fallingPetals(scene, wide, tree.blossoms), ...comets];
+  return [...distantPetals(scene, wide, area.height - height * 0.25), back, ...tips, ...windows, ...signs, train, front, ...street, ...(wide ? mapacheOnLedge(scene, city) : []),
+    ...sakura(scene, wide), ...comets];
 }
 
 /**
  * Wide screens: the desktop's Mapache sits on the ledge in the bottom-right corner, its left edge some 78% across, seen
  * from behind and looking out over the city, as a static near-black silhouette some 12% of the screen tall at the
  * city's pixel size, with a faint neon rim where the city glow catches its top and left edges. It stands in front of
- * the street, so the train passes briefly behind it.
+ * the street, so the train passes briefly behind it. A tiny fallen rose lies on the ledge just left of it.
  */
 function mapacheOnLedge({ area, palette }: Scene, { unit, cols, floor, ledgeTop }: ReturnType<typeof tokyo>) {
   const art = raccoon(Math.min(44, Math.max(20, Math.round((area.height * 0.12) / unit))));
@@ -805,15 +763,30 @@ function mapacheOnLedge({ area, palette }: Scene, { unit, cols, floor, ledgeTop 
   const height = art.height * unit;
   const left = (Math.round(cols * 0.83) - Math.floor(art.width / 2)) * unit;
   const top = area.height - (floor - ledgeTop) * unit - height;
-  return (
+  const rose = ROSE.rows[0].length;
+  const roseHeight = ROSE.rows.length;
+  return [
     <View key="raccoon" testID="mapache-raccoon" pointerEvents="none" style={{ position: 'absolute', left, top, width, height }}>
       <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
         <Path testID="mapache-raccoon-body" d={art.body} fill={mix(palette.bg, '#000000', 0.5)} />
         <Path testID="mapache-raccoon-rim" d={art.rim} fill={TOKYO.pink} fillOpacity={0.3} />
       </Svg>
-    </View>
-  );
+    </View>,
+    <View key="rose" testID="mapache-rose" pointerEvents="none" style={{
+      position: 'absolute', left: left - (2 + rose) * unit, top: top + height - roseHeight * unit,
+      width: rose * unit, height: roseHeight * unit,
+    }}>
+      <Svg width={rose * unit} height={roseHeight * unit} viewBox={`0 0 ${rose} ${roseHeight}`}>
+        {Object.entries(ROSE_PATHS).map(([letter, d]) => <Path key={letter} d={d} fill={ROSE_COLORS[letter]} />)}
+      </Svg>
+    </View>,
+  ];
 }
+
+/** A fallen rose lying on its side: the bloom on the left, the stem flat along the ledge, one leaf. */
+const ROSE = { rows: ['.hr..l..', 'drrd.ll.', 'ddrsssss'] };
+const ROSE_PATHS = canopyPaths(ROSE).paths;
+const ROSE_COLORS: Record<string, string> = { r: NEON_PINK, h: TOKYO.pink, d: '#b0174f', s: '#1d4a44', l: '#2a6b5e' };
 
 /** `stillParticles`: this theme keeps that many generic particles, twinkling and swaying in place, never drifting up. */
 type Motif = { id: string; draw: (scene: Scene) => ReactNode[]; stillParticles?: number };
