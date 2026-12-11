@@ -173,8 +173,7 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
           allowFileAccessFromFileURLs={false}
           allowUniversalAccessFromFileURLs={false}
           mixedContentMode="never"
-          osdyLockdown
-          // iOS: a nonpersistent data store (Android's incognito would wipe the app-wide cookie jar; osdyLockdown covers it).
+          // iOS only: a nonpersistent data store. Android's incognito would wipe the app-wide cookie jar.
           incognito={Platform.OS === 'ios'}
           sharedCookiesEnabled={false}
           thirdPartyCookiesEnabled={false}

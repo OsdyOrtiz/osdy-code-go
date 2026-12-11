@@ -56,7 +56,7 @@ test('an html surface runs in a hardened WebView: one sandboxed relay, no files,
   expect(html).not.toContain('allow-same-origin');
   expect(props).toMatchObject({
     javaScriptEnabled: true, allowFileAccess: false, allowFileAccessFromFileURLs: false,
-    allowUniversalAccessFromFileURLs: false, osdyLockdown: true, sharedCookiesEnabled: false,
+    allowUniversalAccessFromFileURLs: false, sharedCookiesEnabled: false,
     thirdPartyCookiesEnabled: false, setSupportMultipleWindows: false, javaScriptCanOpenWindowsAutomatically: false,
     mixedContentMode: 'never', domStorageEnabled: false, cacheEnabled: false, geolocationEnabled: false,
     mediaCapturePermissionGrantType: 'deny', allowsLinkPreview: false, webviewDebuggingEnabled: false,
@@ -191,7 +191,7 @@ test('an event queued by an old WebView cannot reach its replacement', () => {
   expect(mockInjectJavaScript).not.toHaveBeenCalled();
 });
 
-test('only iOS asks for a nonpersistent data store; Android relies on osdyLockdown and keeps the shared cookie jar', () => {
+test('only iOS asks for a nonpersistent data store; Android keeps the shared cookie jar', () => {
   render();
   expect(web().props.incognito).toBe(false);
   const os = Platform.OS;
