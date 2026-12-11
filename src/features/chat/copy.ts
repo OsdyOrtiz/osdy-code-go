@@ -18,6 +18,17 @@ const copy = {
     imageOutdated: 'Actualiza Osdy Code Desktop para ver imágenes',
     closeImage: 'Cerrar imagen',
     diff: (added: number, removed: number) => `${added} añadidas, ${removed} quitadas`,
+    // Extension message cards (desktop session/view/cards.rs `custom_look`).
+    custom: {
+      agentAnswer: 'Respuesta del agente',
+      message: 'Mensaje',
+      agentMessage: (agent: string) => `Mensaje de ${agent}`,
+      monitor: 'Monitor',
+      backgroundJob: 'Trabajo en segundo plano',
+      reviewPreflight: 'Comprobación previa a la revisión',
+      explorationBudget: 'Presupuesto de exploración',
+      verificationReminder: 'Recordatorio de verificación',
+    },
   },
   en: {
     tools: {
@@ -35,6 +46,16 @@ const copy = {
     imageOutdated: 'Update Osdy Code Desktop to see images',
     closeImage: 'Close image',
     diff: (added: number, removed: number) => `${added} added, ${removed} removed`,
+    custom: {
+      agentAnswer: 'Agent answer',
+      message: 'Message',
+      agentMessage: (agent: string) => `${agent} message`,
+      monitor: 'Monitor',
+      backgroundJob: 'Background job',
+      reviewPreflight: 'Review preflight',
+      explorationBudget: 'Exploration budget',
+      verificationReminder: 'Verification reminder',
+    },
   },
 };
 

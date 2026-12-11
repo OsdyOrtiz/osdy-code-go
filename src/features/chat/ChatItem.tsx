@@ -6,6 +6,7 @@ import { alpha, mix } from '../../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { assistantParts } from './assistant';
 import { chatCopy } from './copy';
+import { customLook, toneColor, type CustomLook } from './custom';
 import { clipLines, type DiffLine } from './diff';
 import { ChatIcon } from './icons';
 import { ImageTiles, imageRefs, ToolImages } from './images/ChatImage';
@@ -39,8 +40,11 @@ function ItemBody({ item }: { item: Item }) {
       return <ShellCard command={item.command} output={item.output} status={item.status} />;
     case 'notice':
       return <NoticeCard severity={item.severity} text={item.text} />;
-    case 'message':
+    case 'message': {
+      const look = customLook(item.type, item.details);
+      if (look) return <CustomCard look={look} text={item.text} />;
       return <View style={[styles.card, styles.message]}><Markdown text={item.text} size={13} /></View>;
+    }
     default:
       return <Text style={styles.placeholder}>{strings.unsupportedItem}</Text>;
   }
@@ -168,6 +172,51 @@ function ShellCard({ command, output, status }: { command: string; output: strin
   );
 }
 
+/**
+ * An extension message as the desktop's custom card (session/view/cards.rs `render_custom`): folded to one quiet line
+ * (icon tinted for danger and warning, title, badge in its tone), a tap opens the card with its body; danger and warning tint its border.
+ */
+function CustomCard({ look, text }: { look: CustomLook; text: string }) {
+  const [open, setOpen] = useState(false);
+  const color = toneColor(look.tone);
+  const tinted = look.tone === 'danger' || look.tone === 'warning';
+  const label = [look.title, look.badge].filter(Boolean).join(' · ');
+  const row = (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }}
+      onPress={() => setOpen(!open)} style={({ pressed }) => [styles.line, styles.stepRow, pressed && styles.pressed]}>
+      {/* As the desktop's quiet step: only danger and warning tint the icon; the badge keeps the tone. */}
+      <ChatIcon name={look.icon} size={16} color={tinted ? color : colors.faint} />
+      <Text numberOfLines={1} style={[styles.quietTitle, styles.customTitle]}>{look.title}</Text>
+      {!!look.badge && <Text numberOfLines={1}
+        style={[styles.chip, { color, backgroundColor: mix(colors.surface, color, 0.16) }]}>{look.badge}</Text>}
+      <View style={styles.flex} />
+      <ChatIcon name={open ? 'chevron-up' : 'chevron-down'} size={12} color={colors.faint} />
+    </Pressable>
+  );
+  if (!open) return row;
+  return (
+    <View testID="custom-card" style={[styles.card, tinted && { borderColor: alpha(color, 0.35) }]}>
+      {row}
+      {!!text.trim() && <View style={styles.body}>
+        {look.body === 'markdown' ? <MarkdownHead text={text} /> :
+          <TextWell text={text} from={look.body} max={INPUT_LINES} plain={look.body === 'head'} />}
+      </View>}
+    </View>
+  );
+}
+
+/** A helper's Markdown answer: its first lines until shown in full. */
+function MarkdownHead({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  const clipped = useMemo(() => clipLines(text, INPUT_LINES, 'head'), [text]);
+  return (
+    <View>
+      <Markdown text={all ? text : clipped.shown} size={13} />
+      {clipped.hidden > 0 && <MoreLines hidden={clipped.hidden} open={all} from="head" onPress={() => setAll(!all)} />}
+    </View>
+  );
+}
+
 function MoreLines({ hidden, open, from, onPress }: { hidden: number; open: boolean; from: 'head' | 'tail'; onPress: () => void }) {
   const copy = chatCopy();
   const label = open ? copy.fewerLines : from === 'head' ? copy.moreLines(hidden) : copy.earlierLines(hidden);
@@ -179,14 +228,15 @@ function MoreLines({ hidden, open, from, onPress }: { hidden: number; open: bool
   );
 }
 
-function TextWell({ text, from, max }: { text: string; from: 'head' | 'tail'; max: number }) {
+/** A code well; `plain` drops the well for muted prose lines (a helper message's head). */
+function TextWell({ text, from, max, plain = false }: { text: string; from: 'head' | 'tail'; max: number; plain?: boolean }) {
   const [all, setAll] = useState(false);
   const clipped = useMemo(() => clipLines(text, max, from), [text, max, from]);
   const more = clipped.hidden > 0 && <MoreLines hidden={clipped.hidden} open={all} from={from} onPress={() => setAll(!all)} />;
   return (
-    <View style={styles.well}>
+    <View style={plain ? styles.plainWell : styles.well}>
       {from === 'tail' && more}
-      <Text selectable style={styles.code}>{all ? text.trimEnd() : clipped.shown}</Text>
+      <Text selectable style={plain ? styles.plainText : styles.code}>{all ? text.trimEnd() : clipped.shown}</Text>
       {from === 'head' && more}
     </View>
   );
@@ -274,6 +324,9 @@ const styles = themedStyles(() => ({
   footer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   footerText: { ...font.regular, fontSize: 12 },
   message: { padding: spacing.lg },
+  customTitle: { maxWidth: '60%' },
+  plainWell: { gap: spacing.xs },
+  plainText: { color: colors.muted, ...font.regular, fontSize: 13, lineHeight: 19 },
   notice: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   noticeText: { flex: 1, minWidth: 0, ...font.regular, fontSize: 12, lineHeight: 18 },
 }));

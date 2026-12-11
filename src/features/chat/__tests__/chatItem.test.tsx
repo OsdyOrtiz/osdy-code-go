@@ -77,6 +77,39 @@ test('a live thought is open; notices are full-width severity cards', () => {
   expect(flat(nodes('Text').find((node) => node.children.join('') === 'Careful')?.props.style).color).toBe(colors.warn);
 });
 
+test('a background job notice is one quiet line that opens onto the last 6 lines of its output', () => {
+  const output = Array.from({ length: 10 }, (_, n) => `log ${n}`).join('\n');
+  render({ kind: 'message', text: output, type: 'gentle-jobs.notice',
+    details: { gentleJobs: { label: 'API backend :5092', status: 'exited', exitCode: 134 } } });
+  expect(leafTexts()).toEqual(expect.arrayContaining(['API backend :5092', 'exit 134']));
+  expect(leafTexts().some((text) => text.includes('log'))).toBe(false);
+  const badge = nodes('Text').find((node) => node.children.join('') === 'exit 134');
+  expect(flat(badge?.props.style).color).toBe(colors.danger);
+  const label = 'API backend :5092 · exit 134';
+  expect(flat(nodes('Pressable').find((node) => node.props.accessibilityLabel === label)?.props.style({ pressed: false })).minHeight)
+    .toBe(44);
+
+  press(label);
+  const card = nodes('View').find((node) => node.props.testID === 'custom-card');
+  expect(flat(card?.props.style).borderColor).toBe(alpha(colors.danger, 0.35));
+  expect(leafTexts()).toContain(output.split('\n').slice(4).join('\n'));
+  expect(leafTexts()).not.toContain(output);
+  press('Mostrar 4 líneas anteriores');
+  expect(leafTexts()).toContain(output);
+});
+
+test('a helper message opens onto its first lines; a message without a type keeps its Markdown card', () => {
+  render({ kind: 'message', text: 'one\ntwo', type: 'gentle-agents.message', details: { gentleAgents: { agent: 'worker' } } });
+  press('Mensaje de worker');
+  expect(leafTexts()).toContain('one\ntwo');
+  expect(flat(nodes('View').find((node) => node.props.testID === 'custom-card')?.props.style).borderColor).toBe(colors.border);
+
+  render({ kind: 'message', text: 'plain **output**' });
+  expect(nodes('View').some((node) => node.props.testID === 'custom-card')).toBe(false);
+  expect(nodes('Pressable')).toHaveLength(0);
+  expect(leafTexts()).toEqual(expect.arrayContaining(['output']));
+});
+
 test('a Markdown image shows its alt text placeholder; unknown kinds keep the placeholder', () => {
   render({ kind: 'message', text: '![a chart](chart.png)' });
   expect(nodes('View').find((node) => node.props.accessibilityRole === 'image')?.props.accessibilityLabel).toBe('Imagen: a chart');
