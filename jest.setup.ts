@@ -17,4 +17,8 @@ jest.mock('react-native-svg', () => ({
   RadialGradient: 'RadialGradient',
   Rect: 'Rect',
   Stop: 'Stop',
+  SvgXml: 'SvgXml',
 }));
+
+// Suites with hand-built React Native mocks cannot load the WebView's native component.
+jest.mock('react-native-webview', () => ({ __esModule: true, default: 'WebView', WebView: 'WebView' }));

@@ -65,7 +65,11 @@ export type Request =
   | { id: string; method: 'list_previews'; params: { agentId: string } }
   | { id: string; method: 'open_preview'; params: { agentId: string; previewId: string } }
   /** Exactly one of `image` (an `ImageRef.id`) and `src` (a Markdown image's source); `offset` below the image's size. */
-  | { id: string; method: 'transcript_image'; params: { agentId: string; offset: number } & ({ image: string } | { src: string }) };
+  | { id: string; method: 'transcript_image'; params: { agentId: string; offset: number } & ({ image: string } | { src: string }) }
+  /** With `id`, only that surface (`not_found` "No surface <id>" when the conversation doesn't have it). */
+  | { id: string; method: 'genui_surfaces'; params: { agentId: string; id?: string } }
+  /** A user edit, sent as the desktop's `/gentle-ui:event`; `version` is the one the user edited. */
+  | { id: string; method: 'genui_event'; params: GenUiEventParams };
 
 export type Method = Request['method'];
 
@@ -143,6 +147,14 @@ export type Results = {
   open_preview: { url: string };
   /** Up to 524288 bytes of the image from `offset`, base64 in `data`; `total` is its size. Start over if `total` changes. */
   transcript_image: { data: string; offset: number; total: number; mime: string };
+  /** Every surface of the agent's conversation, as the desktop holds it now. */
+  genui_surfaces: { surfaces: Surface[] };
+  /**
+   * The extension's outcome within 15 s (else `not_ready`): `current` is the surface at its new version; a stale
+   * version, a surface no longer open or an invalid spec is `ok: false` with the reason (English). A Gentle Shell
+   * without the gentle-ui extension answers `unsupported`.
+   */
+  genui_event: { ok: true; current: Surface } | { ok: false; error: string };
 };
 
 // Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
@@ -496,6 +508,47 @@ export type Pal = {
   id: string; name: string; version: 1 | 2; sprite: string; pose: PalPose | (string & {}); row: number; frames: number[];
 };
 
+// Generative UI: osdy-code-desktop/docs/remote-protocol.md#generative-ui. A desktop without it answers
+// `genui_surfaces` and `genui_event` with `unknown_method` and sends no `ui` on items.
+export type SurfaceKind =
+  | 'diagram' | 'table' | 'form' | 'checklist' | 'kanban' | 'chart' | 'sequence' | 'erd' | 'state' | 'timeline' | 'html'
+  | 'review';
+
+/**
+ * A surface at its latest version. `spec` is the kind's normalized spec, null when `closed` or `truncated` (dropped to
+ * fit the frame: ask for it alone with `id`; still truncated alone, it is unavailable). `export` holds the desktop's
+ * drawings when the spec parses (SVG, in light colors: diagram, chart; Mermaid: diagram, sequence, erd, state,
+ * timeline); every export is dropped first when the list doesn't fit a frame.
+ */
+export type Surface = {
+  id: string;
+  version: number;
+  kind: SurfaceKind | (string & {});
+  title?: string;
+  spec: unknown;
+  closed?: boolean;
+  truncated?: boolean;
+  export?: { svg?: string; mermaid?: string };
+};
+
+/**
+ * Which surface a `gentle_ui` tool item belongs to, what the call did to it and the version its result holds. A running
+ * `show` has none yet (its id is known once its result arrives); a failed `update` or `close` keeps it without `version`.
+ */
+export type SurfaceAction = { id: string; action: 'show' | 'update' | 'close'; version?: number };
+
+/** `inserted`: a template the user inserted, a new surface that lives at that message. */
+export type SurfaceEventRef = { id: string; version: number; inserted?: true };
+
+/**
+ * `id` matches `^[a-z0-9][a-z0-9_-]{0,63}$`; `changes`: the kind's change records; `summary`: the lines the agent reads
+ * (a single string is one line), at most 16 KiB; `spec`: the whole edited spec; `note` at most 16 KiB.
+ */
+export type GenUiEventParams = {
+  agentId: string; id: string; version: number; changes: unknown[]; summary: string[] | string; spec: Record<string, unknown>;
+  note?: string;
+};
+
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 
 /** A restored tab not opened yet has `started: false` and no agents. */
@@ -569,10 +622,13 @@ export type Item = (
       durationMs?: number;
       /** The images in its result. */
       images?: ImageRef[];
+      /** Only on `gentle_ui` calls: the surface they show, update or close. */
+      ui?: SurfaceAction;
     }
   | { kind: 'shell'; command: string; output: string; status: ItemStatus }
   | { kind: 'notice'; severity: 'info' | 'warning' | 'error'; text: string }
   // `type`: the extension's message type (desktop docs/remote-protocol.md, Types); absent for command output.
   // `details`: only the fields the desktop's card shows, for the types it draws as a card.
-  | { kind: 'message'; text: string; type?: string; details?: unknown }
+  // `ui`: on `gentle-ui.event` messages, the surface and the version the message records.
+  | { kind: 'message'; text: string; type?: string; details?: unknown; ui?: SurfaceEventRef }
 ) & { truncated?: true };
