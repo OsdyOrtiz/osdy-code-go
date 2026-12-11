@@ -10,6 +10,8 @@ jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
   return { StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Linking: { openURL: jest.fn() } };
 });
+// These rendering tests do not access files; their React Native fixture cannot load native file bindings.
+jest.mock('expo-file-system', () => ({}));
 
 let root: Root;
 beforeEach(() => {

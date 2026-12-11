@@ -15,6 +15,8 @@ jest.mock('react-native', () => {
   };
 });
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+// The Markdown renderer imports image support, but these tests do not access native files.
+jest.mock('expo-file-system', () => ({}));
 
 const agentId = 'a3';
 const generation = 4;

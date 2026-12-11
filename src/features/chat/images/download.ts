@@ -1,3 +1,4 @@
+import { Directory, File, Paths } from 'expo-file-system';
 import { RemoteError, type Connection } from '../../../connection';
 import type { ImageRef } from '../../../protocol';
 // A `transcript_image` chunk has the shape of a `pal_sprite` one: `{data, offset, total, mime}`.
@@ -94,8 +95,6 @@ function pump() {
 }
 
 async function download(connection: Connection, generation: number, agentId: string, source: ImageSource): Promise<string> {
-  // Required on first use: suites with hand-built React Native mocks render the chat but can't load its bindings.
-  const { Directory, File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
   const dir = new Directory(Paths.cache, 'chat-images');
   const ref = 'image' in source ? source.image : undefined;
   if (ref) {

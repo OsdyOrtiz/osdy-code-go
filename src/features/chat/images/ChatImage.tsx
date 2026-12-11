@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View, type ImageLoadEvent } from 'react-native';
 import { RemoteError, type Connection } from '../../../connection';
 import type { ImageRef } from '../../../protocol';
@@ -37,8 +37,8 @@ function useImage(source: ImageSource): Loaded {
   const images = useContext(ImagesContext);
   const key = images && servable(source) ? `${images.generation}\n${imageKey(images.agentId, source)}` : undefined;
   const [state, setState] = useState<{ key: string; loaded: Loaded }>();
-  useEffect(() => {
-    if (!images || !key) return;
+  const load = useEffectEvent((key: string) => {
+    if (!images) return;
     let active = true;
     const { promise, release } = transcriptImage(images.connection, images.generation, images.agentId, source);
     promise.then(
@@ -48,7 +48,10 @@ function useImage(source: ImageSource): Loaded {
       },
     );
     return () => { active = false; release(); };
-    // The key names the source and where it comes from.
+  });
+  useEffect(() => {
+    // The key names the source and where it comes from, independent of object identity.
+    if (key) return load(key);
   }, [key]);
   if (!key) return { status: 'failed', outdated: false };
   return state?.key === key ? state.loaded : { status: 'loading' };

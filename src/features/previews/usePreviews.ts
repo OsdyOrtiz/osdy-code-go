@@ -18,28 +18,36 @@ export function usePreviews({ agentId, connection, generation }: {
 }) {
   const [list, setList] = useState<List>({ previews: [], loading: true });
   const [rows, setRows] = useState<Record<string, PreviewRow>>({});
+  const [scope, setScope] = useState({ agentId, connection, generation });
+  if (scope.agentId !== agentId || scope.connection !== connection || scope.generation !== generation) {
+    setScope({ agentId, connection, generation });
+    setRows({});
+    setList({ previews: list.previews, loading: true });
+  }
   const latest = useRef({ list: 0, epoch: 0 });
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(() => {
     const id = ++latest.current.list;
-    // The rows stay while the list reloads.
-    setList((current) => ({ previews: current.previews, loading: true }));
-    try {
-      const result = await connection.request('list_previews', { agentId }, { generation });
+    return connection.request('list_previews', { agentId }, { generation }).then((result) => {
       if (id !== latest.current.list) return;
       if (!isPreviews(result)) throw new RemoteError('bad_response');
       setList({ previews: result.previews, loading: false });
-    } catch (cause) {
+    }).catch((cause: unknown) => {
       if (id === latest.current.list) setList({ previews: [], loading: false, problem: previewProblem(cause, 'list') });
-    }
+    });
   }, [agentId, connection, generation]);
 
   useEffect(() => {
     const requests = latest.current;
-    setRows({});
-    void refresh();
+    void load();
     return () => { requests.list += 1; requests.epoch += 1; };
-  }, [refresh]);
+  }, [load]);
+
+  function refresh() {
+    // The rows stay while the list reloads.
+    setList((current) => ({ previews: current.previews, loading: true }));
+    return load();
+  }
 
   const busy = useRef(new Set<string>());
   async function open(preview: Preview) {
