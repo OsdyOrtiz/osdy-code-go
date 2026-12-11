@@ -28,9 +28,12 @@ const tabs = ['subagents', 'jobs', 'folders', 'git'] as const;
  * Right-side drawer for the agent's live activity, project folders and Git state.
  * `docked`: a column beside the chat, without scrim or slide, that keeps Android Back.
  */
-export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false }: {
+export function AgentPanel({
+  activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false,
+}: {
   activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
-  loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean; docked?: boolean;
+  loadJobOutput: LoadJobOutput;
+  onClose: () => void; reducedMotion: boolean; docked?: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
   const [tab, setTab] = useState<(typeof tabs)[number]>('subagents');

@@ -584,27 +584,26 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
   expect(marks().map(isCurrent)).toEqual([true, false]);
   act(() => root.render(<>{data.map((item: object, index: number) =>
     <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
-  const textStyle = (value: string) => nodes('Text').find((node) => node.children.join('') === value)?.props.style;
-  expect(nodes('View').some((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
+  const flatStyle = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  // The prompt is a right-aligned raised bubble.
+  expect(nodes('View').some((node) => flatStyle(node.props.style).maxWidth === '86%' &&
+    flatStyle(node.props.style).backgroundColor === colors.raised &&
     node.queryAll((child) => child.props.accessibilityLabel === strings.userMessage(items[0].text!)).length === 1)).toBe(true);
-  const leftBubble = (value: string) => nodes('View').find((node) =>
-    [node.props.style].flat().some((style) => style?.alignSelf === 'flex-start' && style?.maxWidth === '86%' &&
-      style?.backgroundColor === '#262849') &&
-    node.queryAll((child) => child.type === 'Text' && child.children.join('') === value).length === 1);
-  expect(leftBubble('Reading it now')).toBeDefined();
-  expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(0);
-  expect(texts()).not.toContain('Generando respuesta…');
-  expect(leftBubble('Reply')).toBeDefined();
-  expect(leftBubble('Read')).toBeUndefined();
-  expect(leftBubble(strings.shell)).toBeUndefined();
-  expect(texts()).toEqual(expect.arrayContaining(['Reading it now', 'Read', 'src/a.ts', strings.durationMs(240),
-    'npm test', 'Testing…', strings.unsupportedItem]));
-  expect(texts()).toEqual(expect.arrayContaining((['error', 'warning', 'info'] as const)
-    .map((severity) => `${strings.severity[severity]}: Transcript ${severity}`)));
+  // A streaming answer waits for its end; its error is an error notice card.
+  expect(texts()).not.toContain('Reading it now');
+  const noticeCards = nodes('View').filter((node) => node.props.testID === 'notice-card');
+  expect(noticeCards.map((node) => node.props.accessibilityLabel).sort()).toEqual([
+    `${strings.severity.error}: Assistant error`,
+    ...(['info', 'warning', 'error'] as const).map((severity) => `${strings.severity[severity]}: Transcript ${severity}`),
+  ].sort());
+  expect(flatStyle(nodes('Text').find((node) => node.children.join('') === 'Assistant error')?.props.style).color)
+    .toBe(colors.danger);
+  // The tool is a quiet step with its desktop summary; the shell is a card with its command and output.
+  expect(texts()).toEqual(expect.arrayContaining(['Leer', 'src/a.ts', 'typescript', strings.durationMs(240),
+    'npm test', 'Testing…', 'Reply', strings.unsupportedItem]));
   expect(texts()).not.toContain('Some text');
-  press(['Read', strings.itemStatus.done, strings.durationMs(240)].join(' · '));
+  press(['Leer', 'src/a.ts', 'typescript', strings.itemStatus.done, strings.durationMs(240)].join(' · '));
   expect(texts()).toContain('Some text');
-  expect(Object.assign({}, ...[textStyle('Assistant error')].flat()).backgroundColor).toMatch(/^#[\da-f]{6}$/i);
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
     ['unsubscribe', { agentId: agent.id }, { generation }]]);
 });
@@ -1230,20 +1229,42 @@ test('the connecting screen uses the pairing sky and a gradient progress sweep',
   expect(nodes('View').find(({ props }) => props.accessibilityRole === 'progressbar')).toBeDefined();
 });
 
-test('only the written answer is a bubble; an answer with only thinking shows no bubble', () => {
+test('a finished answer is unboxed Markdown; finished thoughts fold and open on a tap', () => {
   renderAgent();
   const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
   const items = [
     { kind: 'assistant', blocks: [{ type: 'thinking', text: 'pensando' }], streaming: false },
-    { kind: 'assistant', blocks: [{ type: 'thinking', text: 'más' }, { type: 'text', text: 'Respuesta' }], streaming: false },
+    { kind: 'assistant', blocks: [{ type: 'thinking', text: 'más' },
+      { type: 'text', text: '## Hecho\n\nRespuesta con `code`\n\n```ts\nconst a = 1;\n```' }], streaming: false },
   ];
   act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
   const { renderItem } = nodes('FlatList')[0].props;
   act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
-  const bubbles = nodes('View').filter((node) => node.props.testID === 'assistant-bubble');
-  expect(bubbles).toHaveLength(1);
-  expect(bubbles[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Respuesta']);
+  const answers = nodes('View').filter((node) => node.props.testID === 'assistant-answer');
+  expect(answers).toHaveLength(1);
+  expect(answers[0].props.style).toBeUndefined();
+  // Leaf texts: the heading, the paragraph's inline code, the code card's chip and body.
+  expect(answers[0].queryAll((node) => node.type === 'Text' && node.children.every((child) => typeof child === 'string'))
+    .map((node) => node.children.join(''))).toEqual(['Hecho', 'code', 'Ts', 'const a = 1;']);
+  expect(nodes('View').filter((node) => node.props.testID === 'markdown-code-card')).toHaveLength(1);
   expect(texts().filter((text) => text === strings.thought)).toHaveLength(2);
+  expect(texts()).not.toContain('pensando');
+  act(() => { nodes('Pressable').find((node) => node.props.accessibilityLabel === strings.thought)?.props.onPress(); });
+  expect(texts()).toContain('pensando');
+});
+
+test('while the newest answer streams the working row shows instead of its text, which appears when it ends', () => {
+  renderAgent(other);
+  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const answer = (streaming: boolean) => ({ kind: 'assistant', blocks: [{ type: 'text', text: 'Casi listo' }], streaming });
+  act(() => receive({ event: 'snapshot', data: { agentId: other.id, epoch: 1, omitted: 0, items: [answer(true)] } }));
+  const list = () => nodes('FlatList')[0].props;
+  expect(list().ListHeaderComponent).toBeDefined();
+  act(() => receive({ event: 'patch', data: { agentId: other.id, epoch: 1, from: 0, running: false, items: [answer(false)] } }));
+  expect(list().ListHeaderComponent).toBeUndefined();
+  const { renderItem, data } = list();
+  act(() => root.render(<>{renderItem({ item: data[0], index: 0 })}</>));
+  expect(texts()).toContain('Casi listo');
 });
 
 test('at 330 dp the full composer shows right away, with no capsule to expand', () => {
@@ -1254,7 +1275,7 @@ test('at 330 dp the full composer shows right away, with no capsule to expand', 
   expect(nodes('View').some((node) => node.props.testID === 'composer-bar')).toBe(true);
 });
 
-test('the user and answer bubbles and tool tiles are solid palette colors; the transcript around them stays transparent', () => {
+test('the user bubble and the cards use theme roles; the answer and the transcript around them stay transparent', () => {
   renderAgent();
   const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
   const items = [
@@ -1271,16 +1292,15 @@ test('the user and answer bubbles and tool tiles are solid palette colors; the t
   expect(flat(list.parent?.props.style).backgroundColor).toBeUndefined();
   const { renderItem } = list.props;
   act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
-  const bubbleOf = (label: string) => nodes('View').find((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
-    node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length === 1);
-  const style = (label: string) => Object.assign({}, ...[bubbleOf(label)?.props.style].flat().filter(Boolean));
-  // Opaque blends of today's tints over the window, so particles and motifs never show through a card.
-  expect(style('Mi pedido')).toMatchObject({ alignSelf: 'flex-end', backgroundColor: '#443964', borderColor: 'rgba(187,154,247,0.6)' });
-  expect(style('Respuesta')).toMatchObject({ alignSelf: 'flex-start', backgroundColor: '#262849', borderColor: 'rgba(122,162,247,0.32)' });
-  const shell = nodes('View').find((node) => [node.props.style].flat().some((style) => style?.borderRadius === 14));
+  const holder = (label: string) => nodes('View').find((node) => flat(node.props.style).backgroundColor !== undefined &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length > 0 &&
+    !node.queryAll((child) => child !== node && child.type === 'View' && flat(child.props.style).backgroundColor !== undefined &&
+      child.queryAll((text) => text.type === 'Text' && text.children.join('') === label).length > 0).length);
+  expect(flat(holder('Mi pedido')?.props.style)).toMatchObject({ backgroundColor: colors.raised, maxWidth: '86%' });
+  expect(holder('Respuesta')).toBeUndefined();
+  const shell = nodes('View').find((node) => node.props.testID === 'shell-card');
   expect(flat(shell?.props.style).backgroundColor).toBe(colors.surface);
-  const tile = nodes('View').find((node) => [node.props.style].flat().some((style) => style?.borderRadius === 7));
-  expect(flat(tile?.props.style).backgroundColor).toMatch(/^#[0-9a-f]{6}$/);
+  expect(flat(holder('ls')?.props.style).backgroundColor).toBe(colors.well);
 });
 
 test('the chat hides the bottom menu; the shell tabs keep it', async () => {

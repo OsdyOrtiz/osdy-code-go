@@ -25,6 +25,8 @@ export type Request =
   | { id: string; method: 'subscribe'; params: { agentId: string } }
   | { id: string; method: 'unsubscribe'; params: { agentId: string } }
   | { id: string; method: 'get_job_output'; params: { agentId: string; jobId: string } }
+  // Stops one of the agent's background jobs; its end arrives in `activity.jobs`.
+  | { id: string; method: 'cancel_job'; params: { agentId: string; jobId: string } }
   /** `attachments`: finished upload ids, distinct, at most 8; absent sends none. */
   | { id: string; method: 'prompt'; params: { agentId: string; text: string; attachments?: string[] } }
   | { id: string; method: 'stop'; params: { agentId: string } }
@@ -54,7 +56,20 @@ export type Request =
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
   | { id: string; method: 'upload_chunk'; params: { uploadId: string; offset: number; data: string } }
   | { id: string; method: 'upload_end'; params: { uploadId: string } }
-  | { id: string; method: 'upload_cancel'; params: { uploadId: string } };
+  | { id: string; method: 'upload_cancel'; params: { uploadId: string } }
+  | { id: string; method: 'engram_memories'; params: EngramMemoriesParams }
+  /** `id`: a positive integer, a `Memory.id`. */
+  | { id: string; method: 'engram_memory'; params: { agentId: string; id: number } }
+  | { id: string; method: 'engram_sync'; params: { agentId: string } }
+  | { id: string; method: 'engram_unignore'; params: { agentId: string } }
+  | { id: string; method: 'list_previews'; params: { agentId: string } }
+  | { id: string; method: 'open_preview'; params: { agentId: string; previewId: string } }
+  /** Exactly one of `image` (an `ImageRef.id`) and `src` (a Markdown image's source); `offset` below the image's size. */
+  | { id: string; method: 'transcript_image'; params: { agentId: string; offset: number } & ({ image: string } | { src: string }) }
+  /** With `id`, only that surface (`not_found` "No surface <id>" when the conversation doesn't have it). */
+  | { id: string; method: 'genui_surfaces'; params: { agentId: string; id?: string } }
+  /** A user edit, sent as the desktop's `/gentle-ui:event`; `version` is the one the user edited. */
+  | { id: string; method: 'genui_event'; params: GenUiEventParams };
 
 export type Method = Request['method'];
 
@@ -78,6 +93,7 @@ export type Results = {
   unsubscribe: Record<string, never>;
   /** Last 20 lines / 16 KiB; `truncated` is present only if the output was cut. */
   get_job_output: { output: string; truncated?: true };
+  cancel_job: Record<string, never>;
   prompt: Record<string, never>;
   stop: Record<string, never>;
   answer: Record<string, never>;
@@ -119,6 +135,26 @@ export type Results = {
   /** How the desktop will send it, and the name it stored (may differ from the phone's). */
   upload_end: { kind: 'image' | 'file'; name: string; size: number };
   upload_cancel: Record<string, never>;
+  /** `project`: the agent's Engram project, null when Engram doesn't know its folder. */
+  engram_memories: { project: string | null; items: Memory[]; more?: true };
+  /** With `content`. */
+  engram_memory: Memory;
+  engram_sync: SyncDone;
+  engram_unignore: SyncDone;
+  /** Newest first, at most 16; `[]` when the agent printed no dev-server URL. */
+  list_previews: { previews: Preview[] };
+  /** A one-time login URL to the desktop's proxy (2 minutes): open it at once, never keep or reuse it. */
+  open_preview: { url: string };
+  /** Up to 524288 bytes of the image from `offset`, base64 in `data`; `total` is its size. Start over if `total` changes. */
+  transcript_image: { data: string; offset: number; total: number; mime: string };
+  /** Every surface of the agent's conversation, as the desktop holds it now. */
+  genui_surfaces: { surfaces: Surface[] };
+  /**
+   * The extension's outcome within 15 s (else `not_ready`): `current` is the surface at its new version; a stale
+   * version, a surface no longer open or an invalid spec is `ok: false` with the reason (English). A Gentle Shell
+   * without the gentle-ui extension answers `unsupported`.
+   */
+  genui_event: { ok: true; current: Surface } | { ok: false; error: string };
 };
 
 // Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
@@ -424,6 +460,42 @@ export type ProfileActionResult = {
   export?: { fileName: string; text: string };
 };
 
+// Engram: osdy-code-desktop/docs/remote-protocol.md#engram and #types (Memory, SyncDone): the desktop's Memory screen
+// for an agent's folder. A desktop without them answers `unknown_method`; `not_ready` carries the screen's message.
+export type EngramScope = 'project' | 'all';
+
+/**
+ * `query`: at most 512 UTF-8 bytes, trimmed; empty or absent browses the newest `limit` (1–1000, default 60) and sets
+ * `more` when Engram holds more. A query searches: at most 40 matches, never `more`.
+ */
+export type EngramMemoriesParams = { agentId: string; scope: EngramScope; query?: string; limit?: number };
+
+/** A list row; `engram_memory` adds `content` (16 KiB at most, `truncated` when cut). */
+export type Memory = {
+  id: number;
+  type: string;
+  title: string;
+  project?: string;
+  scope?: string;
+  topicKey?: string;
+  revisionCount: number;
+  createdAt: string;
+  updatedAt: string;
+  content?: string;
+  truncated?: true;
+};
+
+/**
+ * The Memory screen's strip. After `engram_sync`, `ignored` is the warning that git ignores `.engram/` (shown with
+ * Stop ignoring); after `engram_unignore`, the rule that still ignores it.
+ */
+export type SyncDone = { ok: boolean; message: string; ignored?: string };
+
+// Previews: osdy-code-desktop/docs/remote-protocol.md#previews. A desktop without them answers `unknown_method`;
+// `not_found` for an unknown agent or preview, `not_ready` ("The dev server is not running") when it doesn't answer.
+/** A loopback `http` URL the agent's tool output printed; `id` is opaque and stable per origin. */
+export type Preview = { id: string; url: string };
+
 // Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal). Read-only; a desktop without it never sends
 // `pal` and answers `pal_sprite` with `unknown_method`.
 export type PalPose = 'idle' | 'running' | 'waiting' | 'review' | 'jumping' | 'failed';
@@ -434,6 +506,47 @@ export type PalPose = 'idle' | 'running' | 'waiting' | 'review' | 'jumping' | 'f
  */
 export type Pal = {
   id: string; name: string; version: 1 | 2; sprite: string; pose: PalPose | (string & {}); row: number; frames: number[];
+};
+
+// Generative UI: osdy-code-desktop/docs/remote-protocol.md#generative-ui. A desktop without it answers
+// `genui_surfaces` and `genui_event` with `unknown_method` and sends no `ui` on items.
+export type SurfaceKind =
+  | 'diagram' | 'table' | 'form' | 'checklist' | 'kanban' | 'chart' | 'sequence' | 'erd' | 'state' | 'timeline' | 'html'
+  | 'review';
+
+/**
+ * A surface at its latest version. `spec` is the kind's normalized spec, null when `closed` or `truncated` (dropped to
+ * fit the frame: ask for it alone with `id`; still truncated alone, it is unavailable). `export` holds the desktop's
+ * drawings when the spec parses (SVG, in light colors: diagram, chart; Mermaid: diagram, sequence, erd, state,
+ * timeline); every export is dropped first when the list doesn't fit a frame.
+ */
+export type Surface = {
+  id: string;
+  version: number;
+  kind: SurfaceKind | (string & {});
+  title?: string;
+  spec: unknown;
+  closed?: boolean;
+  truncated?: boolean;
+  export?: { svg?: string; mermaid?: string };
+};
+
+/**
+ * Which surface a `gentle_ui` tool item belongs to, what the call did to it and the version its result holds. A running
+ * `show` has none yet (its id is known once its result arrives); a failed `update` or `close` keeps it without `version`.
+ */
+export type SurfaceAction = { id: string; action: 'show' | 'update' | 'close'; version?: number };
+
+/** `inserted`: a template the user inserted, a new surface that lives at that message. */
+export type SurfaceEventRef = { id: string; version: number; inserted?: true };
+
+/**
+ * `id` matches `^[a-z0-9][a-z0-9_-]{0,63}$`; `changes`: the kind's change records; `summary`: the lines the agent reads
+ * (a single string is one line), at most 16 KiB; `spec`: the whole edited spec; `note` at most 16 KiB.
+ */
+export type GenUiEventParams = {
+  agentId: string; id: string; version: number; changes: unknown[]; summary: string[] | string; spec: Record<string, unknown>;
+  note?: string;
 };
 
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
@@ -483,9 +596,15 @@ export type Dialog =
 
 export type ItemStatus = 'running' | 'done' | 'failed';
 
-/** One conversation row. Any text over 16 KiB is cut and the item gets `truncated: true`. */
+/** An image of a `user` or `tool` item: `id` is the SHA-256 of its bytes (lowercase hex), `size` its byte count. */
+export type ImageRef = { id: string; mime: string; size: number };
+
+/**
+ * One conversation row. Any text over 16 KiB is cut and the item gets `truncated: true`, as does an item with more
+ * than 8 images (it keeps the first 8).
+ */
 export type Item = (
-  | { kind: 'user'; text: string }
+  | { kind: 'user'; text: string; images?: ImageRef[] }
   | {
       kind: 'assistant';
       blocks: { type: 'text' | 'thinking'; text: string }[];
@@ -501,8 +620,15 @@ export type Item = (
       status: ItemStatus;
       output: string;
       durationMs?: number;
+      /** The images in its result. */
+      images?: ImageRef[];
+      /** Only on `gentle_ui` calls: the surface they show, update or close. */
+      ui?: SurfaceAction;
     }
   | { kind: 'shell'; command: string; output: string; status: ItemStatus }
   | { kind: 'notice'; severity: 'info' | 'warning' | 'error'; text: string }
-  | { kind: 'message'; text: string }
+  // `type`: the extension's message type (desktop docs/remote-protocol.md, Types); absent for command output.
+  // `details`: only the fields the desktop's card shows, for the types it draws as a card.
+  // `ui`: on `gentle-ui.event` messages, the surface and the version the message records.
+  | { kind: 'message'; text: string; type?: string; details?: unknown; ui?: SurfaceEventRef }
 ) & { truncated?: true };
