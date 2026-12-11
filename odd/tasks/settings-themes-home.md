@@ -33,6 +33,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S26** (user, L18): "reduci un poco la cantidad de petalos que caen y la frecuencia del cometa" — Mapache: somewhat fewer falling petals and comets appear less often.
 - **S27** (user, L19/L20): "en el incio tambien hay titulos que se pueden confundir debido al fodno" + "quita la referencia del mapache, y baja un piquito la ciudad" — Inicio section titles stay readable over the scene (glass pill); the raccoon nod (S25) is removed; the city goes back to its original height before S24 (L23: "como estaba al principio"); S24 reverted.
 - **S28** (user, L24): "reduci mas la contidad de petalos y que llegeun hasta el final de la pantalla" — Mapache: fewer petals (7 phone, 9 wide) and each petal reaches the bottom edge on screen (the diagonal no longer carries it off the left side first).
+- **S29** (user, L25): "no me termina de gustar el giro que hacen, podrias imitar el mismo petalo de la version desktop" — Mapache petals move (turn/flutter/sway) like the desktop Mapache scene's petals, keeping S28 (7/9 petals, reach the bottom).
 
 ## Tasks
 
@@ -56,6 +57,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T16 | S22 | worker — Inicio in the new design over the scene | 06d37c7 |
 | T17 | S23 S24 S26 S27 (S25 cancelled) | worker — petals direction, higher city, raccoon nod | 1a278bd |
 | T18 | S27 | inline — Inicio section titles on a glass pill | 5d6ce1e |
+| T19 | S29 | worker — petal motion like the desktop | 5db354d |
 
 ## Log
 
@@ -83,3 +85,5 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L22** (parent): T17 committed (1a278bd); raccoon removed, city at the S24 height; typecheck OK, 506/506 tests.
 - **L23** (user): "no antes de subirla o sea como estaba al principio" — city back to its pre-S24 height (street at the bottom edge).
 - **L24** (user): "reduci mas la contidad de petalos y que llegeun hasta el final de la pantalla"
+- **L25** (user): "no me termina de gustar el giro que hacen, podrias imitar el mismo petalo de la version desktop"
+- **L26** (parent): T19 committed (5db354d): no rotation; stepped 3-frame tumble with mirror like desktop drawPetals; depth speeds 1:1.8:3.1; opacity 0.45/0.7/0.95, only near petals glow. 504/504 tests.
