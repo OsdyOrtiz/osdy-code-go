@@ -565,7 +565,8 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
   const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
   // A gentle diagonal that never carries a petal off the left edge before it reaches the bottom.
   const drift = Math.min(area.height * 0.25, area.width * 0.45);
-  return range(wide ? 9 : 7).map((i) => {
+  const count = wide ? 5 : 4;
+  return range(count).map((i) => {
     const depth = noise(i, 91);
     const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
     const frames = PETAL_ART[tier];
@@ -586,7 +587,9 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
     const turn = noise(i, 99);
     return piece(700 + i, {
       // From the canopy's side, far enough right that the whole fall and sway stay on screen down to the bottom edge.
-      x: source ? Math.max(source.x, drift + sway + width) : between(i, 94, drift + sway + width, area.width - width),
+      // One slot per petal across the width, so a few petals still cover the whole screen.
+      x: source ? Math.max(source.x, drift + sway + width)
+        : drift + sway + width + (area.width - 2 * width - drift - sway) * ((i + 0.15 + 0.7 * noise(i, 94)) / count),
       y: 0, width, height, color: TOKYO.rose, glow: tier === 2 ? 6.5 * unit : undefined,
       opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
       transform: [

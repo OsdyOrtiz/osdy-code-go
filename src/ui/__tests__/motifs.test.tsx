@@ -211,7 +211,7 @@ test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling 
   show('Mapache Neon Tokyo', 390, 850);
   const petals = holding('mapache-petal');
   // A light fall: seven on a phone.
-  expect(petals).toHaveLength(7);
+  expect(petals).toHaveLength(4);
   for (const petal of petals) {
     const { style } = petal.props;
     // The desktop tumble never rotates the petal: it swaps the open, half and edge-on frames, mirrored on the far side.
@@ -285,8 +285,12 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
   // Petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
-  expect(wide.petalsX.length).toBeLessThanOrEqual(9);
+  expect(wide.petalsX).toHaveLength(5);
   expect(Math.max(...wide.petalsX)).toBeGreaterThan(880 * 0.6);
+  // Spread over the whole unfolded width, not just one half.
+  const starts = [...wide.petalsX].sort((a, b) => a - b);
+  expect(starts[1] - starts[0]).toBeGreaterThan(880 / 10);
+  expect(starts.at(-1)! - starts[0]).toBeGreaterThan(880 * 0.4);
   for (const { budget } of [phone, wide]) expect(budget).toBeLessThanOrEqual(70);
 });
 
