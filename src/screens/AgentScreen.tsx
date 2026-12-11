@@ -407,7 +407,7 @@ export function AgentScreen({
       {memoryOpen && <EngramSheet key={`${agentId}:${generation}`} agentId={agentId} connection={connection}
         generation={generation} onClose={() => setMemoryOpen(false)} />}
       {previewsOpen && <PreviewsSheet key={`${agentId}:${generation}`} agentId={agentId} connection={connection}
-        generation={generation} onClose={() => setPreviewsOpen(false)} />}
+        generation={generation} activity={activity} onClose={() => setPreviewsOpen(false)} />}
       {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>

@@ -38,3 +38,13 @@ export function previewProblem(cause: unknown, during: 'list' | 'open'): Problem
   if (code === 'not_found') return { text: during === 'list' ? t.agentMissing : t.previewMissing };
   return { text: during === 'list' ? t.loadFailed : t.openFailed };
 }
+
+/** `cancel_job`: an agent without Gentle Shell's cancel and an old desktop get the phone's lines, the rest the desktop's. */
+export function jobProblem(cause: unknown): Problem {
+  const t = previewsCopy();
+  const code = cause instanceof RemoteError ? cause.code : undefined;
+  if (code === 'unknown_method') return 'outdated';
+  if (code === 'unsupported') return { text: t.stopUnsupported };
+  if (cause instanceof Error && cause.message && cause.message !== code) return { text: cause.message };
+  return { text: t.stopFailed };
+}

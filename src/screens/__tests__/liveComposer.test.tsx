@@ -417,6 +417,27 @@ test('the previews button beside the agent panel button opens the dev-server pre
   expect(sentAfterSubscribe()).toEqual([expect.objectContaining({ method: 'list_previews', params: { agentId } })]);
 });
 
+test('the previews sheet lists the agent\'s running background jobs from activity and stops one', async () => {
+  const activity: Activity = { subagents: [], todos: [], jobs: [
+    { id: 'job-1', label: 'API backend :5092', status: 'running', startedAt: NOW - 65_000 },
+    { id: 'job-2', label: 'old build', status: 'exited', exitCode: 0 },
+  ] };
+  snapshot({ composer: realComposer, activity });
+  press('Vistas previas');
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Trabajos en segundo plano', 'API backend :5092', '1:05', 'Detener']));
+  expect(sheetTexts()).not.toContain('old build');
+  press('Detener API backend :5092');
+  expect(sentAfterSubscribe()).toEqual([
+    expect.objectContaining({ method: 'list_previews', params: { agentId } }),
+    expect.objectContaining({ method: 'cancel_job', params: { agentId, jobId: 'job-1' } }),
+  ]);
+  await reply(sentAfterSubscribe()[1].id, { result: {} });
+  expect(sheetTexts()).toContain('Deteniendo…');
+  patch({ activity: { ...activity, jobs: [{ ...activity.jobs[0], status: 'exited', exitCode: 137 }] } });
+  expect(sheetTexts()).not.toContain('API backend :5092');
+  expect(sheetTexts()).toContain('Sin trabajos corriendo.');
+});
+
 test('the Memory button right of the workspace button opens the agent\'s Engram sheet; closing it keeps the chat', async () => {
   snapshot({ composer: realComposer });
   expect(barButtons().slice(-2)).toEqual(['Consumo: 42%', 'Enviar']);
