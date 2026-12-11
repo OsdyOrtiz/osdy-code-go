@@ -24,6 +24,8 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S17** (user, L12): "me gusta la idea de la ciudad auqn no soy tan fan de los corazones, el cielo te quedo super, auque la ciudad no se, mira el theme de mapache en osdy code desktop toma referencia de alli sin llevar tal cual" — Mapache Neon Tokyo: remove the rising hearts; keep the sky (motes, comets, glow) as is; redesign the city taking the desktop's Mapache Neon Tokyo scene (`osdy-code-desktop/crates/app/themes/examples/mapache-neon-tokyo.json` `sceneCode`) as reference, not a literal copy.
 - **S18** (user, L13): "te esta quedando hermoso el theme de mapache solo que yo quitaria las particulas hacia arriba en este caso y meteria el sakura que tenemos en osdy desktop y los petalos neones brillantes cayendo" — Mapache Neon Tokyo: no particles moving upward (rising motes / upward-drifting generic particles); add the sakura from the desktop's Mapache scene and bright neon petals falling.
 - **S19** (user, L13): "quiero que se traduzca mejor cuando el fold este con la pantalla extendida" — the Mapache scene (city, sakura, petals, sky) adapts well to the unfolded wide screen (composition re-laid for wide/near-square layouts, not just stretched or sparse).
+- **S20** (user, L15): "cuando abro el celular pierdo detalle de la ciudad y la animacion del tren, en lugar de hacerle ese zoom podriamos extender la ciudad" — on the unfolded screen the Mapache city keeps the phone's pixel detail and the train animation; the city extends across the extra width (more buildings, same scale) instead of zooming.
+- **S21** (user, L15): "me gusta el cerezo pero hay pantallas donde dificulta la lectura de los titulos, y hay pantallas como en las de sesiones donde el fondo dificulta tambien la lectura del contenido de la pantalla , quisiera econtrar un punto donde sin sacrificar lo bonito que esta tambien sea funcional" — keep the sakura and the scene, but titles and content stay readable on every screen (e.g. Sesiones/Historial content, screen titles): balance decoration vs legibility.
 
 ## Tasks
 
@@ -43,6 +45,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T12 | S14 | worker (after T10) — special Mapache Neon Tokyo scene || 7c2a3ff |
 | T13 | S15 S16 | worker — Ajustes as a list with sub-screens + animation bar || 611011b |
 | T14 | S17 S18 S19 | worker — Mapache city redesign from the desktop reference, no hearts; sakura + neon petals, no upward particles, unfolded layout || 7cababf |
+| T15 | S20 S21 | worker — wide city keeps detail + train; readability balance | 1e94aaa |
 
 ## Log
 
@@ -60,3 +63,5 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L12** (user): "me gusta la idea de la ciudad auqn no soy tan fan de los corazones, el cielo te quedo super, auque la ciudad no se, mira el theme de mapache en osdy code desktop toma referencia de alli sin llevar tal cual"
 - **L13** (user): "te esta quedando hermoso el theme de mapache solo que yo quitaria las particulas hacia arriba en este caso y meteria el sakura que tenemos en osdy desktop y los petalos neones brillantes cayendo.. y quiero que se traduzca mejor cuando el fold este con la pantalla extendida"
 - **L14** (parent): T9–T14 integrated and committed; typecheck OK, 497/497 tests. Not yet seen on the Fold inner screen.
+- **L15** (user): "solo tengo una qyeja cuando abro el celular pierdo detalle de la  ciudad y la animacion del tren, en lugar de hacerle ese zoom podriamos extender la ciudad , me gusta el cerezo pero hay pantallas donde dificulta la lectura de los titulos, y hay pantallas como en las de sesiones donde el fondo dificulta tambien la lectura del contenido de la pantalla , quisiera econtrar un punto donde sin sacrificar lo bonito que esta tambien sea funcional"
+- **L16** (parent): T15 committed; 500/500 tests. Approach: top sakura to the top-right (titles are left), wide bottom canopy behind the street so the train crosses the full width, city pixel capped at 4, solid Sesiones rows, shared text halo for text on the scene. Inicio still draws its own opaque PairingSky over the global scene.
