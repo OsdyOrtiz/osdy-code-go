@@ -134,8 +134,10 @@ export function parseHtmlSpec(spec: unknown): Parsed<HtmlSpec> {
   let data: Json = {};
   if (isRecord(spec.data)) data = spec.data;
   else if (spec.data !== undefined && spec.data !== null) errors.push('spec.data must be an object');
-  return errors.length ? { ok: false, errors } :
-    { ok: true, value: { html, ...(height !== undefined && { height }), csp: csp.ok ? csp.value : emptyCsp(), data } };
+  // Declared frame origins are checked but not honored on the phone: a remote frame could replace the page and
+  // inherit the relay's trust (frame-src stays 'none').
+  return errors.length ? { ok: false, errors } : { ok: true, value: {
+    html, ...(height !== undefined && { height }), csp: csp.ok ? { ...csp.value, frames: [] } : emptyCsp(), data } };
 }
 
 /** Whether a parse failure is only the page being over {@link MAX_HTML}. */

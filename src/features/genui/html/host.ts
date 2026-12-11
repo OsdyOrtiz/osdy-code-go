@@ -15,6 +15,14 @@ export const CARD_MAX_HEIGHT = 900;
 export const CARD_START_HEIGHT = 320;
 /** Model context is sent once the page stops changing it for this long. */
 export const CONTEXT_QUIET_MS = 800;
+/** At most this many messages from one page per {@link INBOUND_WINDOW_MS}; the rest are dropped unanswered. */
+export const INBOUND_LIMIT = 40;
+export const INBOUND_WINDOW_MS = 1000;
+/** Size changes within this long are one: the latest height wins (no resize ping-pong). */
+export const RESIZE_COALESCE_MS = 200;
+/** A crashed page loads again after this long, doubled per crash, at most {@link MAX_RESTARTS} times. */
+export const RESTART_BACKOFF_MS = 500;
+export const MAX_RESTARTS = 3;
 
 export const HOST_NAME = 'osdy-code-go';
 export const HOST_VERSION = '1.0.0';
@@ -39,6 +47,8 @@ export type SendStatus = { state: 'idle' } | { state: 'sending' } | { state: 'se
 type EventParams = Omit<GenUiEventParams, 'agentId'>;
 /** A `ui/message` on its way: the page's request id (undefined once that page is gone) and the event. */
 type PageMessage = { id?: RpcId; params: EventParams };
+/** Why the page stopped: it left its srcdoc document, or its process crashed too often. */
+export type StopReason = 'navigated' | 'crashed';
 type Sending = { kind: 'message'; message: PageMessage } | { kind: 'context' };
 
 const clamp = (height: number) => Math.round(Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, height)));
@@ -53,6 +63,8 @@ export class HtmlHost {
   load = 0;
   height = CARD_START_HEIGHT;
   status: SendStatus = { state: 'idle' };
+  /** Set when the page no longer runs until the user loads it again ({@link reloadPage}). */
+  stopped?: StopReason;
 
   private surface: Surface;
   private readonly bridge: Bridge;
@@ -66,6 +78,13 @@ export class HtmlHost {
   private link?: { id: RpcId; url: string; token: number };
   private links = 0;
   private disposed = false;
+  /** This page's messages in the current window. */
+  private inbound = { start: 0, count: 0 };
+  /** A height waiting for the end of its {@link RESIZE_COALESCE_MS}. */
+  private resize?: { height: number; cancel: () => void };
+  /** Crashes since the user last loaded the page, and the pending automatic load. */
+  private crashes = 0;
+  private cancelRestart?: () => void;
 
   constructor(surface: Surface, context: Json, private readonly effects: HostEffects) {
     this.surface = surface;
@@ -97,12 +116,28 @@ export class HtmlHost {
   /** A new page instance: it handshakes again, the old one's requests can't be answered any more. */
   private reload() {
     this.load += 1;
-    this.bridge.reset();
+    this.dropPage();
     this.bridge.setCapabilities(capabilities(this.spec ? cspValue(this.spec.csp) : {}));
     this.height = clamp(this.spec?.height ?? CARD_START_HEIGHT);
+  }
+
+  /** Forgets everything bound to the running page: its handshake, answers, pending context and size, its rate. */
+  private dropPage() {
+    this.bridge.reset();
     this.unsent = undefined;
     if (this.inFlight?.kind === 'message') this.inFlight.message.id = undefined;
     this.link = undefined;
+    this.dropPending();
+    this.inbound = { start: 0, count: 0 };
+  }
+
+  /** Cancels the page's waiting model context and size. */
+  private dropPending() {
+    this.cancelContext?.();
+    this.cancelContext = undefined;
+    this.context = undefined;
+    this.resize?.cancel();
+    this.resize = undefined;
   }
 
   /**
@@ -110,6 +145,8 @@ export class HtmlHost {
    * a tool result (`data`).
    */
   update(surface: Surface): 'reload' | 'data' | 'none' {
+    // A host belongs to one surface: another one gets its own card.
+    if (surface.id !== this.surface.id) return 'none';
     const before = this.spec;
     this.surface = surface;
     this.read(surface.spec);
@@ -134,7 +171,7 @@ export class HtmlHost {
   }
 
   private post(message: Json) {
-    if (!this.disposed) this.effects.post(message);
+    if (!this.disposed && !this.stopped) this.effects.post(message);
   }
 
   private resultText() {
@@ -151,7 +188,11 @@ export class HtmlHost {
 
   /** One message from the page, already checked by the relay ({@link readRelayMessage}). */
   receive(raw: string) {
-    if (this.disposed || !this.spec) return;
+    if (this.disposed || !this.spec || this.stopped) return;
+    const now = Date.now();
+    if (now - this.inbound.start >= INBOUND_WINDOW_MS) this.inbound = { start: now, count: 0 };
+    this.inbound.count += 1;
+    if (this.inbound.count > INBOUND_LIMIT) return;
     const step = this.bridge.receive(raw);
     step.post.forEach((message) => this.post(message));
     if (step.ask) this.ask(step.ask);
@@ -184,10 +225,18 @@ export class HtmlHost {
       case 'resize': {
         if (ask.height === undefined) return;
         const height = clamp(ask.height);
-        if (height !== this.height) {
-          this.height = height;
-          this.effects.changed();
+        if (this.resize) {
+          this.resize.height = height;
+          return;
         }
+        const pending = { height, cancel: () => {} };
+        this.resize = pending;
+        pending.cancel = this.effects.setTimer(() => {
+          this.resize = undefined;
+          if (pending.height === this.height) return;
+          this.height = pending.height;
+          this.effects.changed();
+        }, RESIZE_COALESCE_MS);
         return;
       }
       // The card has no expanded view to collapse, and logs stay in the page.
@@ -237,6 +286,8 @@ export class HtmlHost {
 
   private settle(sending: Sending, outcome: EventOutcome) {
     if (this.inFlight === sending) this.inFlight = undefined;
+    // The card went: its answer goes nowhere (the chat's surfaces refresh on their own).
+    if (this.disposed) return;
     if (outcome.ok) {
       // A message is a new version of the page's surface (same spec).
       if (outcome.current.version > this.surface.version) this.surface = { ...this.surface, version: outcome.current.version };
@@ -256,7 +307,7 @@ export class HtmlHost {
     }
     // The next send waits for this one.
     if (this.context && !this.cancelContext) this.sendContext();
-    if (!this.disposed) this.effects.changed();
+    this.effects.changed();
   }
 
   /** Sends the message the agent didn't get again. */
@@ -302,9 +353,43 @@ export class HtmlHost {
     }
   }
 
-  /** The WebView's process went away: a fresh page instance. */
+  /**
+   * The WebView's process went away: a fresh page instance after {@link RESTART_BACKOFF_MS} (doubled per crash);
+   * past {@link MAX_RESTARTS} the page stops until the user loads it again.
+   */
   restart() {
+    if (this.disposed || !this.spec || this.stopped || this.cancelRestart) return;
+    this.crashes += 1;
+    if (this.crashes > MAX_RESTARTS) {
+      this.stop('crashed');
+      return;
+    }
+    this.cancelRestart = this.effects.setTimer(() => {
+      this.cancelRestart = undefined;
+      this.reload();
+      this.effects.changed();
+    }, RESTART_BACKOFF_MS * 2 ** (this.crashes - 1));
+  }
+
+  /** The relay saw the iframe leave the page's document: its trust and data go, the page stops. */
+  revoke() {
+    if (this.disposed || !this.spec || this.stopped) return;
+    this.stop('navigated');
+  }
+
+  private stop(reason: StopReason) {
+    this.stopped = reason;
+    this.dropPage();
+    this.effects.changed();
+  }
+
+  /** The user loads the page again: a fresh instance, the crash count starts over. */
+  reloadPage() {
     if (this.disposed || !this.spec) return;
+    this.cancelRestart?.();
+    this.cancelRestart = undefined;
+    this.crashes = 0;
+    this.stopped = undefined;
     this.reload();
     this.effects.changed();
   }
@@ -314,12 +399,12 @@ export class HtmlHost {
     this.disposed = false;
   }
 
-  /** The card goes: model context the page left is sent now, nothing reaches the page any more. */
+  /** The card goes: what the page left pending (model context, size, a reload) is cancelled, nothing reaches it any more. */
   dispose() {
-    this.cancelContext?.();
-    this.cancelContext = undefined;
-    this.sendContext();
     this.disposed = true;
+    this.dropPending();
+    this.cancelRestart?.();
+    this.cancelRestart = undefined;
     this.link = undefined;
   }
 }

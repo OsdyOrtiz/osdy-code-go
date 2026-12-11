@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
 import { Alert, Linking, Text, View, type LayoutChangeEvent } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import type { Surface } from '../../../protocol';
 import { language } from '../../../strings';
 import { mix } from '../../../ui/palette';
@@ -99,11 +98,12 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
 
   const [host] = useState(() => new HtmlHost(surface, contextFor(0), hostEffects(bridge, changed)));
 
-  // One relay document (and nonce) per page instance.
+  // One relay document (and nonce) per page instance; none without a secure nonce (null).
   const load = host.load;
   const relay = useMemo(() => {
     if (!host.spec) return undefined;
     const nonce = newNonce();
+    if (!nonce) return null;
     return { load, nonce, html: relayDocument({
       page: pageDocument(host.spec, baseCss()), csp: host.spec.csp, nonce, background: colors.well }) };
   }, [host, load]);
@@ -128,19 +128,28 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
     );
   }
 
+  if (relay === null) return <Text style={look.muted}>{t.noSecureRandom}</Text>;
   if (!relay) return null;
-  const csp = host.spec.csp;
   const { text: reachText, open } = reach(host.spec);
   const { nonce } = relay;
   const onMessage = ({ nativeEvent }: WebViewMessageEvent) => {
     const message = readRelayMessage(nativeEvent.data, nonce);
-    if (message !== undefined) host.receive(message);
+    if (typeof message === 'string') host.receive(message);
+    else if (message) host.revoke();
   };
   const status = host.status;
 
   return (
     <View style={styles.wrap} onLayout={(event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width))}>
       <Text numberOfLines={1} style={[look.faint, open && { color: colors.warn }]}>{reachText}</Text>
+      {host.stopped ? (
+        <View style={look.gap}>
+          <Notice tone="danger" text={host.stopped === 'navigated' ? t.navigated : t.crashed} />
+          <View style={look.row}>
+            <Action label={g.retry} tone="primary" onPress={() => host.reloadPage()} />
+          </View>
+        </View>
+      ) : (
       <View style={styles.frame}>
         <WebView
           key={relay.load}
@@ -150,7 +159,7 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
           // The whitelist isn't a block list: react-native-webview hands any URL it refuses to the system browser.
           // Every URL reaches the handler instead, which refuses all but the relay and the page's own document.
           originWhitelist={['*']}
-          onShouldStartLoadWithRequest={(request: ShouldStartLoadRequest) => allowNavigation(request, csp)}
+          onShouldStartLoadWithRequest={allowNavigation}
           onMessage={onMessage}
           onRenderProcessGone={() => host.restart()}
           onContentProcessDidTerminate={() => host.restart()}
@@ -162,7 +171,7 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
           allowFileAccessFromFileURLs={false}
           allowUniversalAccessFromFileURLs={false}
           mixedContentMode="never"
-          incognito
+          osdyLockdown
           sharedCookiesEnabled={false}
           thirdPartyCookiesEnabled={false}
           domStorageEnabled={false}
@@ -176,6 +185,7 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
           nestedScrollEnabled
         />
       </View>
+      )}
       {status.state === 'failed' ? (
         <View style={look.gap}>
           <Notice tone="danger" text={status.error} />

@@ -39,7 +39,8 @@ export function SurfaceToolItem({ item, generic }: { item: ToolItem; generic: Re
   const t = genuiCopy();
   const surface = genui?.surfaces.get(ref.id);
   if (genui && genui.homes.get(ref.id) === homeKey(item)) {
-    if (surface) return <SurfaceCard surface={surface} />;
+    // Keyed by surface: a row that now draws another surface (rows are keyed by position) gets a fresh card.
+    if (surface) return <SurfaceCard key={surface.id} surface={surface} />;
     return genui.status === 'loading' ? <SurfaceStep text={t.loading} /> : generic;
   }
   const name = surfaceName(ref.id, surface);
@@ -56,7 +57,7 @@ export function SurfaceEventItem({ item, generic }: { item: MessageItem; generic
   const ref = itemSurface(item);
   if (!ref || genui?.status === 'outdated') return generic;
   const surface = genui?.surfaces.get(ref.id);
-  if (surface && genui?.homes.get(ref.id) === homeKey(item)) return <SurfaceCard surface={surface} />;
+  if (surface && genui?.homes.get(ref.id) === homeKey(item)) return <SurfaceCard key={surface.id} surface={surface} />;
   return <SurfaceStep kind={surface?.kind} text={genuiCopy().edited(surfaceName(ref.id, surface))} />;
 }
 

@@ -13,6 +13,9 @@ const copy = {
     open: 'Abrir',
     cancel: 'Cancelar',
     page: (title: string) => `Página interactiva: ${title}`,
+    navigated: 'La página salió de su documento y se detuvo.',
+    crashed: 'La página dejó de responder varias veces y se detuvo.',
+    noSecureRandom: 'Este teléfono no puede generar un código seguro para aislar la página.',
   },
   en: {
     isolated: 'isolated · no network',
@@ -25,6 +28,9 @@ const copy = {
     open: 'Open',
     cancel: 'Cancel',
     page: (title: string) => `Interactive page: ${title}`,
+    navigated: 'The page left its document and was stopped.',
+    crashed: 'The page stopped responding several times and was stopped.',
+    noSecureRandom: "This phone can't generate a secure code to isolate the page.",
   },
 };
 

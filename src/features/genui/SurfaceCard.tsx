@@ -76,6 +76,7 @@ function EditableBody({ surface, kind, actions }: { surface: Surface; kind: Edit
 }
 
 function NativeBody({ surface, spec = surface.spec, editor }: { surface: Surface; spec?: unknown; editor?: Editor }) {
+  const actions = useGenUiActions();
   const t = genuiCopy();
   const { kind } = surface;
   const exported = surfaceExport(surface);
@@ -102,7 +103,9 @@ function NativeBody({ surface, spec = surface.spec, editor }: { surface: Surface
       return exported.svg ? <ChartSvg svg={exported.svg} /> : unreadable;
     }
     case 'html':
-      return <HtmlSurface surface={surface} />;
+      // One page per surface, agent and connection generation: another identity gets a fresh page, never this one's
+      // pending context or sends.
+      return <HtmlSurface key={JSON.stringify([actions?.agentId, actions?.generation, surface.id])} surface={surface} />;
     default:
       return <Text style={look.muted}>{t.unknownKind(kind)}</Text>;
   }

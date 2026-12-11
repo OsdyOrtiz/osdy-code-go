@@ -22,3 +22,9 @@ jest.mock('react-native-svg', () => ({
 
 // Suites with hand-built React Native mocks cannot load the WebView's native component.
 jest.mock('react-native-webview', () => ({ __esModule: true, default: 'WebView', WebView: 'WebView' }));
+
+// Suites with hand-built React Native mocks cannot load expo-crypto's native module; Node's Web Crypto stands in.
+jest.mock('expo-crypto', () => ({
+  getRandomValues: jest.fn(<T extends ArrayBufferView>(array: T): T =>
+    (globalThis as unknown as { crypto: { getRandomValues: (a: T) => T } }).crypto.getRandomValues(array)),
+}));

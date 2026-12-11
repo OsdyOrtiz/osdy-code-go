@@ -12,6 +12,9 @@ export type GenUi = SurfacesState & {
 
 /** What a card needs to send its edits: stable while the agent, connection and generation stay. */
 export type GenUiActions = SurfaceActions & {
+  /** Whose surfaces these are: a card that holds pending work is remounted when they change. */
+  agentId: string;
+  generation: number;
   send(params: Omit<GenUiEventParams, 'agentId'>): Promise<EventOutcome>;
 };
 
@@ -28,7 +31,7 @@ export function GenUiProvider({ agentId, connection, generation, items, children
   const homes = useMemo(() => new Map(JSON.parse(homesKey) as [string, string][]), [homesKey]);
   const value = useMemo(() => ({ surfaces, status, homes }), [surfaces, status, homes]);
   const actions = useMemo<GenUiActions>(() => ({
-    adopt, refetch, send: (params) => sendEvent(connection, generation, { agentId, ...params }),
+    agentId, generation, adopt, refetch, send: (params) => sendEvent(connection, generation, { agentId, ...params }),
   }), [adopt, refetch, agentId, connection, generation]);
   return (
     <GenUiActionsContext.Provider value={actions}>

@@ -1,7 +1,8 @@
+import * as ExpoCrypto from 'expo-crypto';
 import {
-  allowNavigation, deliverScript, MAX_RELAYED, readRelayMessage, relayDocument, relayPolicy, relayScript,
+  allowNavigation, deliverScript, MAX_RELAYED, newNonce, readRelayMessage, relayDocument, relayPolicy, relayScript,
 } from '../html/relay';
-import { cspPolicy, emptyCsp, parseCsp } from '../html/page';
+import { cspPolicy, emptyCsp, parseCsp, parseHtmlSpec } from '../html/page';
 
 const page = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><p>hi</p>';
 const doc = () => relayDocument({ page, csp: emptyCsp(), nonce: 'n0nce', background: '#123456' });
@@ -32,13 +33,19 @@ test('the relay embeds the page in an iframe sandboxed to scripts only, with its
   expect(html).toContain('background:#123456');
 });
 
-test("the relay's policy is the page's, with the iframe's own document allowed as a frame", () => {
+test("the relay's policy is the page's, with only the iframe's own document allowed as a frame", () => {
   expect(relayPolicy(emptyCsp())).toBe(cspPolicy(emptyCsp()).replace("frame-src 'none'", 'frame-src about:'));
   const result = parseCsp({ frameDomains: ['https://*.youtube.com'], connectDomains: ['https://api.example.com'] });
   if (!result.ok) throw new Error();
   const policy = relayPolicy(result.value);
-  expect(policy).toContain('frame-src about: https://*.youtube.com;');
+  // Remote frames could replace the page and inherit the relay's trust: declared frame origins are not honored.
+  expect(policy).toContain('frame-src about:;');
+  expect(policy).not.toContain('youtube');
   expect(policy).toContain('connect-src https://api.example.com;');
+  const spec = parseHtmlSpec({ html: '<p>x</p>', csp: { frameDomains: ['https://*.youtube.com'] } });
+  if (!spec.ok) throw new Error();
+  expect(spec.value.csp.frames).toEqual([]);
+  expect(cspPolicy(spec.value.csp)).toContain("frame-src 'none';");
 });
 
 test("a page can't break out of the srcdoc attribute", () => {
@@ -53,6 +60,7 @@ test("a page can't break out of the srcdoc attribute", () => {
 /** Runs the relay's script against a fake window with the iframe's window and the native bridge. */
 function runRelay(nonce = 'n0nce') {
   const listeners: ((event: { source: unknown; data: unknown }) => void)[] = [];
+  const loads: ((event: { target: unknown }) => void)[] = [];
   const frame = { postMessage: jest.fn() };
   const native = { postMessage: jest.fn() };
   const window: Record<string, unknown> = {
@@ -61,11 +69,57 @@ function runRelay(nonce = 'n0nce') {
       if (type === 'message') listeners.push(listener);
     },
   };
-  const document = { getElementById: (id: string) => id === 'view' ? { contentWindow: frame } : null };
+  const element = { id: 'view', contentWindow: frame };
+  const document = {
+    getElementById: (id: string) => id === 'view' ? element : null,
+    addEventListener: (type: string, listener: (event: { target: unknown }) => void, capture?: boolean) => {
+      if (type === 'load' && capture === true) loads.push(listener);
+    },
+  };
   new Function('window', 'document', relayScript(nonce))(window, document);
   const dispatch = (source: unknown, data: unknown) => listeners.forEach((listener) => listener({ source, data }));
-  return { window, frame, native, dispatch };
+  /** The iframe finished loading a document (its first is the page's srcdoc). */
+  const loaded = () => loads.forEach((listener) => listener({ target: element }));
+  return { window, frame, native, dispatch, loaded };
 }
+
+test('trust is bound to the iframe\'s first document: a navigation or reload revokes it', () => {
+  const { window, frame, native, dispatch, loaded } = runRelay();
+  const request = { jsonrpc: '2.0', id: 1, method: 'ping' };
+  const deliver = window.__gentleDeliver as (message: unknown) => void;
+  loaded();
+  dispatch(frame, request);
+  deliver({ jsonrpc: '2.0', id: 1, result: {} });
+  expect(native.postMessage).toHaveBeenCalledTimes(1);
+  expect(frame.postMessage).toHaveBeenCalledTimes(1);
+  native.postMessage.mockClear();
+  frame.postMessage.mockClear();
+  // The same iframe window now holds another document: the app hears so, and nothing is relayed either way.
+  loaded();
+  expect(native.postMessage.mock.calls.map(([text]) => JSON.parse(text as string)))
+    .toEqual([{ relay: 'n0nce', revoked: true }]);
+  dispatch(frame, request);
+  deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { secret: 1 } } });
+  expect(native.postMessage).toHaveBeenCalledTimes(1);
+  expect(frame.postMessage).not.toHaveBeenCalled();
+  expect(readRelayMessage(JSON.stringify({ relay: 'n0nce', revoked: true }), 'n0nce')).toEqual({ revoked: true });
+  expect(readRelayMessage(JSON.stringify({ relay: 'guess', revoked: true }), 'n0nce')).toBeUndefined();
+});
+
+test('a nonce is 16 bytes from expo-crypto, and there is none when it fails', () => {
+  const getRandomValues = jest.spyOn(ExpoCrypto, 'getRandomValues').mockImplementation((array) => (array as Uint8Array).fill(171));
+  const random = jest.spyOn(Math, 'random');
+  try {
+    expect(newNonce()).toBe('ab'.repeat(16));
+    expect(getRandomValues).toHaveBeenCalledTimes(1);
+    getRandomValues.mockImplementation(() => { throw new Error('no native module'); });
+    expect(newNonce()).toBeUndefined();
+    expect(random).not.toHaveBeenCalled();
+  } finally {
+    getRandomValues.mockRestore();
+    random.mockRestore();
+  }
+});
 
 test("the relay forwards only the iframe's JSON-RPC 2.0 objects, under its size cap", () => {
   const { window, frame, native, dispatch } = runRelay();
@@ -113,21 +167,15 @@ test("the app reads only the relay's envelope: its nonce, a JSON-RPC 2.0 object,
 });
 
 test('every navigation is refused but the relay itself and the iframe document', () => {
-  const csp = emptyCsp();
-  expect(allowNavigation({ url: 'about:blank', isTopFrame: true }, csp)).toBe(true);
-  expect(allowNavigation({ url: 'about:srcdoc', isTopFrame: false }, csp)).toBe(true);
+  expect(allowNavigation({ url: 'about:blank', isTopFrame: true })).toBe(true);
+  expect(allowNavigation({ url: 'about:srcdoc', isTopFrame: false })).toBe(true);
+  // A frame origin a spec declares doesn't load either: remote frames are off on the phone.
   for (const url of ['https://evil.example.com/', 'http://localhost:8080', 'javascript:alert(1)', 'data:text/html,<p>',
-    'file:///etc/passwd', 'intent://x#Intent;end', 'about:blank#x', 'blob:null/1']) {
-    expect([url, allowNavigation({ url, isTopFrame: true }, csp)]).toEqual([url, false]);
-    expect([url, allowNavigation({ url }, csp)]).toEqual([url, false]);
-    expect([url, allowNavigation({ url, isTopFrame: false }, csp)]).toEqual([url, false]);
+    'file:///etc/passwd', 'intent://x#Intent;end', 'about:blank#x', 'blob:null/1', 'https://www.youtube.com/embed/x']) {
+    expect([url, allowNavigation({ url, isTopFrame: true })]).toEqual([url, false]);
+    expect([url, allowNavigation({ url })]).toEqual([url, false]);
+    expect([url, allowNavigation({ url, isTopFrame: false })]).toEqual([url, false]);
   }
-  const result = parseCsp({ frameDomains: ['https://*.youtube.com'] });
-  if (!result.ok) throw new Error();
-  // A declared frame origin loads only inside the page (iOS tells frames apart), never as the top document.
-  expect(allowNavigation({ url: 'https://www.youtube.com/embed/x', isTopFrame: false }, result.value)).toBe(true);
-  expect(allowNavigation({ url: 'https://www.youtube.com/embed/x', isTopFrame: true }, result.value)).toBe(false);
-  expect(allowNavigation({ url: 'https://www.youtube.com/embed/x' }, result.value)).toBe(false);
 });
 
 test('a delivery is one call with the message as a script-safe literal', () => {

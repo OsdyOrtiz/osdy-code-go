@@ -1,6 +1,9 @@
 import type { Surface } from '../../../protocol';
 import type { EventOutcome } from '../events';
-import { CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, CONTEXT_QUIET_MS, HtmlHost, type HostEffects } from '../html/host';
+import {
+  CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, CONTEXT_QUIET_MS, HtmlHost, INBOUND_LIMIT, MAX_RESTARTS, RESIZE_COALESCE_MS,
+  RESTART_BACKOFF_MS, type HostEffects,
+} from '../html/host';
 
 type Message = { jsonrpc: string; id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown;
   error?: { code: number; message: string } };
@@ -88,9 +91,10 @@ test('data that changes before the handshake arrives with it', () => {
 });
 
 test('a new page or policy reloads it and the new page handshakes again', () => {
-  const { host, posted, receive, handshake } = setup({ ...counter, height: 200 });
+  const { host, posted, receive, handshake, fire } = setup({ ...counter, height: 200 });
   handshake();
   receive({ method: 'ui/notifications/size-changed', params: { height: 500 } });
+  fire();
   expect(host.height).toBe(500);
   expect(host.update(surface({ ...counter, html: '<p>1</p>', height: 200 }, 2))).toBe('reload');
   expect(host.load).toBe(2);
@@ -114,13 +118,16 @@ test('a spec that does not parse shows its errors and runs nothing', () => {
 });
 
 test('the page sets its height within the card limits', () => {
-  const { host, effects, receive } = setup();
+  const { host, effects, receive, fire } = setup();
   expect(host.height).toBe(320);
   receive({ method: 'ui/notifications/size-changed', params: { height: 50 } });
+  fire();
   expect(host.height).toBe(CARD_MIN_HEIGHT);
   receive({ method: 'ui/notifications/size-changed', params: { height: 5000 } });
+  fire();
   expect(host.height).toBe(CARD_MAX_HEIGHT);
   receive({ method: 'ui/notifications/size-changed', params: { height: 300.4 } });
+  fire();
   expect(host.height).toBe(300);
   effects.changed.mockClear();
   receive({ method: 'ui/notifications/size-changed', params: { width: 200 } });
@@ -258,10 +265,104 @@ test('unknown requests get an error, the rest of the page is ignored once dispos
   expect(posted).toEqual([{ jsonrpc: '2.0', id: 3, result: {} }]);
 });
 
-test('a page whose process went away loads again', () => {
-  const { host, effects } = setup();
+test('a page whose process went away loads again after a growing wait, then stops until the user retries', () => {
+  const { host, effects, timers, fire } = setup();
   effects.changed.mockClear();
-  host.restart();
-  expect(host.load).toBe(2);
+  const waits: number[] = [];
+  for (let crash = 1; crash <= MAX_RESTARTS; crash += 1) {
+    host.restart();
+    expect(host.load).toBe(crash);
+    waits.push(timers.at(-1)!.ms);
+    fire();
+    expect(host.load).toBe(crash + 1);
+  }
+  expect(waits).toEqual([RESTART_BACKOFF_MS, RESTART_BACKOFF_MS * 2, RESTART_BACKOFF_MS * 4]);
   expect(effects.changed).toHaveBeenCalled();
+  // One crash too many: no more automatic loads, the card shows why and offers a retry.
+  const count = timers.length;
+  host.restart();
+  expect(timers).toHaveLength(count);
+  expect(host.load).toBe(MAX_RESTARTS + 1);
+  expect(host.stopped).toBe('crashed');
+  host.reloadPage();
+  expect(host.stopped).toBeUndefined();
+  expect(host.load).toBe(MAX_RESTARTS + 2);
+  // The retry starts the count again.
+  host.restart();
+  expect(timers.at(-1)!.ms).toBe(RESTART_BACKOFF_MS);
+});
+
+test('the page gets at most INBOUND_LIMIT messages a second through; the rest are dropped', () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+  try {
+    const { posted, receive } = setup();
+    expect(INBOUND_LIMIT).toBeGreaterThan(0);
+    for (let id = 1; id <= INBOUND_LIMIT + 5; id += 1) receive({ id, method: 'ping' });
+    expect(posted.map((message) => message.id)).toEqual(Array.from({ length: INBOUND_LIMIT }, (_, n) => n + 1));
+    now.mockReturnValue(1_000_000 + 1000);
+    receive({ id: 99, method: 'ping' });
+    expect(posted.at(-1)).toEqual({ jsonrpc: '2.0', id: 99, result: {} });
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test('size changes are coalesced: one height per quiet period, the latest wins', () => {
+  const { host, effects, timers, receive, fire } = setup();
+  effects.changed.mockClear();
+  for (const height of [400, 500, 600, 700]) receive({ method: 'ui/notifications/size-changed', params: { height } });
+  expect(host.height).toBe(320);
+  expect(timers.filter((timer) => !timer.cancelled).map((timer) => timer.ms)).toEqual([RESIZE_COALESCE_MS]);
+  fire();
+  expect(host.height).toBe(700);
+  expect(effects.changed).toHaveBeenCalledTimes(1);
+});
+
+test('pending model context is bound to its page: dropped on dispose and on reload', () => {
+  const { host, effects, timers, receive, handshake } = setup();
+  handshake();
+  receive({ id: 3, method: 'ui/update-model-context', params: { content: [{ type: 'text', text: 'n=1' }] } });
+  host.dispose();
+  expect(timers.every((timer) => timer.cancelled)).toBe(true);
+  expect(effects.send).not.toHaveBeenCalled();
+
+  const other = setup();
+  other.handshake();
+  other.receive({ id: 3, method: 'ui/update-model-context', params: { content: [{ type: 'text', text: 'n=1' }] } });
+  other.host.update(surface({ html: '<p>new</p>' }, 2));
+  other.fire();
+  expect(other.effects.send).not.toHaveBeenCalled();
+});
+
+test('an answer that arrives after the card went is not taken or shown', async () => {
+  const { host, effects, posted, receive, handshake, settle } = setup();
+  handshake();
+  receive({ id: 7, method: 'ui/message', params: { role: 'user', content: { type: 'text', text: 'hola' } } });
+  host.dispose();
+  effects.changed.mockClear();
+  posted.length = 0;
+  await settle({ ok: true, current: surface(counter, 2) });
+  expect(effects.adopt).not.toHaveBeenCalled();
+  expect(effects.changed).not.toHaveBeenCalled();
+  expect(posted).toEqual([]);
+});
+
+test('a page that left its document is stopped: no data, no answers, until the user loads it again', () => {
+  const { host, effects, posted, receive, handshake } = setup();
+  handshake();
+  receive({ id: 2, method: 'ui/open-link', params: { url: 'https://example.com/a' } });
+  effects.changed.mockClear();
+  posted.length = 0;
+  host.revoke();
+  expect(host.stopped).toBe('navigated');
+  expect(effects.changed).toHaveBeenCalled();
+  receive({ id: 3, method: 'ping' });
+  expect(host.update(surface({ ...counter, data: { secret: 1 } }, 2))).toBe('data');
+  expect(posted).toEqual([]);
+  const load = host.load;
+  host.reloadPage();
+  expect(host.stopped).toBeUndefined();
+  expect(host.load).toBe(load + 1);
+  handshake();
+  expect(posted.at(-1)?.params?.structuredContent).toEqual({ secret: 1 });
 });

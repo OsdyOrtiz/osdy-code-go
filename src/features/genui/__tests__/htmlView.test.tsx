@@ -1,3 +1,4 @@
+import * as ExpoCrypto from 'expo-crypto';
 import { act } from 'react';
 import { Alert, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
@@ -55,7 +56,7 @@ test('an html surface runs in a hardened WebView: one sandboxed relay, no files,
   expect(html).not.toContain('allow-same-origin');
   expect(props).toMatchObject({
     javaScriptEnabled: true, allowFileAccess: false, allowFileAccessFromFileURLs: false,
-    allowUniversalAccessFromFileURLs: false, incognito: true, sharedCookiesEnabled: false,
+    allowUniversalAccessFromFileURLs: false, osdyLockdown: true, sharedCookiesEnabled: false,
     thirdPartyCookiesEnabled: false, setSupportMultipleWindows: false, javaScriptCanOpenWindowsAutomatically: false,
     mixedContentMode: 'never', domStorageEnabled: false, cacheEnabled: false, geolocationEnabled: false,
     mediaCapturePermissionGrantType: 'deny', allowsLinkPreview: false, webviewDebuggingEnabled: false,
@@ -87,10 +88,49 @@ test("the page's handshake gets the theme and its data; forged messages are drop
 });
 
 test('the page sizes its card within limits', () => {
+  jest.useFakeTimers();
+  try {
+    render();
+    expect(web().props.style).toEqual(expect.arrayContaining([expect.objectContaining({ height: 320 })]));
+    fromPage({ method: 'ui/notifications/size-changed', params: { height: 5000 } });
+    act(() => { jest.runOnlyPendingTimers(); });
+    expect(web().props.style).toEqual(expect.arrayContaining([expect.objectContaining({ height: 900 })]));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('another surface in the same place gets its own page, not the previous one', () => {
   render();
-  expect(web().props.style).toEqual(expect.arrayContaining([expect.objectContaining({ height: 320 })]));
-  fromPage({ method: 'ui/notifications/size-changed', params: { height: 5000 } });
-  expect(web().props.style).toEqual(expect.arrayContaining([expect.objectContaining({ height: 900 })]));
+  const first = nonce();
+  render({ ...page, id: 'other' });
+  expect(nonce()).not.toBe(first);
+  mockInjectJavaScript.mockClear();
+  fromPage({ id: 1, method: 'ping' }, first);
+  expect(mockInjectJavaScript).not.toHaveBeenCalled();
+});
+
+test('a page that leaves its document stops, and loads again only when the user retries', () => {
+  render();
+  const first = nonce();
+  act(() => {
+    (web().props.onMessage as (event: object) => void)({ nativeEvent: {
+      data: JSON.stringify({ relay: first, revoked: true }) } });
+  });
+  expect(web()).toBeUndefined();
+  expect(texts()).toEqual(expect.arrayContaining(['La página salió de su documento y se detuvo.']));
+  const retry = root.container.queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Reintentar')[0];
+  act(() => { (retry.props.onPress as () => void)(); });
+  expect(nonce()).not.toBe(first);
+});
+
+test('without a secure random source the page does not run', () => {
+  const getRandomValues = jest.mocked(ExpoCrypto.getRandomValues);
+  getRandomValues.mockImplementationOnce(() => { throw new Error('no native module'); });
+  render();
+  expect(web()).toBeUndefined();
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Este teléfono no puede generar un código seguro para aislar la página.']));
 });
 
 test('a link opens only after the user says so', async () => {

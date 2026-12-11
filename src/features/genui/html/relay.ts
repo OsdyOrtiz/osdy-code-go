@@ -3,20 +3,24 @@
 // app, no popups, top navigation, forms, modals or downloads), and this document only relays its MCP Apps messages to
 // the app and back. The WebView injects its native bridge into every frame, so the page could post to the app
 // directly: the relay wraps what it forwards with a per-load nonce the page can't read (it is cross-origin), and the
-// app drops anything else.
+// app drops anything else. Trust is bound to the iframe's first document (the page's srcdoc): the iframe's window
+// outlives navigations, so once it loads another document the relay stops relaying both ways and tells the app.
+// Remote frames are off on the phone (declared `frameDomains` are not honored): one could replace the page.
+
+import { getRandomValues } from 'expo-crypto';
 
 import { isRecord } from '../edits/util';
-import { allowsFrame, cspPolicy, type Csp } from './page';
+import { cspPolicy, type Csp } from './page';
 
 /** The largest message relayed from the page (UTF-16 code units of its JSON). */
 export const MAX_RELAYED = 128 * 1024;
 
 /**
  * The relay's own policy: the page's (a srcdoc document inherits its parent's policy, so the relay must allow what
- * the page may do), with the iframe's own document (`about:srcdoc`) allowed as a frame.
+ * the page may do), with only the iframe's own document (`about:srcdoc`) allowed as a frame.
  */
 export function relayPolicy(csp: Csp): string {
-  return cspPolicy(csp).replace(/(^|; )frame-src [^;]*/, `$1frame-src ${['about:', ...csp.frames].join(' ')}`);
+  return cspPolicy(csp).replace(/(^|; )frame-src [^;]*/, '$1frame-src about:');
 }
 
 /** Text safe inside a double-quoted attribute. */
@@ -30,13 +34,28 @@ const scriptJson = (value: unknown) =>
 /**
  * The relay's script: forwards only what the iframe's window posts that is a JSON-RPC 2.0 object within
  * {@link MAX_RELAYED}, wrapped with the nonce; `__gentleDeliver` (not replaceable) posts the app's answers to the
- * iframe only.
+ * iframe only. The iframe's second `load` (a navigation or reload) revokes both ways and posts `{relay, revoked}`.
  */
 export function relayScript(nonce: string): string {
   return `(function () {
   var NONCE = ${scriptJson(nonce)};
   var MAX = ${MAX_RELAYED};
-  function view() { var frame = document.getElementById("view"); return frame ? frame.contentWindow : null; }
+  var loads = 0;
+  var revoked = false;
+  function view() {
+    if (revoked) return null;
+    var frame = document.getElementById("view");
+    return frame ? frame.contentWindow : null;
+  }
+  function native(envelope) {
+    var bridge = window.ReactNativeWebView;
+    if (bridge && typeof bridge.postMessage === "function") bridge.postMessage(JSON.stringify(envelope));
+  }
+  document.addEventListener("load", function (event) {
+    if (!event.target || event.target.id !== "view") return;
+    loads += 1;
+    if (loads > 1 && !revoked) { revoked = true; native({ relay: NONCE, revoked: true }); }
+  }, true);
   window.addEventListener("message", function (event) {
     var source = view();
     if (!source || event.source !== source) return;
@@ -45,8 +64,7 @@ export function relayScript(nonce: string): string {
     var text;
     try { text = JSON.stringify(data); } catch (e) { return; }
     if (typeof text !== "string" || text.length > MAX) return;
-    var bridge = window.ReactNativeWebView;
-    if (bridge && typeof bridge.postMessage === "function") bridge.postMessage(JSON.stringify({ relay: NONCE, message: text }));
+    native({ relay: NONCE, message: text });
   });
   Object.defineProperty(window, "__gentleDeliver", {
     value: function (message) { var target = view(); if (target) target.postMessage(message, "*"); },
@@ -70,9 +88,10 @@ export function relayDocument({ page, csp, nonce, background }: {
 
 /**
  * A message from the WebView: the page's JSON-RPC text when it came through the relay of this load (its nonce), is
- * a JSON-RPC 2.0 object and within the cap; anything else is dropped.
+ * a JSON-RPC 2.0 object and within the cap; `{revoked: true}` when that relay saw the iframe leave the page's
+ * document; anything else is dropped.
  */
-export function readRelayMessage(raw: unknown, nonce: string): string | undefined {
+export function readRelayMessage(raw: unknown, nonce: string): string | { revoked: true } | undefined {
   if (!nonce || typeof raw !== 'string' || raw.length > MAX_RELAYED * 2 + 256) return undefined;
   let envelope: unknown;
   try {
@@ -81,6 +100,7 @@ export function readRelayMessage(raw: unknown, nonce: string): string | undefine
     return undefined;
   }
   if (!isRecord(envelope) || envelope.relay !== nonce) return undefined;
+  if (envelope.revoked === true) return { revoked: true };
   const { message } = envelope;
   if (typeof message !== 'string' || message.length > MAX_RELAYED) return undefined;
   try {
@@ -95,20 +115,23 @@ export function readRelayMessage(raw: unknown, nonce: string): string | undefine
 export const deliverScript = (message: unknown) => `window.__gentleDeliver(${scriptJson(message)});true;`;
 
 /**
- * Whether the WebView may load `url`: the relay itself (`about:blank`) and the iframe's document (`about:srcdoc`);
- * a declared frame origin only inside the page (iOS says which frame navigates; Android doesn't, so it is refused
- * there). Everything else, top document or frame, is refused.
+ * Whether the WebView may load `url`: the relay itself (`about:blank`) and the iframe's document (`about:srcdoc`).
+ * Everything else, top document or frame (declared frame origins included), is refused.
  */
-export function allowNavigation({ url, isTopFrame }: { url: string; isTopFrame?: boolean }, csp: Csp): boolean {
-  if (url === 'about:blank' || url === 'about:srcdoc') return true;
-  return isTopFrame === false && allowsFrame(csp, url);
+export function allowNavigation({ url }: { url: string; isTopFrame?: boolean }): boolean {
+  return url === 'about:blank' || url === 'about:srcdoc';
 }
 
-/** A fresh nonce for one load. */
-export function newNonce(): string {
-  const random = (globalThis as { crypto?: { getRandomValues?: (array: Uint32Array) => Uint32Array } }).crypto;
-  if (random?.getRandomValues) {
-    return Array.from(random.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('');
+/**
+ * A fresh nonce for one load: 128 bits from `crypto.getRandomValues`, or undefined when the runtime has none (the
+ * page then doesn't run: a guessable nonce would let it forge the relay).
+ */
+export function newNonce(): string | undefined {
+  let bytes: Uint8Array;
+  try {
+    bytes = getRandomValues(new Uint8Array(16));
+  } catch {
+    return undefined;
   }
-  return Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join('');
+  return Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('');
 }
