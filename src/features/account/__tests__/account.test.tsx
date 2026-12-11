@@ -5,6 +5,7 @@ import { RemoteError, type Connection } from '../../../connection';
 import type { Accounts } from '../../../protocol';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage } from '../../../strings';
+import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
 import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
 import { AccountScreen } from '..';
 
@@ -41,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   setLanguage('es');
+  setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
 });
 
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
@@ -234,4 +236,36 @@ test('Temas lists the desktop themes as dark and light radios and applies the pr
   } finally {
     act(() => setTheme(DEFAULT_THEME));
   }
+});
+
+test('Temas controls the background animations above the theme grid and saves the choice', async () => {
+  render();
+  await press('Temas');
+  const group = root.container.queryAll((node) => node.props.accessibilityLabel === 'Animaciones del fondo'
+    && node.props.accessibilityRole === 'tablist');
+  expect(group).toHaveLength(1);
+  const options = group[0].queryAll((node) => node.type === 'Pressable');
+  expect(options.map(({ props }) => props.accessibilityLabel)).toEqual(['Apagadas', 'Lentas', 'Normales', 'Rápidas']);
+  for (const option of options) {
+    expect(option.props.accessibilityRole).toBe('tab');
+    const style = Object.assign({}, ...option.props.style({ pressed: false }).filter(Boolean));
+    expect(style.minHeight).toBeGreaterThanOrEqual(44);
+  }
+  // Above the theme grid: the header comes before the first theme group.
+  expect(texts().indexOf('Animaciones del fondo')).toBeLessThan(texts().indexOf('Oscuros'));
+  expect(control('Normales').props.accessibilityState).toEqual({ selected: true });
+  await press('Apagadas');
+  expect(backgroundMotion()).toBe('off');
+  expect(control('Apagadas').props.accessibilityState).toEqual({ selected: true });
+  expect(control('Normales').props.accessibilityState).toEqual({ selected: false });
+  await press('Rápidas');
+  expect(backgroundMotion()).toBe('fast');
+  expect(setItemAsync).toHaveBeenLastCalledWith('backgroundMotion', 'fast');
+});
+
+test('the background animation options read in English too', async () => {
+  setLanguage('en');
+  render();
+  await press('Themes');
+  expect(texts()).toEqual(expect.arrayContaining(['Background animations', 'Off', 'Slow', 'Normal', 'Fast']));
 });

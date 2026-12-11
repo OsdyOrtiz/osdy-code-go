@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Animated, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Motif } from './backdrop/motifs';
 import { between, noise, wave } from './backdrop/motion';
+import { backgroundMotion, motionSpeed, subscribeBackgroundMotion } from './motionPreference';
 import { useSceneMotion } from './scene/useSceneMotion';
 import { colors, currentTheme, themedStyles } from './theme';
 import { useReducedMotion } from './useReducedMotion';
@@ -10,6 +11,8 @@ import { useReducedMotion } from './useReducedMotion';
 export function Backdrop() {
   const [layout, setLayout] = useState<LayoutRectangle>();
   const reduced = useReducedMotion();
+  // The Ajustes setting: `off` keeps only the static glow, like reduced motion; a new speed restarts the clocks.
+  const speed = motionSpeed[useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion)];
   return (
     <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       pointerEvents="none" style={[StyleSheet.absoluteFill, styles.canvas]}
@@ -27,14 +30,14 @@ export function Backdrop() {
         </Defs>
         <Rect width="100%" height="100%" fill="url(#canvas-glow)" />
       </Svg>
-      {!reduced && <LiveSky layout={layout} />}
+      {!reduced && speed > 0 && <LiveSky layout={layout} speed={speed} />}
     </View>
   );
 }
 
 /** Shared clocks for the motes and the theme's motif; paused in the background, absent under reduced motion. */
-function LiveSky({ layout }: { layout?: LayoutRectangle }) {
-  const clocks = useSceneMotion(false);
+function LiveSky({ layout, speed }: { layout?: LayoutRectangle; speed: number }) {
+  const clocks = useSceneMotion(false, speed);
   const theme = currentTheme();
   return (
     <>

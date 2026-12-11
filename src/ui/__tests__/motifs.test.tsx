@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { Backdrop } from '../Backdrop';
+import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
 import { DEFAULT_THEME, setTheme } from '../theme';
 
 const mockMotion = { reduced: false };
@@ -32,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   setTheme(DEFAULT_THEME);
+  setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
 });
 
 function show(theme: string) {
@@ -96,4 +98,12 @@ test('reduced motion draws no motif', () => {
   show('Petals');
   expect(motifs()).toHaveLength(0);
   expect(elements()).toHaveLength(0);
+});
+
+test('background animations off draws no motif and no particles', () => {
+  setBackgroundMotion('off');
+  show('Petals');
+  expect(motifs()).toHaveLength(0);
+  expect(elements()).toHaveLength(0);
+  expect(all('AnimatedView')).toHaveLength(0);
 });

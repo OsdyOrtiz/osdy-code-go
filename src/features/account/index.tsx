@@ -6,6 +6,7 @@ import { strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Icon, type IconName } from '../../ui/Icon';
+import { backgroundMotion, setBackgroundMotion, subscribeBackgroundMotion } from '../../ui/motionPreference';
 import { Spinner } from '../../ui/Spinner';
 import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
   type Theme } from '../../ui/theme';
@@ -175,11 +176,11 @@ function ActionLink({ title, label, disabled, onPress }: {
 }
 
 /** Tabs drawn as a segmented control: the selected one is a filled accent pill. */
-function Segmented<K extends string>({ labels, icons, selected, onSelect }: {
-  labels: Record<K, string>; icons?: Record<K, IconName>; selected: K; onSelect: (key: K) => void;
+function Segmented<K extends string>({ label, labels, icons, selected, onSelect }: {
+  label?: string; labels: Record<K, string>; icons?: Record<K, IconName>; selected: K; onSelect: (key: K) => void;
 }) {
   return (
-    <View accessibilityRole="tablist" style={styles.segmented}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={styles.segmented}>
       {(Object.keys(labels) as K[]).map((key) => {
         const active = selected === key;
         return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={labels[key]}
@@ -224,7 +225,13 @@ function ThemesSection() {
   const active = useSyncExternalStore(subscribeTheme, currentTheme);
   // Two tiles a row on phones, three on the unfolded or tablet layout.
   const cell = useWideLayout() ? styles.cellWide : styles.cell;
+  const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
   return <View style={styles.list}>
+    <View style={styles.list}>
+      <SectionTitle title={t.backgroundMotion} />
+      <Segmented label={t.backgroundMotion} labels={t.backgroundMotions} selected={motion}
+        onSelect={setBackgroundMotion} />
+    </View>
     <Text style={styles.note}>{t.themeHint}</Text>
     {([false, true] as const).map((light) => {
       const group = t.themeGroups[light ? 'light' : 'dark'];

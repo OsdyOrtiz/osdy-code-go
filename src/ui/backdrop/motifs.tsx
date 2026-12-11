@@ -8,7 +8,7 @@ type Clocks = readonly Animated.Value[];
 type Area = { width: number; height: number };
 type Scene = { clocks: Clocks; area: Area; palette: Palette };
 
-// Clock periods come from useSceneMotion: 0 4.6 s, 1 6.8 s, 2 9.2 s, 3 57 s, 4 74 s, 5 19 s,
+// Clock periods at normal speed come from useSceneMotion: 0 4.6 s, 1 6.8 s, 2 9.2 s, 3 57 s, 4 74 s, 5 19 s,
 // 6 23 s, 7 28 s, 8 33 s, 9 39 s, 10 26 s, 11 34 s.
 const slow = [5, 6, 7, 10] as const;
 const slower = [8, 9, 11] as const;

@@ -17,7 +17,8 @@ export function shifted(progress: Animated.Value, phase: number) {
   return track(progress, [0, 1 - phase, 1 - phase, 1], [phase, 1, 0, phase]);
 }
 
-export function useSceneMotion(reduced: boolean) {
+/** Loops every clock while the app is active; `speed` divides the periods (1 = the original pace). */
+export function useSceneMotion(reduced: boolean, speed = 1) {
   const ref = useRef<Animated.Value[] | null>(null);
   const values = ref.current ?? (ref.current = periods.map(() => new Animated.Value(0)));
 
@@ -39,7 +40,7 @@ export function useSceneMotion(reduced: boolean) {
         loops = values.map((value, index) => {
           value.setValue(0);
           return Animated.loop(Animated.timing(value, {
-            toValue: 1, duration: periods[index], easing: Easing.linear,
+            toValue: 1, duration: Math.round(periods[index] / speed), easing: Easing.linear,
             useNativeDriver: true, isInteraction: false,
           }));
         });
@@ -52,7 +53,7 @@ export function useSceneMotion(reduced: boolean) {
       subscription.remove();
       stop();
     };
-  }, [reduced, values]);
+  }, [reduced, speed, values]);
 
   return values;
 }

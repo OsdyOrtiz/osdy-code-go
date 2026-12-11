@@ -3,6 +3,7 @@ import { Animated } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { Backdrop } from '../Backdrop';
 import { PairingSky } from '../brand/PairingArt';
+import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
 import { colors } from '../theme';
 
 const mockMotion = { reduced: false, appState: 'active', listener: undefined as undefined | ((state: string) => void) };
@@ -33,6 +34,7 @@ jest.mock('react-native', () => ({
   View: 'View',
 }));
 jest.mock('../useReducedMotion', () => ({ useReducedMotion: () => mockMotion.reduced }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
 
 let root: Root;
 beforeEach(() => {
@@ -43,7 +45,10 @@ beforeEach(() => {
   jest.mocked(Animated.timing).mockClear();
   root = createRoot();
 });
-afterEach(() => act(() => root.unmount()));
+afterEach(() => {
+  act(() => root.unmount());
+  setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
+});
 
 const particles = () => root.container.queryAll((node) => node.props.testID === 'sky-particle');
 
@@ -100,6 +105,45 @@ test('restarts a full particle cycle after backgrounding mid-cycle', () => {
 
 test('keeps the sky still and particle-free when reduce motion is on', () => {
   mockMotion.reduced = true;
+  act(() => root.render(<Backdrop />));
+  expect(particles()).toHaveLength(0);
+  expect(mockLoop.start).not.toHaveBeenCalled();
+});
+
+const durations = () => jest.mocked(Animated.timing).mock.calls.map(([, config]) => config.duration as number);
+
+test('the Ajustes setting scales every loop: slow takes twice as long, fast 1/1.6 of normal', () => {
+  act(() => root.render(<Backdrop />));
+  const normal = durations();
+  expect(normal).toEqual([4600, 6800, 9200, 57000, 74000, 19000, 23000, 28000, 33000, 39000, 26000, 34000]);
+  for (const [motion, factor] of [['slow', 0.5], ['fast', 1.6]] as const) {
+    jest.mocked(Animated.timing).mockClear();
+    const stops = mockLoop.stop.mock.calls.length;
+    // Takes effect at once: the running loops stop and restart at the new speed.
+    act(() => setBackgroundMotion(motion));
+    expect(mockLoop.stop.mock.calls.length - stops).toBe(normal.length);
+    expect(durations()).toEqual(normal.map((period) => Math.round(period / factor)));
+  }
+  expect(particles().length).toBeGreaterThan(0);
+});
+
+test('off keeps only the static glow: no particles, no loops, and it comes back live', () => {
+  act(() => setBackgroundMotion('off'));
+  act(() => root.render(<Backdrop />));
+  expect(particles()).toHaveLength(0);
+  expect(root.container.queryAll((node) => node.type === 'AnimatedView')).toHaveLength(0);
+  expect(root.container.queryAll((node) => node.type === 'Rect')).toHaveLength(1);
+  expect(mockLoop.start).not.toHaveBeenCalled();
+  act(() => setBackgroundMotion('normal'));
+  expect(particles().length).toBeGreaterThan(0);
+  expect(mockLoop.start).toHaveBeenCalled();
+  act(() => setBackgroundMotion('off'));
+  expect(particles()).toHaveLength(0);
+});
+
+test('reduced motion still wins over a fast setting', () => {
+  mockMotion.reduced = true;
+  act(() => setBackgroundMotion('fast'));
   act(() => root.render(<Backdrop />));
   expect(particles()).toHaveLength(0);
   expect(mockLoop.start).not.toHaveBeenCalled();
