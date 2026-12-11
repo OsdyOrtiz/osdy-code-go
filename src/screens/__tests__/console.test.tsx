@@ -589,7 +589,7 @@ test('the transcript distinguishes prompts, live prose, tool details, and notice
     node.queryAll((child) => child.props.accessibilityLabel === strings.userMessage(items[0].text!)).length === 1)).toBe(true);
   const leftBubble = (value: string) => nodes('View').find((node) =>
     [node.props.style].flat().some((style) => style?.alignSelf === 'flex-start' && style?.maxWidth === '86%' &&
-      style?.backgroundColor === 'rgba(122,162,247,0.12)') &&
+      style?.backgroundColor === '#262849') &&
     node.queryAll((child) => child.type === 'Text' && child.children.join('') === value).length === 1);
   expect(leftBubble('Reading it now')).toBeDefined();
   expect(leftBubble('Reading it now')?.queryAll((node) => node.props.style?.backgroundColor === '#f7768e')).toHaveLength(0);
@@ -1250,21 +1250,33 @@ test('at 330 dp the full composer shows right away, with no capsule to expand', 
   expect(nodes('View').some((node) => node.props.testID === 'composer-bar')).toBe(true);
 });
 
-test('the user message bubble uses a different color and border from the agent answer bubble', () => {
+test('the user and answer bubbles and tool tiles are solid palette colors; the transcript around them stays transparent', () => {
   renderAgent();
   const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
   const items = [
     { kind: 'user', text: 'Mi pedido' },
     { kind: 'assistant', blocks: [{ type: 'text', text: 'Respuesta' }], streaming: false },
+    { kind: 'shell', command: 'ls', output: 'a', status: 'done' },
   ];
   act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items } }));
-  const { renderItem } = nodes('FlatList')[0].props;
+  const list = nodes('FlatList')[0];
+  const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  // The backdrop shows between the cards: no fill on the list, its content or its containers.
+  expect(flat(list.props.contentContainerStyle).backgroundColor).toBeUndefined();
+  expect(flat(list.props.style).backgroundColor).toBeUndefined();
+  expect(flat(list.parent?.props.style).backgroundColor).toBeUndefined();
+  const { renderItem } = list.props;
   act(() => root.render(<>{items.map((item, index) => <Fragment key={index}>{renderItem({ item, index })}</Fragment>)}</>));
   const bubbleOf = (label: string) => nodes('View').find((node) => [node.props.style].flat().some((style) => style?.maxWidth === '86%') &&
     node.queryAll((child) => child.type === 'Text' && child.children.join('') === label).length === 1);
   const style = (label: string) => Object.assign({}, ...[bubbleOf(label)?.props.style].flat().filter(Boolean));
-  expect(style('Mi pedido')).toMatchObject({ alignSelf: 'flex-end', backgroundColor: 'rgba(187,154,247,0.26)', borderColor: 'rgba(187,154,247,0.6)' });
-  expect(style('Respuesta')).toMatchObject({ alignSelf: 'flex-start', backgroundColor: 'rgba(122,162,247,0.12)' });
+  // Opaque blends of today's tints over the window, so particles and motifs never show through a card.
+  expect(style('Mi pedido')).toMatchObject({ alignSelf: 'flex-end', backgroundColor: '#443964', borderColor: 'rgba(187,154,247,0.6)' });
+  expect(style('Respuesta')).toMatchObject({ alignSelf: 'flex-start', backgroundColor: '#262849', borderColor: 'rgba(122,162,247,0.32)' });
+  const shell = nodes('View').find((node) => [node.props.style].flat().some((style) => style?.borderRadius === 14));
+  expect(flat(shell?.props.style).backgroundColor).toBe(colors.surface);
+  const tile = nodes('View').find((node) => [node.props.style].flat().some((style) => style?.borderRadius === 7));
+  expect(flat(tile?.props.style).backgroundColor).toMatch(/^#[0-9a-f]{6}$/);
 });
 
 test('the chat hides the bottom menu; the shell tabs keep it', async () => {
@@ -1275,9 +1287,16 @@ test('the chat hides the bottom menu; the shell tabs keep it', async () => {
   expect(nodes('Pressable').some((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === 'Inicio')).toBe(true);
 });
 
-test('the chat sits on the pairing sky and the editor card is bordered and slightly see-through', () => {
+test('the chat shows the global backdrop top to bottom and the editor card is bordered and slightly see-through', () => {
   renderAgent();
-  expect(nodes('RadialGradient').some((node) => node.props.id === 'pairing-sky')).toBe(true);
+  // No sky of its own and no opaque fill on the full-height containers, from the screen down to the transcript.
+  expect(nodes('RadialGradient').some((node) => node.props.id === 'pairing-sky')).toBe(false);
+  const fills: unknown[] = [];
+  for (let node: typeof root.container | null = nodes('FlatList')[0]; node && node !== root.container; node = node.parent) {
+    fills.push(Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).backgroundColor);
+  }
+  expect(fills.length).toBeGreaterThan(3);
+  expect(fills.filter((fill) => fill !== undefined && fill !== 'transparent')).toEqual([]);
   const card = nodes('View').find((node) => node.queryAll((child) => child.props.testID === 'composer-bar').length === 1 &&
     [node.props.style].flat().some((style) => style?.borderRadius === 20));
   expect(Object.assign({}, ...[card?.props.style].flat(Infinity).filter(Boolean)))
