@@ -198,7 +198,7 @@ test('history rows sit on opaque cards and the text on the backdrop keeps a calm
     expect(flat(card({ pressed: true })).backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
     for (const text of [find(render(), (node) => node.props?.accessibilityRole === 'header' && node.props?.children === strings.history),
       withText(row, 'Hoy')]) {
-      expect(flat(text!.props!.style)).toMatchObject({ textShadowColor: '#15112b', textShadowRadius: 8 });
+      expect(flat(text!.props!.style)).toMatchObject({ textShadowColor: '#15112b', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 });
     }
   } finally {
     jest.useRealTimers();

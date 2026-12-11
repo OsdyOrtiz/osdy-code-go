@@ -106,6 +106,9 @@ test.each([DEFAULT_THEME, 'Studio Light'])('Inicio cards are solid and its scene
   // The pending dialog card is solid too.
   opaque(nodes('DialogCard')[0].parent);
   const headers = nodes('Text').filter((node) => node.props.accessibilityRole === 'header');
+  // The greeting sits straight on the scene: a strong shadow of the theme's background keeps it readable.
+  expect(flat(headers[0].props.style)).toMatchObject({ textShadowColor: colors.bg, textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 10 });
   expect(headers.map(textOf).slice(1)).toEqual(['Necesita tu atención', 'En curso', 'Sesiones abiertas', 'Sesiones recientes']);
   // Section titles sit on a glass pill of the theme's background, so the city or the sakura never cross them.
   const { alpha } = jest.requireActual<typeof import('../../ui/palette')>('../../ui/palette');

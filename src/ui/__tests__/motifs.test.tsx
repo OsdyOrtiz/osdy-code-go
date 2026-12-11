@@ -188,7 +188,7 @@ test('Mapache Neon Tokyo shows each comet about once a minute, half a turn apart
   expect(second.from - first.to).toBeGreaterThan(0.3);
 });
 
-test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner on a phone, clear of the titles', () => {
+test('Mapache Neon Tokyo hangs the static neon sakura from the top-left corner on a phone', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const trees = root.container.queryAll((node) => node.props.testID === 'mapache-sakura');
   expect(trees).toHaveLength(1);
@@ -196,9 +196,9 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner 
   expect(tree.type).toBe('View');
   expect(tree.queryAll((node) => node.type === 'AnimatedView')).toHaveLength(0);
   const { left, top, width } = tree.props.style;
-  // Screen titles sit at the top-left: the canopy stays in the right half of the top band.
-  expect(left).toBeGreaterThanOrEqual(390 / 2);
-  expect(left + width).toBeGreaterThanOrEqual(390);
+  // From the top-left corner, within the left half of the top band.
+  expect(left).toBeLessThanOrEqual(0);
+  expect(left + width).toBeLessThanOrEqual(390 / 2);
   expect(top).toBeLessThanOrEqual(0);
   // Branch, lobes, faces, rims and centers.
   expect(tree.queryAll((node) => node.type === 'Path')).toHaveLength(6);
@@ -221,7 +221,7 @@ test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo spaces its petals out i
 test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling like the desktop ones', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const petals = holding('mapache-petal');
-  // A light fall: seven on a phone.
+  // A light fall: four on a phone.
   expect(petals).toHaveLength(4);
   for (const petal of petals) {
     const { style } = petal.props;
@@ -244,12 +244,14 @@ test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling 
     const fall = outputs(style.transform[0].translateY);
     expect(Math.max(...fall)).toBeGreaterThan(850);
     expect(rises(style.transform[0].translateY)).toBe(false);
-    // Wind from the right-side sakura: every petal drifts left while it falls, never back right.
+    // Wind from the left-side sakura: every petal drifts right while it falls, never back left.
     const drift: Interpolation = style.transform[1].translateX;
-    expect(Math.min(...drift.outputRange)).toBeLessThan(0);
-    // The diagonal ends on screen, so every petal reaches the bottom edge before leaving.
-    expect(style.left + Math.min(...drift.outputRange)).toBeGreaterThanOrEqual(0);
-    expect(rises({ inputRange: drift.inputRange, outputRange: drift.outputRange.map((x) => -x) })).toBe(false);
+    expect(Math.min(...drift.outputRange)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...drift.outputRange)).toBeGreaterThan(0);
+    expect(rises(drift)).toBe(false);
+    // Starts on screen and the diagonal ends on screen, so every petal reaches the bottom edge before leaving.
+    expect(style.left).toBeGreaterThanOrEqual(0);
+    expect(style.left + Math.max(...drift.outputRange) + style.width).toBeLessThanOrEqual(390);
     // The desktop's depth alphas: far 0.45, mid 0.7, near 0.95.
     const opacity = typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
     expect([0.45, 0.7, 0.95]).toContain(opacity);
@@ -285,19 +287,20 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(wide.blocks).toBeGreaterThan(phone.blocks * 1.5);
   expect(wide.city.top + wide.city.height).toBe(1000);
   expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22);
-  // A second canopy rises from the bottom-left corner, framing the scene diagonally with the top-right one.
+  // A second canopy rises from the bottom-right corner, framing the scene diagonally with the top-left one.
   expect(phone.trees).toHaveLength(1);
   expect(wide.trees).toHaveLength(2);
   const [upper, lower] = [...wide.trees].sort((a, b) => a.top - b.top);
-  expect(upper.left).toBeGreaterThan(880 / 2);
-  expect(upper.left + upper.width).toBeGreaterThanOrEqual(880);
-  expect(lower.left).toBeLessThanOrEqual(0);
-  expect(lower.left + lower.width).toBeLessThan(880 / 2);
+  expect(upper.left).toBeLessThanOrEqual(0);
+  expect(upper.left + upper.width).toBeLessThan(880 / 2);
+  expect(lower.left).toBeGreaterThan(880 / 2);
+  expect(lower.left + lower.width).toBeGreaterThanOrEqual(880);
   expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
   // Petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
   expect(wide.petalsX).toHaveLength(5);
-  expect(Math.max(...wide.petalsX)).toBeGreaterThan(880 * 0.6);
+  // They start left of where the wind carries them, from near the left edge.
+  expect(Math.min(...wide.petalsX)).toBeLessThan(880 * 0.4);
   // Spread over the whole unfolded width, not just one half.
   const starts = [...wide.petalsX].sort((a, b) => a - b);
   expect(starts[1] - starts[0]).toBeGreaterThan(880 / 10);

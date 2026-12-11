@@ -355,13 +355,13 @@ test('Ajustes opens on a list of settings with their current values', () => {
   expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Abrí un chat para ver tus cuentas.' });
 });
 
-test('titles and labels drawn on the backdrop keep a calm halo', async () => {
+test('titles and labels drawn on the backdrop keep a strong shadow', async () => {
   render();
   const style = (label: string) => {
     const [text] = find('Text').filter((node) => node.children.join('') === label);
     return Object.assign({}, ...[text.props.style].flat());
   };
-  const halo = { textShadowColor: '#15112b', textShadowRadius: 8 };
+  const halo = { textShadowColor: '#15112b', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 };
   expect(style('Ajustes')).toMatchObject(halo);
   expect(style('Preferencias')).toMatchObject({ ...halo, color: '#9096bc' });
   await press('Temas');

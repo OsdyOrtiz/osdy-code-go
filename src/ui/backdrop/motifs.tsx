@@ -499,18 +499,18 @@ const SAKURA_ORDER = ['b', 's', 'p', 'l', 'h', 'c'];
 const isWide = (area: Area) => area.width >= 600 || area.width / area.height > 0.75;
 
 /**
- * The desktop's neon sakura, static: one canopy hangs from the top-right corner, clear of the screen titles on the
- * left; a wide screen also gets the rising canopy at the bottom-left, framing the scene diagonally, behind the street
- * so the train passes in front of it. Its lit blossoms glow softly.
+ * The desktop's neon sakura, static: one canopy hangs from the top-left corner; a wide screen also gets the rising
+ * canopy at the bottom-right, framing the scene diagonally, behind the street so the train passes in front of it.
+ * Its lit blossoms glow softly.
  * Returns the drawn layers (`upper`, `lower`) and the top canopy's on-screen blossoms, where some petals break off.
  */
 function sakura({ clocks, area }: Scene, wide: boolean) {
   const unit = Math.min(4, Math.max(2, Math.round(Math.min(area.width, area.height) / 180)));
   const { upper, lower } = CANOPIES;
   const placed = [
-    { art: upper, mirror: true, x: Math.max(area.width * (wide ? 0.7 : 0.5), area.width + unit - upper.width * unit), y: -2 * unit },
+    { art: upper, mirror: false, x: Math.min(-unit, area.width * (wide ? 0.3 : 0.5) - upper.width * unit), y: -2 * unit },
     ...(wide ? [{
-      art: lower, mirror: false, x: Math.min(-unit, area.width * 0.28 - lower.width * unit),
+      art: lower, mirror: true, x: Math.max(area.width * 0.72, area.width + unit - lower.width * unit),
       y: area.height + unit - lower.height * unit,
     }] : []),
   ];
@@ -555,15 +555,15 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
 }
 
 /**
- * Neon petals blown off the top-right sakura, moving like the desktop's: the wind comes from the right, so they
- * start around and right of the canopy and drift left while falling across the screen, near ones faster (desktop
+ * Neon petals blown off the top-left sakura, moving like the desktop's: the wind comes from the left, so they
+ * start around and left of the canopy's reach and drift right while falling across the screen, near ones faster (desktop
  * 9 : 16 : 28 px/s far, mid, near), swaying on a slow breeze and tumbling without rotating, through the open,
  * half and edge-on frames, mirrored on the far side; each loops offscreen. A third break off one of its blossoms
  * and fade in there. Desktop alphas per depth; only the near ones glow.
  */
 function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: number; y: number }[]) {
   const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
-  // A gentle diagonal that never carries a petal off the left edge before it reaches the bottom.
+  // A gentle diagonal that never carries a petal off the right edge before it reaches the bottom.
   const drift = Math.min(area.height * 0.25, area.width * 0.45);
   const count = wide ? 5 : 4;
   return range(count).map((i) => {
@@ -587,15 +587,15 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
     const spin = clocks[pick([0, 1, 2] as const, i, 95)];
     const turn = noise(i, 99);
     return piece(700 + i, {
-      // From the canopy's side, far enough right that the whole fall and sway stay on screen down to the bottom edge.
+      // Far enough left that the whole fall and sway stay on screen down to the bottom edge.
       // One slot per petal across the width, so a few petals still cover the whole screen.
-      x: source ? Math.max(source.x, drift + sway + width)
-        : drift + sway + width + (area.width - 2 * width - drift - sway) * ((i + 0.15 + 0.7 * noise(i, 94)) / count),
+      x: Math.min(source ? source.x : sway + (area.width - 2 * width - drift - 2 * sway) * ((i + 0.15 + 0.7 * noise(i, 94)) / count),
+        area.width - 2 * width - drift - sway),
       y: 0, width, height, color: TOKYO.rose, glow: tier === 2 ? 6.5 * unit : undefined,
       opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
       transform: [
         { translateY: travel(clock, phase, 1, from, to) },
-        { translateX: travel(clock, phase, 1, 0, (-drift * (to - from)) / area.height) },
+        { translateX: travel(clock, phase, 1, 0, (drift * (to - from)) / area.height) },
         { translateX: wave(clocks[pick([5, 6, 10] as const, i, 97)], noise(i, 100), sway) },
         { scaleX: stepped(spin, turn, TUMBLE_EDGES, (sine) => (sine < 0 ? -1 : 1)) },
       ],
@@ -624,7 +624,7 @@ const CAR = 14;
  * Mapache Neon Tokyo: the desktop's Tokyo night city along the bottom (static layers), its windows switching in
  * warm and cool groups, humming vertical neon signs, blinking aircraft lights on the Skytree, Tokyo Tower and
  * spires, a train crossing the elevated track; the desktop's neon sakura with glowing blossoms, bright neon petals
- * falling with the wind from the right and an occasional comet. The street line stands above the bottom bars
+ * falling with the wind from the left and an occasional comet. The street line stands above the bottom bars
  * so the train stays in view. Nothing rises: the theme's generic particles stay in place (`stillParticles`).
  * Re-composed, not stretched, on wide screens. Phone 28 / wide 33 animated elements at most, on the shared clocks.
  */
