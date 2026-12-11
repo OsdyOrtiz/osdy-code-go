@@ -320,12 +320,6 @@ const centered = (x: number, y: number, width: number, height: number) => box(x 
 /** 0 at the middle of the screen, 1 at an edge: the city rises toward the edges so the middle stays calm. */
 const edge = (x: number, cols: number) => Math.min(1, Math.abs(x / cols - 0.5) * 2) ** 2;
 
-/**
- * How far the city's street line sits above the bottom of the screen: about the tab bar or the chat composer, so
- * the train and the rooftops stay in view above them. The ground fills the strip below.
- */
-const streetLift = (area: Area) => Math.min(120, Math.max(72, area.height * 0.11));
-
 type Block = { x: number; top: number; width: number };
 type Sign = { x: number; y: number; color: string; glyphs: string };
 
@@ -343,15 +337,15 @@ function glyphs(seed: number) {
 /**
  * The Tokyo night city in grid units, bottom band only: far skyline with spires, the Skytree and Tokyo Tower,
  * mid blocks with windows split into flicker groups and vertical neon signs, the elevated track, and the near
- * rooftops with water tanks, AC units, a ledge and power lines. `rows` is the skyline band, standing on the street
- * line; everything that reaches the street continues down to `floor`, the bottom of the screen.
+ * rooftops with water tanks, AC units, a ledge and power lines. `rows` is the skyline band; `floor`, its
+ * bottom row, is the bottom of the screen.
  */
 function tokyo(area: Area) {
   // The phone's pixel size everywhere: an unfolded screen gets more buildings, not bigger ones.
   const unit = Math.min(4, Math.max(3, Math.round(area.width / 96)));
   const cols = Math.ceil(area.width / unit);
   const rows = Math.floor(Math.min(area.height * 0.22, 200) / unit);
-  const floor = rows + Math.round(streetLift(area) / unit);
+  const floor = rows;
   const track = rows - Math.round(rows * 0.28);
   const tips = ['', ''];
 
@@ -509,7 +503,7 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
     { art: upper, mirror: true, x: Math.max(area.width * (wide ? 0.7 : 0.5), area.width + unit - upper.width * unit), y: -2 * unit },
     ...(wide ? [{
       art: lower, mirror: false, x: Math.min(-unit, area.width * 0.28 - lower.width * unit),
-      y: area.height - streetLift(area) + unit - lower.height * unit,
+      y: area.height + unit - lower.height * unit,
     }] : []),
   ];
   const blossoms: { x: number; y: number }[] = [];

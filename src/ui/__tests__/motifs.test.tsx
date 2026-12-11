@@ -90,8 +90,7 @@ test('Mapache Neon Tokyo draws a static Tokyo night city along the bottom, sized
     const { top, width, height, opacity, transform } = part.props.style;
     expect(width).toBeGreaterThanOrEqual(390);
     expect(top + height).toBe(844);
-    // The skyline band plus the ground under the raised street line.
-    expect(height).toBeLessThanOrEqual(844 * 0.22 + 120);
+    expect(height).toBeLessThanOrEqual(844 * 0.22);
     expect(opacity).toBeUndefined();
     expect(transform).toBeUndefined();
   }
@@ -132,7 +131,6 @@ test('Mapache Neon Tokyo runs a train across the elevated track, from offscreen 
   const { left, top, width, height, transform } = train.props.style;
   const street = layer('street').props.style;
   expect(top).toBeGreaterThan(street.top);
-  expect(top + height).toBeLessThanOrEqual(844 - 100);
   const across = outputs(transform[0].translateX);
   expect(left + Math.min(...across) + width).toBeLessThanOrEqual(0);
   expect(left + Math.max(...across)).toBeGreaterThanOrEqual(390);
@@ -259,7 +257,7 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(wide.unit).toBe(phone.unit);
   expect(wide.blocks).toBeGreaterThan(phone.blocks * 1.5);
   expect(wide.city.top + wide.city.height).toBe(1000);
-  expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22 + 120);
+  expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22);
   // A second canopy rises from the bottom-left corner, framing the scene diagonally with the top-right one.
   expect(phone.trees).toHaveLength(1);
   expect(wide.trees).toHaveLength(2);
@@ -268,9 +266,7 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(upper.left + upper.width).toBeGreaterThanOrEqual(880);
   expect(lower.left).toBeLessThanOrEqual(0);
   expect(lower.left + lower.width).toBeLessThan(880 / 2);
-  // It rises from behind the raised street, below the train.
-  expect(lower.top + lower.height).toBeGreaterThan(wide.train.top + wide.train.height);
-  expect(lower.top + lower.height).toBeLessThanOrEqual(1000);
+  expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
   // Petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
   expect(wide.petalsX.length).toBeLessThanOrEqual(14);
@@ -293,16 +289,6 @@ test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the who
   // The low canopy grows behind the train and the street; the top canopy hangs in front of the sky.
   expect(wide.order).toEqual(['mapache-sakura', 'train', 'mapache-street', 'mapache-sakura']);
   expect(phone.order).toEqual(['train', 'mapache-street', 'mapache-sakura']);
-});
-
-test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo raises the street so the train passes above the bottom bars on %ix%i', (width, height) => {
-  const scene = composition(width, height);
-  // The train runs fully above the bottom 100 dp (tab bar or composer), the city still reaching the bottom edge.
-  expect(scene.train.top).toBeGreaterThan(scene.city.top);
-  expect(scene.train.top + scene.train.height).toBeLessThanOrEqual(height - 100);
-  expect(scene.city.top + scene.city.height).toBe(height);
-  // The sky keeps most of the screen.
-  expect(scene.city.top).toBeGreaterThan(height * 0.6);
 });
 
 test('keeps every theme within the animated element budget', () => {
