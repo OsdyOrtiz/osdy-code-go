@@ -451,7 +451,7 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
   expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo: 64%', strings.send,
+    'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo: 64%', 'Memoria', strings.send,
   ]);
   press('Modelo: GPT-5.5');
   composerPatch({ ...liveComposer, model: opus }, idle.id, false);
@@ -465,9 +465,9 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   renderAgent({ ...idle, running: true });
   // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
   expect(controls('composer-input-row')).toEqual([]);
-  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop]);
+  expect(controls('composer-bar')?.slice(5)).toEqual([strings.stop]);
   typePrompt('borrador');
-  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop, strings.steer]);
+  expect(controls('composer-bar')?.slice(5)).toEqual([strings.stop, strings.steer]);
 });
 
 test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {

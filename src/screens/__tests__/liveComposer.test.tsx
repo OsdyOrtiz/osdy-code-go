@@ -158,7 +158,7 @@ const openSlider = () => {
 
 test('a snapshot composer shows the real model, level, context meter and plan windows', () => {
   snapshot({ composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo: 42%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo: 42%', 'Memoria', 'Enviar']);
   expect(bar().queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
     .toEqual(['Claude Sonnet 4.5', '·', 'Medio', '42%']);
 
@@ -206,14 +206,14 @@ test('the English plan shows the relative reset; an estimated context gets a ~',
 test('a patch with composer replaces it whole; a patch without it keeps it', () => {
   snapshot({ composer: realComposer });
   patch({ items: [{ kind: 'message', text: 'Nuevo' }] });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo: 42%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Claude Sonnet 4.5', 'Esfuerzo: Medio', 'Consumo: 42%', 'Memoria', 'Enviar']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
   patch({ from: 2, composer: { models: [gpt], model: gpt, compacting: false } });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Memoria', 'Enviar']);
   expect(meter()).toBeUndefined();
   patch({ from: 2, agentId: 'other', composer: realComposer });
   patch({ from: 2, epoch: 3, composer: realComposer });
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: GPT-5', 'Consumo', 'Memoria', 'Enviar']);
   // A malformed composer drops the whole frame.
   patch({ from: 2, items: [{ kind: 'message', text: 'Roto' }], composer: { ...realComposer, compacting: 'no' } });
   expect(texts()).not.toContain('Roto');
@@ -279,7 +279,7 @@ test('the levels follow the model, and a model that does not think has no effort
   patch({ composer: { ...realComposer, model: local, thinkingLevels: undefined, thinkingLevel: undefined } });
   expect(sliders()).toHaveLength(0);
   expect(sheetTexts()).not.toContain('Esfuerzo');
-  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Local', 'Consumo: 42%', 'Enviar']);
+  expect(barButtons()).toEqual(['Adjuntar archivo', 'Modelo: Local', 'Consumo: 42%', 'Memoria', 'Enviar']);
 });
 
 test('compact asks first, sends the request and shows compacting while the desktop runs it', async () => {
@@ -409,6 +409,19 @@ test('the usage button opens the usage sheet and leaves the context meter alone'
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Consumo', 'Suscripción', 'Estadísticas locales']));
   expect(sentAfterSubscribe().map(({ method }) => method)).toEqual(['usage_stats']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
+});
+
+test('the Memory button beside the usage ring opens the agent\'s Engram sheet; closing it keeps the chat', async () => {
+  snapshot({ composer: realComposer });
+  expect(barButtons().slice(-3)).toEqual(['Consumo: 42%', 'Memoria', 'Enviar']);
+  press('Memoria');
+  expect(sentAfterSubscribe()).toEqual([expect.objectContaining({ method: 'engram_memories',
+    params: { agentId, scope: 'project', limit: 60 } })]);
+  await reply(sentAfterSubscribe()[0].id, { result: { project: 'osdy', items: [] } });
+  expect(sheetTexts()).toEqual(expect.arrayContaining(['Memoria', 'Engram · osdy', 'Sincronizar']));
+  closeSheet();
+  expect(all((node) => node.type === 'Modal')).toEqual([]);
+  expect(bar()).toBeDefined();
 });
 
 test('on a light theme the chat input and its card use that theme, not the dark default', () => {

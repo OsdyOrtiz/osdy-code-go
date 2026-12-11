@@ -10,6 +10,7 @@ import {
 } from '../features/composer';
 import { inputColors } from '../features/composer/parts';
 import { answerStreaming, ChatItem } from '../features/chat';
+import { EngramButton, EngramSheet } from '../features/engram';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -83,6 +84,7 @@ export function AgentScreen({
   const [panelOpen, setPanelOpen] = useState(false);
   const reducedMotion = useReducedMotion();
   const [attachMenu, setAttachMenu] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
   const generation = connection.generation;
@@ -244,6 +246,8 @@ export function AgentScreen({
     onModelPress: () => composer.setSheet('model'),
     onEffortPress: () => composer.setSheet('effort'),
     onUsagePress: () => composer.setSheet('usage'), usagePercent: planPercent(composerState?.plan),
+    // The bar's slot after the usage ring holds the Engram Memory button.
+    permission: <EngramButton onPress={() => setMemoryOpen(true)} />,
   };
 
   return (
@@ -383,6 +387,8 @@ export function AgentScreen({
         onCompact={() => void composer.compact()} onClose={() => composer.setSheet(null)} />}
       <UsageSheet visible={composer.sheet === 'usage'} connection={connection} generation={generation}
         onClose={() => composer.setSheet(null)} />
+      {memoryOpen && <EngramSheet key={`${agentId}:${generation}`} agentId={agentId} connection={connection}
+        generation={generation} onClose={() => setMemoryOpen(false)} />}
       {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
