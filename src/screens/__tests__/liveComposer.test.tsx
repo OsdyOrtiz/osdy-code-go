@@ -417,11 +417,16 @@ test('the previews button beside the agent panel button opens the dev-server pre
   expect(sentAfterSubscribe()).toEqual([expect.objectContaining({ method: 'list_previews', params: { agentId } })]);
 });
 
-test('the Memory button in the input\'s top-right corner opens the agent\'s Engram sheet; closing it keeps the chat', async () => {
+test('the Memory button left of the workspace button opens the agent\'s Engram sheet; closing it keeps the chat', async () => {
   snapshot({ composer: realComposer });
   expect(barButtons().slice(-2)).toEqual(['Consumo: 42%', 'Enviar']);
   const inputRow = all((node) => node.props.testID === 'composer-input-row')[0];
-  expect(inputRow.queryAll((node) => node.props.accessibilityLabel === 'Memoria')).not.toHaveLength(0);
+  expect(inputRow.queryAll((node) => node.props.accessibilityLabel === 'Memoria')).toHaveLength(0);
+  // In the header, first on the left, before the workspace drawer button.
+  const header = all((node) => node.props.accessibilityRole === 'button' && typeof node.type === 'string')
+    .map((node) => node.props.accessibilityLabel);
+  expect(header).toEqual(expect.arrayContaining(['Memoria', 'Cambiar de espacio de trabajo o sesión']));
+  expect(header.indexOf('Memoria')).toBeLessThan(header.indexOf('Cambiar de espacio de trabajo o sesión'));
   press('Memoria');
   expect(sentAfterSubscribe()).toEqual([expect.objectContaining({ method: 'engram_memories',
     params: { agentId, scope: 'project', limit: 60 } })]);

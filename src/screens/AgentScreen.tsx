@@ -10,7 +10,7 @@ import {
 } from '../features/composer';
 import { inputColors } from '../features/composer/parts';
 import { answerStreaming, ChatImagesProvider, ChatItem } from '../features/chat';
-import { EngramButton, EngramSheet } from '../features/engram';
+import { EngramSheet, engramCopy } from '../features/engram';
 import { previewsCopy } from '../features/previews';
 import { PreviewsSheet } from '../features/previews/PreviewsSheet';
 import { ChatIcon } from '../features/chat/icons';
@@ -261,11 +261,17 @@ export function AgentScreen({
         <View style={consoleStyles.chat}>
           <View style={consoleStyles.header}>
             <View style={consoleStyles.headerRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
-                disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
-                onPress={onOpenDrawer} style={consoleStyles.headerButton}>
-                <Icon name="menu" size={24} />
-              </Pressable>
+              <View style={consoleStyles.headerActions}>
+                <Pressable accessibilityRole="button" accessibilityLabel={engramCopy().title}
+                  onPress={() => setMemoryOpen(true)} style={consoleStyles.headerButton}>
+                  <Icon name="brain" size={24} />
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
+                  disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
+                  onPress={onOpenDrawer} style={consoleStyles.headerButton}>
+                  <Icon name="menu" size={24} />
+                </Pressable>
+              </View>
               {/* The desktop's Pal sits centered; without one, the raccoon with its idle bob and blinks (intro badge). */}
               <PalLogo pal={pal} connection={connection} size={40} style={consoleStyles.headerBadge} fallback={
                 <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
@@ -369,10 +375,6 @@ export function AgentScreen({
                 <View testID="composer-input-row" style={consoleStyles.inputRow}>
                   <PromptInput key={agentId} line={promptPlaceholder(placeholder.index)}
                     value={draft} editable={ready && !sending} onChangeText={setDraft} />
-                  {/* Laid over the input's top-right corner, so the placeholder and the bar keep their place. */}
-                  <View style={consoleStyles.inputCorner}>
-                    <EngramButton onPress={() => setMemoryOpen(true)} />
-                  </View>
                 </View>
                 <ComposerBar {...composerControls} send={actions} />
                 {commandNotice}
@@ -525,6 +527,5 @@ const consoleStyles = themedStyles(() => ({
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
   pulsing: { alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
-  inputCorner: { position: 'absolute', top: 0, right: 0 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 }));

@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Connection } from '../../connection';
 import type { EngramScope, Memory } from '../../protocol';
 import { Button } from '../../ui/Button';
-import { Icon } from '../../ui/Icon';
 import { alpha } from '../../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { ChatIcon } from '../chat/icons';
@@ -33,16 +32,6 @@ function kindColor(kind: string) {
 
 const sectionColor = (kind: SectionKind) =>
   ({ what: colors.brand, why: colors.accent, where: colors.teal, learned: colors.ok })[kind];
-
-/** The Memory button beside the usage ring. */
-export function EngramButton({ onPress }: { onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={engramCopy().title} onPress={onPress}
-      style={({ pressed }) => [styles.iconTarget, pressed && styles.pressed]}>
-      <Icon name="brain" size={20} color={colors.muted} />
-    </Pressable>
-  );
-}
 
 /** The desktop's Memory screen for the agent's folder: list, search, scope, detail and Sync. */
 export function EngramSheet({ agentId, connection, generation, onClose }: EngramSheetProps) {

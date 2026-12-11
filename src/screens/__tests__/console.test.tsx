@@ -449,8 +449,7 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
     .map((node) => node.props.accessibilityLabel);
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
-  // Only the Memory button sits in the input row, laid over its top-right corner.
-  expect(controls('composer-input-row')).toEqual(['Memoria']);
+  expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')).toEqual([
     'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo: 64%', strings.send,
   ]);
@@ -465,7 +464,7 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   }
   renderAgent({ ...idle, running: true });
   // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
-  expect(controls('composer-input-row')).toEqual(['Memoria']);
+  expect(controls('composer-input-row')).toEqual([]);
   expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop]);
   typePrompt('borrador');
   expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop, strings.steer]);
