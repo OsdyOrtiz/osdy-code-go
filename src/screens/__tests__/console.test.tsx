@@ -330,7 +330,7 @@ test('the panel shows one section at a time, without session history', async () 
 
   press(strings.openAgentPanel);
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Vistas previas']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
   expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
   expect(texts()).not.toContain('Tareas · 1');
   expect(texts()).not.toContain(strings.projectFolders);
@@ -449,9 +449,10 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   const controls = (id: string) => row(id)?.queryAll((node) => node.type === 'Pressable')
     .map((node) => node.props.accessibilityLabel);
   expect(row('composer-input-row')?.queryAll((node) => node.type === 'TextInput')).toEqual([promptInput()]);
-  expect(controls('composer-input-row')).toEqual([]);
+  // Only the Memory button sits in the input row, laid over its top-right corner.
+  expect(controls('composer-input-row')).toEqual(['Memoria']);
   expect(controls('composer-bar')).toEqual([
-    'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo: 64%', 'Memoria', strings.send,
+    'Adjuntar archivo', 'Modelo: GPT-5.5', 'Esfuerzo: Medio', 'Consumo: 64%', strings.send,
   ]);
   press('Modelo: GPT-5.5');
   composerPatch({ ...liveComposer, model: opus }, idle.id, false);
@@ -464,10 +465,10 @@ test('at 330 dp send, steer and stop sit at the bottom-right of the card and the
   }
   renderAgent({ ...idle, running: true });
   // Send, steer and stop sit at the bottom-right of the card, after the bar controls.
-  expect(controls('composer-input-row')).toEqual([]);
-  expect(controls('composer-bar')?.slice(5)).toEqual([strings.stop]);
+  expect(controls('composer-input-row')).toEqual(['Memoria']);
+  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop]);
   typePrompt('borrador');
-  expect(controls('composer-bar')?.slice(5)).toEqual([strings.stop, strings.steer]);
+  expect(controls('composer-bar')?.slice(4)).toEqual([strings.stop, strings.steer]);
 });
 
 test('the expanded todo island is scoped below the agent panel and workspace drawer scrims', async () => {
@@ -1340,7 +1341,7 @@ test.each([
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
   const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs).toHaveLength(5);
+  expect(tabs).toHaveLength(4);
   for (const tab of tabs) {
     act(() => tab.props.onPress());
     const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);

@@ -1,7 +1,6 @@
 import { act } from 'react';
 import { StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import type { Connection } from '../../connection';
 import type { Activity, Git } from '../../protocol';
 import { setLanguage } from '../../strings';
 import { AgentPanel } from '../AgentPanel';
@@ -31,9 +30,6 @@ afterEach(() => {
 });
 
 const listDir = jest.fn();
-const request = jest.fn(async (method: string) =>
-  method === 'list_previews' ? { previews: [{ id: 'p1', url: 'http://localhost:5173/' }] } : {});
-const connection = { generation: 2, request } as unknown as Connection;
 const renderPanel = (onClose = jest.fn()) => {
   const activity: Activity = {
     subagents: [{ id: 'review', name: 'reviewer', status: 'running' }],
@@ -42,10 +38,9 @@ const renderPanel = (onClose = jest.fn()) => {
   };
   const git: Git = { branch: 'main', changes: [{ path: 'src/ui/TabBar.tsx', status: 'modified', added: 6, removed: 2 }] };
   listDir.mockReset();
-  request.mockClear();
   listDir.mockResolvedValue({ entries: [{ name: 'package.json', kind: 'file' }] });
   act(() => root.render(<AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={jest.fn()}
-    agentId="a3" connection={connection} generation={2} onClose={onClose} reducedMotion />));
+    onClose={onClose} reducedMotion />));
 };
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
@@ -55,14 +50,14 @@ const labels = () => tabs().map((node) => node.props.accessibilityLabel);
 test('shows accessible tabs in order and switches between one section at a time, none simulated', async () => {
   renderPanel();
   expect(nodes('View').filter((node) => node.props.accessibilityRole === 'tablist')).toHaveLength(1);
-  expect(labels()).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Vistas previas']);
+  expect(labels()).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
   for (const tab of tabs()) {
     const style = StyleSheet.flatten(tab.props.style({ pressed: false }));
     expect(style.minWidth).toBeGreaterThanOrEqual(44);
     expect(style.minHeight).toBeGreaterThanOrEqual(44);
   }
 
-  const sectionRows = ['reviewer', 'npm test', 'package.json', 'src/ui/TabBar.tsx', 'localhost:5173'];
+  const sectionRows = ['reviewer', 'npm test', 'package.json', 'src/ui/TabBar.tsx'];
   for (const [index, visible] of sectionRows.entries()) {
     if (index > 0) await act(async () => tabs()[index].props.onPress());
     expect(tabs().map((node) => node.props.accessibilityState.selected)).toEqual(
@@ -73,8 +68,6 @@ test('shows accessible tabs in order and switches between one section at a time,
     expect(content.queryAll((node) => node.type === 'Text' && node.children.join('') === 'Simulado')).toHaveLength(0);
   }
   expect(listDir.mock.calls).toEqual([['']]);
-  // The previews load when their section opens, not before.
-  expect(request.mock.calls).toEqual([['list_previews', { agentId: 'a3' }, { generation: 2 }]]);
 });
 
 test('reduced motion closes the panel immediately and ignores duplicate requests', () => {
@@ -97,5 +90,5 @@ test('does not render a session-history button', () => {
 test('localizes the agent-panel tabs in English', () => {
   setLanguage('en');
   renderPanel();
-  expect(labels()).toEqual(['Subagents', 'Jobs', 'Folders', 'Git', 'Previews']);
+  expect(labels()).toEqual(['Subagents', 'Jobs', 'Folders', 'Git']);
 });

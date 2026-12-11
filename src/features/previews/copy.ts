@@ -3,6 +3,7 @@ import { language } from '../../strings';
 const copy = {
   es: {
     title: 'Servidores de desarrollo',
+    button: 'Vistas previas',
     refresh: 'Actualizar',
     loading: 'Buscando servidores…',
     empty: 'Sin servidores de desarrollo detectados. Cuando el agente inicie uno (por ejemplo con npm run dev), su dirección aparecerá aquí para abrirla en el navegador.',
@@ -16,6 +17,7 @@ const copy = {
   },
   en: {
     title: 'Dev servers',
+    button: 'Previews',
     refresh: 'Refresh',
     loading: 'Looking for servers…',
     empty: 'No dev servers detected. When the agent starts one (for example with npm run dev), its address shows up here to open in the browser.',
