@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { Item, Surface } from '../../../protocol';
-import { useSurfaces, type SurfacesState } from '../useSurfaces';
+import { useSurfaces, type SurfaceActions, type SurfacesState } from '../useSurfaces';
 
 const agentId = 'a1';
 const request = jest.fn();
@@ -19,9 +19,9 @@ const deferred = <T,>() => {
   return { promise, resolve, reject };
 };
 
-let state: SurfacesState;
+let state: SurfacesState & SurfaceActions;
 function Probe({ onState, ...props }: {
-  connection: Connection; generation: number; items?: Item[]; onState: (value: SurfacesState) => void;
+  connection: Connection; generation: number; items?: Item[]; onState: (value: SurfacesState & SurfaceActions) => void;
 }) {
   onState(useSurfaces({ agentId, ...props }));
   return null;
@@ -165,4 +165,31 @@ test('a surface still too large alone stays truncated; a lone answer for an olde
   await settle(300);
   await act(async () => lone.resolve({ surfaces: [{ id: 'page', version: 2, kind: 'html', spec: { html: 'old' } }] }));
   expect(state.surfaces.get('page')).toEqual({ ...cut, version: 3 });
+});
+
+test('an edit\'s adopted outcome is not taken back by a list asked for before it; a later list moves on', async () => {
+  const slow = deferred<unknown>();
+  await mount({ items: running });
+  request.mockReturnValueOnce(slow.promise);
+  await mount({ items: finished });
+  await settle(300);
+  await act(async () => state.adopt(surface('t', 2)));
+  expect(state.surfaces.get('t')?.version).toBe(2);
+  await act(async () => slow.resolve({ surfaces: [surface('t', 1)] }));
+  expect(state.surfaces.get('t')?.version).toBe(2);
+  request.mockResolvedValueOnce({ surfaces: [surface('t', 3)] });
+  await mount({ items: [...finished, show('c2', 't')] });
+  await settle(300);
+  expect(state.surfaces.get('t')?.version).toBe(3);
+  // An older outcome never replaces a newer surface.
+  await act(async () => state.adopt(surface('t', 2)));
+  expect(state.surfaces.get('t')?.version).toBe(3);
+});
+
+test('refetch asks for one surface alone and takes the desktop\'s answer', async () => {
+  await mount({ items: running });
+  request.mockResolvedValueOnce({ surfaces: [surface('t', 4)] });
+  await act(async () => state.refetch('t'));
+  expect(calls().at(-1)).toEqual(['genui_surfaces', { agentId, id: 't' }, { generation: 1 }]);
+  expect(state.surfaces.get('t')?.version).toBe(4);
 });

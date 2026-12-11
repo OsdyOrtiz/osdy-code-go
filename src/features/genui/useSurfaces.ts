@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RemoteError, type Connection } from '../../connection';
 import type { Item, Surface } from '../../protocol';
 import { readSurfaces, surfaceKey } from './model';
@@ -9,6 +9,15 @@ export const REFRESH_DELAY_MS = 300;
 /** `outdated`: the desktop answered `unknown_method` (it has no `genui_surfaces`). */
 export type SurfacesStatus = 'loading' | 'ready' | 'failed' | 'outdated';
 export type SurfacesState = { surfaces: ReadonlyMap<string, Surface>; status: SurfacesStatus };
+export type SurfaceActions = {
+  /**
+   * Takes the surface an edit's outcome holds (unless a newer version is already held); a list asked for before it
+   * arrived doesn't take that surface back to its older version.
+   */
+  adopt(surface: Surface): void;
+  /** Asks the desktop for one surface again (after a refused or undelivered edit) and takes its answer. */
+  refetch(id: string): void;
+};
 
 const empty: ReadonlyMap<string, Surface> = new Map();
 
@@ -20,7 +29,7 @@ const empty: ReadonlyMap<string, Surface> = new Map();
  */
 export function useSurfaces({ agentId, connection, generation, items }: {
   agentId: string; connection: Connection; generation: number; items?: readonly Item[];
-}): SurfacesState {
+}): SurfacesState & SurfaceActions {
   const [state, setState] = useState<SurfacesState>({ surfaces: empty, status: 'loading' });
   const [scope, setScope] = useState({ agentId, connection, generation });
   if (scope.agentId !== agentId || scope.connection !== connection || scope.generation !== generation) {
@@ -29,6 +38,8 @@ export function useSurfaces({ agentId, connection, generation, items }: {
   }
   const key = useMemo(() => surfaceKey(items), [items]);
   const latest = useRef({ request: 0, outdated: false });
+  /** Versions adopted from edit outcomes that no list has reached yet, by surface id. */
+  const adopted = useRef(new Map<string, number>());
 
   const fetchSurfaces = useMemo(() => () => {
     const id = ++latest.current.request;
@@ -36,7 +47,13 @@ export function useSurfaces({ agentId, connection, generation, items }: {
       if (id !== latest.current.request) return;
       const surfaces = readSurfaces(result);
       if (!surfaces) throw new RemoteError('bad_response');
-      setState({ surfaces: new Map(surfaces.map((surface) => [surface.id, surface])), status: 'ready' });
+      setState((current) => ({ status: 'ready', surfaces: new Map(surfaces.map((surface) => {
+        const pin = adopted.current.get(surface.id);
+        const held = current.surfaces.get(surface.id);
+        if (pin !== undefined && pin > surface.version && held?.version === pin) return [surface.id, held];
+        adopted.current.delete(surface.id);
+        return [surface.id, surface];
+      })) }));
       // A spec dropped to fit the frame comes alone with `id`; one still too large alone stays truncated.
       for (const cut of surfaces.filter((surface) => surface.truncated === true)) {
         connection.request('genui_surfaces', { agentId, id: cut.id }, { generation }).then((alone) => {
@@ -59,6 +76,7 @@ export function useSurfaces({ agentId, connection, generation, items }: {
   useEffect(() => {
     const requests = latest.current;
     requests.outdated = false;
+    adopted.current.clear();
     return () => { requests.request += 1; };
   }, [fetchSurfaces]);
 
@@ -78,5 +96,25 @@ export function useSurfaces({ agentId, connection, generation, items }: {
     return () => clearTimeout(timer);
   }, [fetchSurfaces, key]);
 
-  return state;
+  const adopt = useCallback((surface: Surface) => {
+    setState((current) => {
+      const held = current.surfaces.get(surface.id);
+      if (held && held.version > surface.version) return current;
+      adopted.current.set(surface.id, surface.version);
+      return { ...current, surfaces: new Map(current.surfaces).set(surface.id, surface) };
+    });
+  }, []);
+  const refetch = useCallback((id: string) => {
+    const request = latest.current.request;
+    connection.request('genui_surfaces', { agentId, id }, { generation }).then((alone) => {
+      const surface = readSurfaces(alone)?.find((found) => found.id === id);
+      if (request !== latest.current.request || !surface || surface.truncated === true) return;
+      adopted.current.delete(id);
+      setState((current) => ({ ...current, surfaces: new Map(current.surfaces).set(surface.id, surface) }));
+    }).catch(() => {
+      // Unavailable: the card keeps what it has until the next refresh.
+    });
+  }, [agentId, connection, generation]);
+
+  return useMemo(() => ({ ...state, adopt, refetch }), [state, adopt, refetch]);
 }
