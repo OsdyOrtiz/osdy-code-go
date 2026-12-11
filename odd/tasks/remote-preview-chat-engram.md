@@ -23,7 +23,7 @@ Branches: phone `feat/remote-preview-chat-engram`, desktop `feat/remote-preview-
 | T2 | S4 S5 S9 | worker (phone) — desktop-faithful chat rendering (Markdown, tool cards with diffs, notices, thinking, working indicator) | 77eab58, 84c309e |
 | T3 | S1 S3 S9 | worker (desktop) — doc + `list_previews` / open preview + Tailscale-bound authenticated reverse proxy (HTTP + WebSocket). Risk: item 2 | |
 | T4 | S6 S9 | worker (desktop) — doc + image references on items + chunked image request | |
-| T5 | S7 S8 S9 | worker (phone) — Engram sheet from the agent | |
+| T5 | S7 S8 S9 | worker (phone) — Engram sheet from the agent | 43eab42, 275f0c6 |
 | T6 | S2 S9 | worker (phone) — previews in the agent panel + `expo-web-browser` | |
 | T7 | S6 S9 | worker (phone) — images in the chat | |
 | T8 | S3 | verify — independent check of the preview proxy | |
@@ -37,3 +37,4 @@ Order: lane desktop T1 → T3 → T4; lane phone T2 → T5 → T6 → T7 (each p
 - **L3** (evidence): exploration — remote listener `crates/app/src/features/remote/server.rs:400`, dispatch `crates/core/src/remote/protocol.rs:235`, template `list_agents`; no HTTP proxy exists (std + tungstenite, no tokio); Engram HTTP client `crates/app/src/features/memory/client.rs`; images dropped by `crates/core/src/remote/wire.rs:119,150`; phone has no Markdown renderer, no `src/app` routes (screens in `App.tsx` / `DesktopScreen.tsx`); chunk pattern `src/features/pal/sprites.ts`.
 - **L4** (evidence, T2): own Markdown parser, no dependency; typecheck + 529 tests pass; `npx expo-doctor` fails only on pre-existing react-native 0.88.1 vs expected 0.88.2 (package.json untouched). Wire gaps for later: tool `details.diff` (line numbers/context), thinking elapsed time, turn start time, `Item::Custom` kind/details, per-notice levels of command output. Slice boundary: phone commits so far 4ad1b7e..84c309e (~1547 lines).
 - **L5** (evidence, T1): desktop methods `engram_memories {agentId, scope, query?, limit?}`, `engram_memory {agentId, id}`, `engram_sync {agentId}`, `engram_unignore {agentId}` documented in `docs/remote-protocol.md` `### Engram`; fmt, clippy, full `cargo test` pass. `engram_memory` answers not_found both for an unknown id and an unreachable Engram. Disk was nearly full (target/ 52 GB); removed `target/debug/incremental` (14 GB) to keep building.
+- **L6** (evidence, T5): "Memoria" button after the usage ring in the composer bar opens the sheet (list → detail with back on the phone); typecheck + 558 tests pass; expo-doctor only the known react-native patch mismatch. Not checked on a device yet (keyboard in sheet, 330 dp bar width).
