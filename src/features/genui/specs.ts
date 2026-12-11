@@ -22,6 +22,8 @@ export type Column = { key: string; label: string; type: ColumnType; align: 'lef
 export type TableRow = { id: string; cells: Fields };
 export type TableSpec = {
   columns: Column[]; rows: TableRow[]; sort?: { column: string; descending: boolean }; selection: string[];
+  /** The user may select rows (default) and, when the agent allows it and no live data fills it, edit cells. */
+  selectable: boolean; editable: boolean;
 };
 
 const columnTypes: ColumnType[] = ['text', 'number', 'date', 'status', 'link'];
@@ -49,7 +51,8 @@ export function readTable(spec: unknown): TableSpec | undefined {
   const sort = isRecord(spec.sort) && filled(spec.sort.column) ?
     { column: spec.sort.column as string, descending: spec.sort.direction === 'desc' } : undefined;
   const selection = list(spec.selection).filter((id): id is string => typeof id === 'string');
-  return { columns, rows, ...(sort && { sort }), selection };
+  return { columns, rows, ...(sort && { sort }), selection, selectable: spec.selectable !== false,
+    editable: spec.editable === true && spec.live == null };
 }
 
 /** What a cell shows: numbers as they are, a link's text, nothing for an empty cell. */
@@ -96,7 +99,7 @@ export type FieldType = 'text' | 'textarea' | 'number' | 'select' | 'multiselect
 export type Choice = { value: string; label: string };
 export type FormField = {
   id: string; type: FieldType; label: string; help?: string; placeholder?: string; required: boolean; options: Choice[];
-  min?: number; max?: number; default?: unknown;
+  min?: number; max?: number; step?: number; default?: unknown;
 };
 export type FormSpec = { fields: FormField[]; description?: string; submitLabel?: string; values: Fields; submitted: boolean };
 
@@ -120,6 +123,7 @@ export function readForm(spec: unknown): FormSpec | undefined {
       required: raw.required === true, options,
       ...(finite(raw.min) !== undefined && { min: raw.min as number }),
       ...(finite(raw.max) !== undefined && { max: raw.max as number }),
+      ...(finite(raw.step) !== undefined && (raw.step as number) > 0 && { step: raw.step as number }),
       ...(raw.default !== undefined && { default: raw.default }),
     }];
   });
@@ -162,7 +166,7 @@ export function readChecklist(spec: unknown): ChecklistSpec | undefined {
 
 // ---------------------------------------------------------------- Kanban
 
-export type KanbanColumn = { id: string; label: string; limit?: number };
+export type KanbanColumn = { id: string; label: string; limit?: number; starts?: boolean };
 export type KanbanCard = { id: string; title: string; column: string; description?: string; tags: string[]; assignee?: string };
 export type KanbanSpec = { columns: KanbanColumn[]; cards: KanbanCard[] };
 
@@ -173,7 +177,8 @@ export function readKanban(spec: unknown): KanbanSpec | undefined {
     if (!isRecord(raw) || !(filled(raw.id) ?? filled(raw.label))) return [];
     const id = filled(raw.id) ?? slug(raw.label as string);
     const limit = finite(raw.limit);
-    return [{ id, label: filled(raw.label) ?? id, ...(limit !== undefined && limit > 0 && { limit }) }];
+    return [{ id, label: filled(raw.label) ?? id, ...(limit !== undefined && limit > 0 && { limit }),
+      ...(raw.starts === true && { starts: true }) }];
   });
   const first = columns[0]?.id ?? '';
   const cards = list(spec.cards).flatMap((raw, index): KanbanCard[] => {

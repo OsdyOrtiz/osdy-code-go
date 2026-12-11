@@ -8,7 +8,8 @@ import { ChatItem } from '..';
 
 jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
-  return { StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Linking: { openURL: jest.fn() } };
+  return { StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', TextInput: 'TextInput',
+    Linking: { openURL: jest.fn() } };
 });
 jest.mock('expo-file-system', () => ({}));
 

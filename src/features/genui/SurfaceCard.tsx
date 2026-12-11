@@ -2,7 +2,10 @@ import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Surface } from '../../protocol';
 import { colors, currentTheme, font, radii, spacing, themedStyles } from '../../ui/theme';
+import { useGenUiActions, type GenUiActions } from './context';
 import { genuiCopy } from './copy';
+import { isEditable, type EditableKind } from './edits';
+import { isRecord } from './edits/util';
 import { KindIcon } from './icons';
 import { chipFill, look } from './look';
 import { CANVAS_KINDS, isSurfaceKind, surfaceExport } from './model';
@@ -14,6 +17,7 @@ import { KanbanView } from './renderers/Kanban';
 import { ReviewView } from './renderers/Review';
 import { TableView } from './renderers/Table';
 import { readChart, readChecklist, readForm, readKanban, readReview, readTable } from './specs';
+import { useEditor, type Editor } from './useEditor';
 
 /** The kind's name in the app's language; an unknown kind keeps its own. */
 export function kindLabel(kind: string): string {
@@ -23,7 +27,10 @@ export function kindLabel(kind: string): string {
 /** What a surface is called in a step line: its title, else its id. */
 export const surfaceName = (id: string, surface?: Surface) => surface?.title || id;
 
-/** A surface's current snapshot as an inline card: kind icon, title, kind and version over its read-only view. */
+/**
+ * A surface's current snapshot as an inline card: kind icon, title, kind and version over its view; inside a chat the
+ * table, form, checklist, kanban and review take edits as on the desktop.
+ */
 export const SurfaceCard = memo(function SurfaceCard({ surface }: { surface: Surface }) {
   const t = genuiCopy();
   const kind = kindLabel(surface.kind);
@@ -51,8 +58,24 @@ export const SurfaceCard = memo(function SurfaceCard({ surface }: { surface: Sur
 });
 
 function SurfaceBody({ surface }: { surface: Surface }) {
-  const t = genuiCopy();
+  const actions = useGenUiActions();
   const { kind, spec } = surface;
+  // Inside a chat the native kinds take edits as on the desktop; a checklist filled from live data stays read-only.
+  if (actions && isEditable(kind) && isRecord(spec) && !(kind === 'checklist' && spec.live != null)) {
+    return <EditableBody surface={surface} kind={kind} actions={actions} />;
+  }
+  return <NativeBody surface={surface} />;
+}
+
+/** A native kind with its edits: the view draws the working copy and sends through the chat's connection. */
+function EditableBody({ surface, kind, actions }: { surface: Surface; kind: EditableKind; actions: GenUiActions }) {
+  const editor = useEditor(surface, kind, actions);
+  return <NativeBody surface={surface} spec={editor.spec} editor={editor} />;
+}
+
+function NativeBody({ surface, spec = surface.spec, editor }: { surface: Surface; spec?: unknown; editor?: Editor }) {
+  const t = genuiCopy();
+  const { kind } = surface;
   const exported = surfaceExport(surface);
   const unreadable = <Text style={look.muted}>{t.unreadable}</Text>;
   // The desktop's SVG is drawn in light colors: on a dark theme the themed Mermaid or native view comes first.
@@ -62,11 +85,11 @@ function SurfaceBody({ surface }: { surface: Surface }) {
     return <CanvasView svg={svg} mermaid={exported.mermaid} />;
   }
   switch (kind) {
-    case 'table': { const read = readTable(spec); return read ? <TableView spec={read} /> : unreadable; }
-    case 'form': { const read = readForm(spec); return read ? <FormView spec={read} /> : unreadable; }
-    case 'checklist': { const read = readChecklist(spec); return read ? <ChecklistView spec={read} /> : unreadable; }
-    case 'kanban': { const read = readKanban(spec); return read ? <KanbanView spec={read} /> : unreadable; }
-    case 'review': { const read = readReview(spec); return read ? <ReviewView spec={read} /> : unreadable; }
+    case 'table': { const read = readTable(spec); return read ? <TableView spec={read} editor={editor} /> : unreadable; }
+    case 'form': { const read = readForm(spec); return read ? <FormView spec={read} editor={editor} /> : unreadable; }
+    case 'checklist': { const read = readChecklist(spec); return read ? <ChecklistView spec={read} editor={editor} /> : unreadable; }
+    case 'kanban': { const read = readKanban(spec); return read ? <KanbanView spec={read} editor={editor} /> : unreadable; }
+    case 'review': { const read = readReview(spec); return read ? <ReviewView spec={read} editor={editor} /> : unreadable; }
     case 'chart': {
       if (exported.svg && light) return <ChartSvg svg={exported.svg} />;
       const read = readChart(spec);
