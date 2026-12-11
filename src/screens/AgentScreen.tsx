@@ -366,7 +366,8 @@ export function AgentScreen({
           </View>
         </View>
         {dockedPanel === 'agent' && onToggleAgentPanel && <AgentPanel docked activity={activity} git={git} listDir={listDir}
-          loadJobOutput={loadJobOutput} reducedMotion={reducedMotion} onClose={onToggleAgentPanel} />}
+          loadJobOutput={loadJobOutput} agentId={agentId} connection={connection} generation={generation}
+          reducedMotion={reducedMotion} onClose={onToggleAgentPanel} />}
       </View>
       <ModelSheet visible={composer.sheet === 'model'} composer={composerState}
         modelPending={composer.modelPending} error={composer.errorFor('model')}
@@ -390,6 +391,7 @@ export function AgentScreen({
       {memoryOpen && <EngramSheet key={`${agentId}:${generation}`} agentId={agentId} connection={connection}
         generation={generation} onClose={() => setMemoryOpen(false)} />}
       {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
+        agentId={agentId} connection={connection} generation={generation}
         reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );

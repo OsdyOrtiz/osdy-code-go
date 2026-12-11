@@ -330,7 +330,7 @@ test('the panel shows one section at a time, without session history', async () 
 
   press(strings.openAgentPanel);
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Vistas previas']);
   expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
   expect(texts()).not.toContain('Tareas · 1');
   expect(texts()).not.toContain(strings.projectFolders);
@@ -1340,7 +1340,7 @@ test.each([
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
   const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs).toHaveLength(4);
+  expect(tabs).toHaveLength(5);
   for (const tab of tabs) {
     act(() => tab.props.onPress());
     const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);

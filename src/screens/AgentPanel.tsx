@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RemoteError } from '../connection';
+import { RemoteError, type Connection } from '../connection';
 import { ActivityPanel, type LoadJobOutput } from '../features/activity';
+import { PreviewsSection } from '../features/previews';
 import type { Activity, Entry, Git, GitChange, Results } from '../protocol';
 import { strings } from '../strings';
 import { Icon } from '../ui/Icon';
@@ -22,15 +23,18 @@ const statusBadges: Record<GitChange['status'], { letter: string; color: string 
   renamed: { letter: 'R', color: colors.accent },
   untracked: { letter: '?', color: colors.muted },
 };
-const tabs = ['subagents', 'jobs', 'folders', 'git'] as const;
+const tabs = ['subagents', 'jobs', 'folders', 'git', 'previews'] as const;
 
 /**
- * Right-side drawer for the agent's live activity, project folders and Git state.
+ * Right-side drawer for the agent's live activity, project folders, Git state and dev-server previews.
  * `docked`: a column beside the chat, without scrim or slide, that keeps Android Back.
  */
-export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false }: {
+export function AgentPanel({
+  activity, git, listDir, loadJobOutput, agentId, connection, generation, onClose, reducedMotion, docked = false,
+}: {
   activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
-  loadJobOutput: LoadJobOutput; onClose: () => void; reducedMotion: boolean; docked?: boolean;
+  loadJobOutput: LoadJobOutput; agentId: string; connection: Connection; generation: number;
+  onClose: () => void; reducedMotion: boolean; docked?: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
   const [tab, setTab] = useState<(typeof tabs)[number]>('subagents');
@@ -74,6 +78,8 @@ export function AgentPanel({ activity, git, listDir, loadJobOutput, onClose, red
             {git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
           </Section>
         ))}
+        {tab === 'previews' &&
+          <PreviewsSection agentId={agentId} connection={connection} generation={generation} />}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
         {git !== undefined && <BranchPill git={git} />}
