@@ -207,6 +207,17 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner 
   expect(Math.min(...outputs(glows[0].props.style.opacity))).toBeGreaterThan(0);
 });
 
+test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo spaces its petals out in time on %ix%i, never dropping them all at once', (width, height) => {
+  show('Mapache Neon Tokyo', width, height);
+  // Where each petal starts in its fall, from 0 (top) to 1 (bottom).
+  const phases = holding('mapache-petal').map(({ props }) => {
+    const { outputRange: [start, to, from] } = props.style.transform[0].translateY;
+    return (start - from) / (to - from);
+  }).sort((a, b) => a - b);
+  const gaps = phases.slice(1).map((phase, i) => phase - phases[i]);
+  expect(Math.min(...gaps)).toBeGreaterThan(0.1);
+});
+
 test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling like the desktop ones', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const petals = holding('mapache-petal');

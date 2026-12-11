@@ -35,6 +35,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S28** (user, L24): "reduci mas la contidad de petalos y que llegeun hasta el final de la pantalla" — Mapache: fewer petals (7 phone, 9 wide) and each petal reaches the bottom edge on screen (the diagonal no longer carries it off the left side first).
 - **S29** (user, L25): "no me termina de gustar el giro que hacen, podrias imitar el mismo petalo de la version desktop" — Mapache petals move (turn/flutter/sway) like the desktop Mapache scene's petals, keeping S28 (7/9 petals, reach the bottom).
 - **S30** (user, L27): "los petalos en la pantalla extendida solo caen en una mitad de la pantalla y reducime a la mitad los petalos actuales" — Mapache: half the petals (4 phone, 5 wide), spread over the whole width on the unfolded screen.
+- **S31** (user, L28): "tira los petalos mas espaciados de modo qeu no se vean como que caen todos de un solo" — Mapache petals are spaced out in time (staggered starts) so they never fall all at once.
 
 ## Tasks
 
@@ -89,3 +90,4 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L25** (user): "no me termina de gustar el giro que hacen, podrias imitar el mismo petalo de la version desktop"
 - **L26** (parent): T19 committed (5db354d): no rotation; stepped 3-frame tumble with mirror like desktop drawPetals; depth speeds 1:1.8:3.1; opacity 0.45/0.7/0.95, only near petals glow. 504/504 tests.
 - **L27** (user): "los petalos en la pantalla extendida solo caen en una mitad de la pantalla y reducime a la mitad los petalos actuales"
+- **L28** (user): "tira los petalos mas espaciados de modo qeu no se vean como que caen todos de un solo"

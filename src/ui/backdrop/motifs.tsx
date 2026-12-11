@@ -576,7 +576,8 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
     const source = i % 3 === 0 && blossoms.length ? blossoms[Math.floor(noise(i, 96) * blossoms.length)] : undefined;
     // Fall times in the desktop's speed ratios: far 57–74 s, mid 34–39 s, near 19–23 s at normal speed.
     const clock = clocks[pick([[3, 4], [9, 11], [5, 6]][tier], i, 92)];
-    const phase = noise(i, 93);
+    // Golden-ratio phases: each petal is at a different point of its fall, so they never drop all together.
+    const phase = (0.2 + i * 0.618 + 0.1 * noise(i, 93)) % 1;
     const alpha = [0.45, 0.7, 0.95][tier];
     const from = source ? source.y : -2 * height;
     const to = area.height + height;
