@@ -2,8 +2,14 @@ import { language } from '../../strings';
 
 const copy = {
   es: {
-    sections: { accounts: 'Cuentas', language: 'Idioma', themes: 'Temas' },
-    accountTabs: { accounts: 'Cuentas Osdy', profiles: 'Perfiles de modelo' },
+    screens: { accounts: 'Cuentas', profiles: 'Perfiles de modelo', language: 'Idioma', themes: 'Temas' },
+    groups: { accounts: 'Cuentas y modelos', preferences: 'Preferencias' },
+    back: 'Ajustes',
+    backLabel: 'Volver a Ajustes',
+    profilesValue: 'Modelo y esfuerzo por agente',
+    noActive: 'Sin cuenta activa',
+    motionValues: { off: 'Animaciones apagadas', slow: 'Animaciones lentas', normal: 'Animaciones normales',
+      fast: 'Animaciones rápidas' },
     themeGroups: { dark: 'Oscuros', light: 'Claros' },
     themeHint: 'Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.',
     backgroundMotion: 'Animaciones del fondo',
@@ -29,8 +35,14 @@ const copy = {
     refreshFailed: 'No se pudo actualizar el uso.',
   },
   en: {
-    sections: { accounts: 'Accounts', language: 'Language', themes: 'Themes' },
-    accountTabs: { accounts: 'Osdy accounts', profiles: 'Model profiles' },
+    screens: { accounts: 'Accounts', profiles: 'Model profiles', language: 'Language', themes: 'Themes' },
+    groups: { accounts: 'Accounts and models', preferences: 'Preferences' },
+    back: 'Settings',
+    backLabel: 'Back to Settings',
+    profilesValue: 'Model and effort per agent',
+    noActive: 'No active account',
+    motionValues: { off: 'Animations off', slow: 'Slow animations', normal: 'Normal animations',
+      fast: 'Fast animations' },
     themeGroups: { dark: 'Dark', light: 'Light' },
     themeHint: 'The colors of Osdy Code Desktop. Scene themes use their colors and the app’s particles.',
     backgroundMotion: 'Background animations',

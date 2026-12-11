@@ -651,15 +651,18 @@ test('Ajustes without an opened chat asks to open one and returns to the same in
   press('Ajustes');
   expect(nodes('Modal')).toHaveLength(0);
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Abrí un chat para ver tus cuentas.']));
+  // Ajustes opens on its list of settings; each one has its own screen.
+  expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityValue)
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']);
+  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
   expect(texts()).not.toContain(workspace.name);
   expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Ajustes')?.props.accessibilityState.selected).toBe(true);
-  // Sections Cuentas, Idioma and Temas; the language selector is inline, not a sheet.
-  for (const section of ['Cuentas', 'Idioma', 'Temas']) {
-    expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab' && node.props.accessibilityLabel === section)).toHaveLength(1);
-  }
+  press('Cuentas');
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Abrí un chat para ver tus cuentas.']));
+  press('Volver a Ajustes');
+  // The language selector is its own screen, not a sheet.
   press('Idioma');
   expect(nodes('Modal')).toHaveLength(0);
   expect(texts()).toEqual(expect.arrayContaining(['Idioma', 'Español', 'English']));
@@ -690,6 +693,7 @@ test('Cuenta reads the accounts of the last opened chat, shows its dialog, and f
   expect(request.mock.calls.slice(2)).toEqual([['unsubscribe', { agentId: agent.id }, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }]]);
   expect(texts()).toContain('Cargando cuentas…');
+  press('Cuentas');
   emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
     accounts: { active: 'Work', accounts: [{ name: 'Work', active: true, usage: '5h 68% left' }, { name: 'Personal', active: false }] } } });
   expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal', '¿Cambiar a Personal?']));

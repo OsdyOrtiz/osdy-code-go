@@ -1,19 +1,22 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
 import type { Listen } from '../../screens/remoteEvents';
-import { strings, type Language } from '../../strings';
+import { language as currentLanguage, strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Icon, type IconName } from '../../ui/Icon';
+import { timing } from '../../ui/brand/motion';
 import { backgroundMotion, setBackgroundMotion, subscribeBackgroundMotion } from '../../ui/motionPreference';
 import { Spinner } from '../../ui/Spinner';
 import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
   type Theme } from '../../ui/theme';
 import { themeCatalog } from '../../ui/themeCatalog';
+import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { ProfilesSection } from '../profiles';
 import { accountCopy } from './copy';
+import { MotionBar } from './MotionBar';
 import { useLiveAccounts } from './useLiveAccounts';
 
 /** The `not_ready` message that means the extension is missing (docs/remote-protocol.md); others are generic. */
@@ -27,9 +30,10 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: Ap
   return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;
 }
 
-type Section = 'accounts' | 'language' | 'themes';
-// A theme change remounts every screen: reopen the section that was showing under the previous theme.
-let remembered: { section: Section; theme: string } | undefined;
+/** A setting's own screen; `null` is the list of settings. */
+type Setting = 'accounts' | 'profiles' | 'language' | 'themes';
+// A theme change remounts every screen: reopen the screen that was showing under the previous theme.
+let remembered: { setting: Setting | null; theme: string } | undefined;
 
 export type AccountScreenProps = {
   /** The chat the accounts are read from: the open one, else the last one opened. */
@@ -50,10 +54,25 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   const [switching, setSwitching] = useState<Switching>();
   const [refreshing, setRefreshing] = useState<string | null>();
   const [error, setError] = useState<string>();
-  const [section, setSection] = useState<Section>(() =>
-    remembered && remembered.theme !== currentTheme().name ? remembered.section : 'accounts');
-  useEffect(() => { remembered = { section, theme: currentTheme().name }; }, [section]);
-  const [accountTab, setAccountTab] = useState<'accounts' | 'profiles'>('accounts');
+  const [setting, setSetting] = useState<Setting | null>(() =>
+    remembered && remembered.theme !== currentTheme().name ? remembered.setting : null);
+  useEffect(() => { remembered = { setting, theme: currentTheme().name }; }, [setting]);
+  // Read here, not in the entering screen: the hook reports reduced until the OS answers.
+  const reduced = useReducedMotion();
+  // Android back on a setting returns to the list; on the list the app's back handles it.
+  useEffect(() => {
+    if (!setting) return;
+    let subscription: ReturnType<typeof BackHandler.addEventListener> | undefined;
+    let active = true;
+    // Registered after the app's own listener (also after a theme remount), so this one answers first.
+    void Promise.resolve().then(() => {
+      if (active) subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        setSetting(null);
+        return true;
+      });
+    });
+    return () => { active = false; subscription?.remove(); };
+  }, [setting]);
   // Pending until a patch shows the account active, or until the extension's dialog closes without it.
   if (switching && accounts?.active === switching.name) setSwitching(undefined);
   else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
@@ -99,16 +118,26 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
     accounts.accounts.length ? undefined : t.empty;
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
-      <Segmented labels={t.sections} icons={sectionIcons} selected={section} onSelect={setSection} />
       {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
       {accounts && dialog}
-      {section === 'language' ? <LanguageSection /> : section === 'themes' ? <ThemesSection /> : <>
-        <Segmented labels={t.accountTabs} selected={accountTab} onSelect={setAccountTab} />
-        {accountTab === 'profiles'
-          ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
-          : accountsSection()}
-      </>}
+      <Enter key={setting ?? 'list'} from={setting ? 24 : -24} reduced={reduced}>
+        {setting ? <>
+          <View style={styles.title}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t.backLabel} onPress={() => setSetting(null)}
+              style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+              <Icon name="left" size={20} color={colors.accent} />
+              <Text style={styles.backLabel}>{t.back}</Text>
+            </Pressable>
+            <Text accessibilityRole="header" style={styles.heading}>{t.screens[setting]}</Text>
+          </View>
+          {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
+            : setting === 'profiles' ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
+            : accountsSection()}
+        </> : <>
+          <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
+          <SettingsList account={accounts?.active ?? notice ?? t.noActive} onOpen={setSetting} />
+        </>}
+      </Enter>
     </ScrollView>
   );
 
@@ -157,7 +186,61 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   }
 }
 
-const sectionIcons: Record<Section, IconName> = { accounts: 'user', language: 'feather', themes: 'sparkles' };
+const settingIcons: Record<Setting, IconName> = { accounts: 'user', profiles: 'brain', language: 'feather', themes: 'sparkles' };
+const settingGroups: { group: 'accounts' | 'preferences'; settings: Setting[] }[] = [
+  { group: 'accounts', settings: ['accounts', 'profiles'] }, { group: 'preferences', settings: ['language', 'themes'] }];
+
+/** Each screen slides and fades in from its side; with reduced motion it simply appears. */
+function Enter({ from, reduced, children }: { from: number; reduced: boolean; children: ReactNode }) {
+  const [progress] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  useEffect(() => {
+    if (reduced) {
+      progress.setValue(1);
+      return;
+    }
+    const run = timing(progress, 1, 220, 0, Easing.out(Easing.cubic));
+    run.start();
+    return () => run.stop();
+  }, [progress, reduced]);
+  return <Animated.View style={[styles.enter, !reduced && {
+    opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }) }],
+  }]}>{children}</Animated.View>;
+}
+
+/** The settings as grouped rows: icon, title, the current value and a chevron to its own screen. */
+function SettingsList({ account, onOpen }: { account: string; onOpen: (setting: Setting) => void }) {
+  const t = accountCopy();
+  const language = useContext(AppSettingsContext)?.language ?? currentLanguage;
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
+  const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
+  const values: Record<Setting, string> = {
+    accounts: account,
+    profiles: t.profilesValue,
+    language: strings.languageName[language],
+    themes: `${theme.name} · ${t.motionValues[motion]}`,
+  };
+  return <>{settingGroups.map(({ group, settings }) => (
+    <View key={group} style={styles.list}>
+      <SectionTitle title={t.groups[group]} />
+      <View style={styles.group}>
+        {settings.map((setting, index) => (
+          <Pressable key={setting} accessibilityRole="button" accessibilityLabel={t.screens[setting]}
+            accessibilityValue={{ text: values[setting] }} onPress={() => onOpen(setting)}
+            style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
+            <View style={[styles.tile, styles.tileActive]}>
+              <Icon name={settingIcons[setting]} size={18} color={colors.accent} />
+            </View>
+            <View style={styles.grow}>
+              <Text style={styles.label}>{t.screens[setting]}</Text>
+              <Text numberOfLines={1} style={styles.note}>{values[setting]}</Text>
+            </View>
+            <Icon name="right" size={18} color={colors.faint} />
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  ))}</>;
+}
 
 function SectionTitle({ title }: { title: string }) {
   return <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>;
@@ -172,25 +255,6 @@ function ActionLink({ title, label, disabled, onPress }: {
       style={({ pressed }) => [styles.action, pressed && styles.pressed, disabled && styles.disabled]}>
       <Text style={styles.actionLabel}>{title}</Text>
     </Pressable>
-  );
-}
-
-/** Tabs drawn as a segmented control: the selected one is a filled accent pill. */
-function Segmented<K extends string>({ label, labels, icons, selected, onSelect }: {
-  label?: string; labels: Record<K, string>; icons?: Record<K, IconName>; selected: K; onSelect: (key: K) => void;
-}) {
-  return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={styles.segmented}>
-      {(Object.keys(labels) as K[]).map((key) => {
-        const active = selected === key;
-        return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={labels[key]}
-          accessibilityState={{ selected: active }} onPress={() => onSelect(key)}
-          style={({ pressed }) => [styles.segment, active ? styles.segmentActive : pressed && styles.pressed]}>
-          {icons && <Icon name={icons[key]} size={16} color={active ? colors.onAccent : colors.muted} />}
-          <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>{labels[key]}</Text>
-        </Pressable>;
-      })}
-    </View>
   );
 }
 
@@ -220,7 +284,7 @@ function LanguageSection() {
 
 const infoOf = new Map(themeCatalog.map((source) => [source.name, source.info]));
 
-function ThemesSection() {
+function ThemesSection({ reduced }: { reduced: boolean }) {
   const t = accountCopy();
   const active = useSyncExternalStore(subscribeTheme, currentTheme);
   // Two tiles a row on phones, three on the unfolded or tablet layout.
@@ -229,8 +293,7 @@ function ThemesSection() {
   return <View style={styles.list}>
     <View style={styles.list}>
       <SectionTitle title={t.backgroundMotion} />
-      <Segmented label={t.backgroundMotion} labels={t.backgroundMotions} selected={motion}
-        onSelect={setBackgroundMotion} />
+      <MotionBar value={motion} onChange={setBackgroundMotion} reduced={reduced} />
     </View>
     <Text style={styles.note}>{t.themeHint}</Text>
     {([false, true] as const).map((light) => {
@@ -293,13 +356,11 @@ const styles = themedStyles(() => ({
     minHeight: 44 },
   sectionTitle: { flexShrink: 1, paddingHorizontal: spacing.xs, color: colors.faint, textTransform: 'uppercase',
     fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.7 },
-  segmented: { flexDirection: 'row', gap: spacing.xs, padding: spacing.xs, borderRadius: radii.pane,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  segment: { flex: 1, minHeight: 44, minWidth: 44, flexDirection: 'row', gap: spacing.sm, alignItems: 'center',
-    justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.card },
-  segmentActive: { backgroundColor: colors.accent },
-  segmentLabel: { flexShrink: 1, textAlign: 'center', color: colors.muted, fontSize: typeSize.small, ...font.semibold },
-  segmentLabelActive: { color: colors.onAccent, ...font.bold },
+  enter: { gap: spacing.xl },
+  title: { gap: spacing.xs },
+  back: { alignSelf: 'flex-start', minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center',
+    gap: spacing.xs, paddingRight: spacing.md, marginLeft: -spacing.xs, borderRadius: radii.well },
+  backLabel: { color: colors.accent, fontSize: typeSize.label, ...font.semibold },
   group: { overflow: 'hidden', borderRadius: radii.pane, borderWidth: 1, borderColor: colors.border,
     backgroundColor: colors.surface },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
