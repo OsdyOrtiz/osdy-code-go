@@ -309,8 +309,12 @@ export type PlanWindow = { label: string; percent: number; resetsAt?: number };
 // Phase 4 accounts and review: osdy-code-desktop/docs/remote-protocol.md#types (Accounts, Account, Review),
 // #events and #requests (switch_account, account_usage, set_review_mode, confirm_review_mode). Each is sent only
 // while the desktop has it: a snapshot without it hides the feature; on a patch, absence keeps it and null removes it.
-/** The osdy-gentle extension's Codex accounts feed: at most 50 rows; `active` is null when none is. */
-export type Accounts = { active: string | null; accounts: Account[]; truncated?: true };
+/**
+ * The osdy-gentle extension's accounts feed: at most 50 rows between both lists. `accounts` are the Codex rows and
+ * `active` (null when none is) names the active one; `claudeAccounts`, omitted while there are none and by older
+ * desktops, are the Claude rows, each with its own `active` and never a `usage`.
+ */
+export type Accounts = { active: string | null; accounts: Account[]; claudeAccounts?: Account[]; truncated?: true };
 
 /** No ids, emails, plans or percentages: `usage` is the extension's own display text. Send `name` back. */
 export type Account = { name: string; active: boolean; binding?: string; usage?: string };

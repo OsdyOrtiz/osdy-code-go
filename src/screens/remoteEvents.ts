@@ -160,11 +160,13 @@ function isComposer(value: unknown): boolean {
       isRecord(window) && typeof window.label === 'string' && isPercent(window.percent) && isTimestamp(window.resetsAt)));
 }
 
-// docs/remote-protocol.md#types (Accounts): at most 50 rows; usage is the extension's display text.
+// docs/remote-protocol.md#types (Accounts): at most 50 rows between both lists; usage is the extension's display text.
 function isAccounts(value: unknown): boolean {
+  const claude = value !== null && typeof value === 'object' && 'claudeAccounts' in value ? value.claudeAccounts : [];
   return isRecord(value) && (value.active === null || typeof value.active === 'string') &&
     (value.truncated === undefined || value.truncated === true) &&
-    Array.isArray(value.accounts) && value.accounts.length <= 50 && value.accounts.every((account: unknown) =>
+    Array.isArray(value.accounts) && Array.isArray(claude) && value.accounts.length + claude.length <= 50 &&
+    [...value.accounts, ...claude].every((account: unknown) =>
       isRecord(account) && typeof account.name === 'string' && typeof account.active === 'boolean' &&
       (account.binding === undefined || typeof account.binding === 'string') &&
       (account.usage === undefined || typeof account.usage === 'string'));

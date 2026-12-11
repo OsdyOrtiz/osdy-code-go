@@ -98,6 +98,8 @@ test('shows the real accounts of the agent: name, active marker, binding and the
   expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Work account', 'Activa', 'Perfil: Daily',
     '5h 68% left · weekly 91% left', 'Personal', 'Sin datos de uso']));
   expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
+  // An older desktop, or no Claude account yet: no provider headers.
+  for (const absent of ['Codex', 'Claude']) expect(texts()).not.toContain(absent);
   // No invented emails, plans, bars or percentages and no simulated marks.
   for (const absent of ['Simulado', 'Cargando cuentas…', 'Osdy-Personal']) expect(texts()).not.toContain(absent);
   expect(find('View').some(({ props }) => props.accessibilityRole === 'progressbar')).toBe(false);
@@ -222,6 +224,8 @@ test('a malformed accounts feed drops the frame and keeps the last one', async (
   snapshot({ accounts: feed });
   patch({ accounts: { ...feed, accounts: [{ name: 'Work account', active: 'yes' }] } });
   patch({ accounts: { active: 'x', accounts: Array.from({ length: 51 }, (_, i) => ({ name: `n${i}`, active: false })) } });
+  patch({ accounts: { ...feed, claudeAccounts: [{ name: 'Lab', active: 'yes' }] } });
+  patch({ accounts: { ...feed, claudeAccounts: Array.from({ length: 49 }, (_, i) => ({ name: `c${i}`, active: false })) } });
   expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
 });
 
@@ -423,4 +427,46 @@ test('the background animation options read in English too', async () => {
   await press('Back to Settings');
   expect(control('Themes').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Normal animations' });
   expect(control('Language').props.accessibilityValue).toEqual({ text: 'English' });
+});
+
+const mixed: Accounts = { ...feed, claudeAccounts: [{ name: 'Studio', active: true }, { name: 'Lab', active: false }] };
+
+test('Claude accounts appear under their own header, without usage, as in the desktop picker', async () => {
+  await openAccounts();
+  snapshot({ accounts: mixed });
+  const shown = texts();
+  expect(shown).toEqual(expect.arrayContaining(['Codex', 'Claude', 'Work account', 'Personal', 'Studio', 'Lab']));
+  expect(shown.indexOf('Codex')).toBeLessThan(shown.indexOf('Work account'));
+  expect(shown.indexOf('Personal')).toBeLessThan(shown.indexOf('Claude'));
+  expect(shown.indexOf('Claude')).toBeLessThan(shown.indexOf('Studio'));
+  // Each provider has its own active account.
+  expect(shown.filter((text) => text === 'Activa')).toHaveLength(2);
+  // Claude has no usage lookup: no usage line and no refresh for its rows.
+  expect(shown.filter((text) => text === 'Sin datos de uso')).toHaveLength(1);
+  for (const label of ['Actualizar uso: Studio', 'Actualizar uso: Lab', 'Usar esta cuenta: Studio']) {
+    expect(find('Pressable').some(({ props }) => props.accessibilityLabel === label)).toBe(false);
+  }
+  expect(control('Usar esta cuenta: Lab').props.disabled).not.toBe(true);
+});
+
+test('only Claude accounts still list them, and the settings row names the active one', async () => {
+  render();
+  snapshot({ accounts: { active: null, accounts: [], claudeAccounts: [{ name: 'Studio', active: true }] } });
+  expect(texts()).toContain('Studio');
+  await press('Cuentas');
+  expect(texts()).toEqual(expect.arrayContaining(['Claude', 'Studio', 'Activa']));
+  expect(texts()).not.toContain('No hay cuentas Osdy.');
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Actualizar uso')).toBe(false);
+});
+
+test('switching to a Claude account stays pending until its own row is active', async () => {
+  await openAccounts();
+  snapshot({ accounts: mixed });
+  await press('Usar esta cuenta: Lab');
+  expect(calls()).toEqual([['switch_account', { agentId, name: 'Lab' }, { generation }]]);
+  expect(texts()).toContain('Cambiando a Lab…');
+  // The Codex `active` never names a Claude account.
+  patch({ accounts: { ...mixed, claudeAccounts: [{ name: 'Studio', active: false }, { name: 'Lab', active: true }] } });
+  expect(texts()).not.toContain('Cambiando a Lab…');
+  expect(control('Usar esta cuenta: Studio').props.disabled).not.toBe(true);
 });

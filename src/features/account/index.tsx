@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
 import type { Listen } from '../../screens/remoteEvents';
+import type { Account } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
@@ -75,7 +76,10 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
     return () => { active = false; subscription?.remove(); };
   }, [setting]);
   // Pending until a patch shows the account active, or until the extension's dialog closes without it.
-  if (switching && accounts?.active === switching.name) setSwitching(undefined);
+  const claudeRows = accounts?.claudeAccounts ?? [];
+  const rows = [...accounts?.accounts ?? [], ...claudeRows];
+  // The row itself, not the Codex-only `active`: a Claude switch shows on its own row.
+  if (switching && rows.some((account) => account.active && account.name === switching.name)) setSwitching(undefined);
   else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
   else if (switching?.sawDialog && !dialog) setSwitching(undefined);
   const dialogOpen = useRef(false);
@@ -116,7 +120,7 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
 
   const notice = agentId === undefined ? t.noAgent : status !== 'connected' ? strings.status[status] :
     failed ? t.loadFailed : accounts === undefined ? t.loading : accounts === null ? t.unavailable :
-    accounts.accounts.length ? undefined : t.empty;
+    rows.length ? undefined : t.empty;
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
@@ -136,7 +140,8 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
             : accountsSection()}
         </> : <>
           <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
-          <SettingsList account={accounts?.active ?? notice ?? t.noActive} onOpen={setSetting} />
+          <SettingsList account={accounts?.active ?? claudeRows.find((account) => account.active)?.name ?? notice ?? t.noActive}
+            onOpen={setSetting} />
         </>}
       </Enter>
     </ScrollView>
@@ -157,32 +162,41 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
       </View>}
       {accounts && error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
         style={[styles.note, styles.error, styles.onBackdrop]}>{error}</Text>}
-      {!!accounts?.accounts.length && <View style={styles.group}>
-        {accounts.accounts.map((account, index) => (
-          <View key={`${index}:${account.name}`} style={[styles.account, index > 0 && styles.divider]}>
-            <View style={styles.rowHead}>
-              <View style={[styles.tile, account.active && styles.tileActive]}>
-                <Icon name="user" size={18} color={account.active ? colors.accent : colors.muted} />
-              </View>
-              <View style={styles.grow}>
-                <Text style={styles.label}>{account.name}</Text>
-                {account.binding !== undefined && <Text style={styles.note}>{t.binding(account.binding)}</Text>}
-              </View>
-              {account.active && <Chip label={t.active} tone="ok" />}
-            </View>
-            {/* The extension's own usage text: no bars or percentages of our own. */}
-            <Text style={[styles.indent, account.usage !== undefined ? styles.usage : styles.note]}>
-              {account.usage ?? t.noUsage}</Text>
-            <View style={[styles.indent, styles.actions]}>
-              <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing !== undefined}
-                onPress={() => { void refresh(account.name); }} />
-              {!account.active && <ActionLink title={t.use} label={t.useOne(account.name)} disabled={!!switching}
-                onPress={() => { void use(account.name); }} />}
-            </View>
-          </View>
-        ))}
-      </View>}
+      {/* Provider headers only once a Claude account exists, as in the desktop picker. */}
+      {claudeRows.length > 0 && !!accounts?.accounts.length && <SectionTitle title={t.codex} />}
+      {!!accounts?.accounts.length && accountRows(accounts.accounts, true)}
+      {claudeRows.length > 0 && <SectionTitle title={t.claude} />}
+      {claudeRows.length > 0 && accountRows(claudeRows, false)}
       {accounts?.truncated && <Text style={[styles.note, styles.onBackdrop]}>{t.truncated}</Text>}
+    </View>;
+  }
+
+  /** One provider's rows. Only Codex has usage: the desktop has no usage lookup for Claude accounts. */
+  function accountRows(list: Account[], usage: boolean) {
+    return <View style={styles.group}>
+      {list.map((account, index) => (
+        <View key={`${index}:${account.name}`} style={[styles.account, index > 0 && styles.divider]}>
+          <View style={styles.rowHead}>
+            <View style={[styles.tile, account.active && styles.tileActive]}>
+              <Icon name="user" size={18} color={account.active ? colors.accent : colors.muted} />
+            </View>
+            <View style={styles.grow}>
+              <Text style={styles.label}>{account.name}</Text>
+              {account.binding !== undefined && <Text style={styles.note}>{t.binding(account.binding)}</Text>}
+            </View>
+            {account.active && <Chip label={t.active} tone="ok" />}
+          </View>
+          {/* The extension's own usage text: no bars or percentages of our own. */}
+          {usage && <Text style={[styles.indent, account.usage !== undefined ? styles.usage : styles.note]}>
+            {account.usage ?? t.noUsage}</Text>}
+          {(usage || !account.active) && <View style={[styles.indent, styles.actions]}>
+            {usage && <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing !== undefined}
+              onPress={() => { void refresh(account.name); }} />}
+            {!account.active && <ActionLink title={t.use} label={t.useOne(account.name)} disabled={!!switching}
+              onPress={() => { void use(account.name); }} />}
+          </View>}
+        </View>
+      ))}
     </View>;
   }
 }
