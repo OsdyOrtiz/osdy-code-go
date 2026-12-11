@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { strings } from '../strings';
 import { Icon, type IconName } from './Icon';
-import { colors, font } from './theme';
+import { colors, font, themedStyles } from './theme';
 
 export type ShellTab = 'home' | 'history' | 'desktops' | 'account';
 
@@ -39,7 +39,7 @@ export function TabBar({ active, onSelect, onNewSession, newSessionPending = fal
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   bar: { flexDirection: 'row', backgroundColor: colors.glass, borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: colors.glassBorder, paddingHorizontal: 8, paddingTop: 8 },
   slot: { flex: 1, minWidth: 0, minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 3 },
@@ -47,4 +47,4 @@ const styles = StyleSheet.create({
   add: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.wordmarkOsdy,
     marginTop: -26, justifyContent: 'center', alignItems: 'center', elevation: 6 },
   disabled: { opacity: 0.65 },
-});
+}));

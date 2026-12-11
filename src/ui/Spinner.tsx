@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Easing, StyleSheet } from 'react-native';
-import { colors, radii } from './theme';
+import { Animated, Easing } from 'react-native';
+import { colors, radii, themedStyles } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 export function Spinner({ size = 12 }: { size?: number }) {
@@ -24,9 +24,9 @@ export function Spinner({ size = 12 }: { size?: number }) {
   }]} />;
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   ring: {
     borderRadius: radii.pill, borderWidth: 2, borderColor: 'rgba(115, 155, 253, 0.30)',
     borderTopColor: colors.brand, flexShrink: 0,
   },
-});
+}));

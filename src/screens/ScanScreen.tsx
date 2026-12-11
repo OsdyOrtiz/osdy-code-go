@@ -9,7 +9,7 @@ import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 const reticleColor = '#74cbfd'; // Pairing artboard teal, shared with the badge’s code eyes.
@@ -114,7 +114,7 @@ export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => vo
   );
 }
 
-const local = StyleSheet.create({
+const local = themedStyles(() => ({
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
   topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, ...font.bold },
@@ -141,4 +141,4 @@ const local = StyleSheet.create({
   action: { minHeight: 48, width: '100%', maxWidth: 600, alignSelf: 'center' },
   cancel: { minHeight: 48, width: '100%', maxWidth: 600, alignSelf: 'center',
     borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
-});
+}));

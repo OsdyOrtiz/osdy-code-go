@@ -7,7 +7,7 @@ import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
 type Props = { name: string } & (
@@ -79,7 +79,7 @@ export function PairedScreen(props: Props) {
   );
 }
 
-const local = StyleSheet.create({
+const local = themedStyles(() => ({
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xxl, paddingVertical: spacing.md },
   topTitle: { flex: 1, color: colors.fg, fontSize: typeSize.label, ...font.bold },
@@ -109,4 +109,4 @@ const local = StyleSheet.create({
   actionLabel: { color: colors.onAccent, fontSize: 16, ...font.extrabold, flexShrink: 1, textAlign: 'center' },
   pressed: { opacity: 0.8 },
   cancel: { minHeight: 48, borderColor: colors.muted, borderWidth: 1, backgroundColor: colors.glass },
-});
+}));

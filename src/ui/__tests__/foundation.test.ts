@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, useWindowDimensions } from 'react-native';
 import { styles } from '../../screens/styles';
 import { Backdrop } from '../Backdrop';
@@ -9,7 +9,9 @@ import { Spinner } from '../Spinner';
 import { useReducedMotion } from '../useReducedMotion';
 import { useWideLayout } from '../useWideLayout';
 
-jest.mock('react', () => ({ ...jest.requireActual('react'), useEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn() }));
+jest.mock('react', () => ({
+  ...jest.requireActual('react'), useEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn(), useSyncExternalStore: jest.fn(),
+}));
 jest.mock('react-native', () => {
   const interpolation = { interpolate: jest.fn() };
   interpolation.interpolate.mockReturnValue(interpolation);
@@ -106,6 +108,7 @@ test.each(['need', 'work', 'sub', 'jobs', 'ok', 'idle', 'danger'] as const)('chi
 test('the decorative backdrop uses the canvas base and bottom violet glow without scene text', () => {
   jest.mocked(useRef).mockImplementation((current) => ({ current }));
   jest.mocked(useState).mockReturnValue([true, jest.fn()]);
+  jest.mocked(useSyncExternalStore).mockReturnValue('normal');
   jest.mocked(useWindowDimensions).mockReturnValue({ width: 390, height: 844, scale: 1, fontScale: 1 });
   const backdrop = Backdrop();
   expect(backdrop.props).toMatchObject({
@@ -113,7 +116,7 @@ test('the decorative backdrop uses the canvas base and bottom violet glow withou
     importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none',
   });
   expect(backdrop.props.style[1]).toEqual({ backgroundColor: '#15112b' });
-  const [defs] = backdrop.props.children.props.children;
+  const [defs] = backdrop.props.children[0].props.children;
   expect(defs.props.children.props).toMatchObject({ cx: '50%', cy: '115%', rx: '120%', ry: '55%' });
   expect(sceneText(backdrop)).toEqual([]);
 });

@@ -5,7 +5,7 @@ import Svg, { Circle } from 'react-native-svg';
 import type { Plan } from '../../protocol';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { composerCopy, effortName } from './copy';
 import { ComposerSheet, UsageBar } from './parts';
 import type { AttachSource } from './pickers';
@@ -235,7 +235,7 @@ function Control({ label, onPress, disabled, fixed, children }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   strip: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', columnGap: spacing.xs },
   controls: { flexShrink: 1, minWidth: 0 },
   end: { marginLeft: 'auto', flexShrink: 0 },
@@ -274,4 +274,4 @@ const styles = StyleSheet.create({
   viewerHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   viewerTitle: { flex: 1 },
   fullImage: { flex: 1, width: '100%' },
-});
+}));

@@ -11,10 +11,10 @@ import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
 import type { Update } from '../update';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 
-const statusColor: Record<ConnectionStatus, string> = {
+const statusColor = themed((): Record<ConnectionStatus, string> => ({
   connected: colors.ok,
   connecting: colors.warn,
   waiting: colors.warn,
@@ -22,7 +22,7 @@ const statusColor: Record<ConnectionStatus, string> = {
   'closed:revoked': colors.danger,
   'closed:pairing_failed': colors.danger,
   'closed:unsupported_protocol': colors.danger,
-};
+}));
 
 export type DesktopState = { status: ConnectionStatus; info?: DesktopInfo };
 type Props = {
@@ -141,10 +141,10 @@ export function DesktopsScreen({
   );
 }
 
-const local = StyleSheet.create({
+const local = themedStyles(() => ({
   content: { alignSelf: 'center', width: '100%', maxWidth: 640, paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.md },
-  heading: { ...styles.heading, ...font.extrabold, paddingHorizontal: spacing.xs },
+  heading: { ...styles.heading, ...font.extrabold, ...styles.onBackdrop, paddingHorizontal: spacing.xs },
   hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
   brand: { alignItems: 'center', gap: spacing.md },
   pane: { padding: spacing.lg, gap: spacing.md },
@@ -181,4 +181,4 @@ const local = StyleSheet.create({
     backgroundColor: colors.wordmarkOsdy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   firstCta: { marginTop: 'auto', minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radii.card },
   ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, ...font.extrabold, flexShrink: 1, textAlign: 'center' },
-});
+}));

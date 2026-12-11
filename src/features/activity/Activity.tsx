@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { RemoteError } from '../../connection';
 import type { Activity, Job, Results, Subagent } from '../../protocol';
 import { language, strings } from '../../strings';
@@ -7,7 +7,7 @@ import { Chip, type ChipTone } from '../../ui/Chip';
 import { Glass } from '../../ui/Glass';
 import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { activityCopy } from './copy';
 
 type ActivityGroup = 'subagents' | 'jobs';
@@ -189,7 +189,7 @@ export function ActivityPanel({ activity, group, loadJobOutput, embedded = false
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   panel: { flex: 1, minHeight: 0 },
   panelContent: { gap: spacing.lg },
   panelPadding: { padding: spacing.lg },
@@ -217,4 +217,4 @@ const styles = StyleSheet.create({
   value: { color: colors.fg, ...font.regular, fontSize: typeSize.label },
   mono: font.monoBold,
   code: { backgroundColor: colors.well, ...font.mono, borderRadius: radii.well, padding: spacing.md },
-});
+}));

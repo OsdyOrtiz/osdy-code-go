@@ -11,7 +11,13 @@ jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }),
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1, absoluteFill: {} },
+  BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
+  PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+  Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
+    timing: () => ({ start: jest.fn(), stop: jest.fn() }), spring: () => ({ start: jest.fn() }) },
+  Easing: { cubic: jest.fn(), out: (value: unknown) => value, linear: jest.fn() },
 }));
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../files', () => ({ pickProfileText: jest.fn(), shareProfileExport: jest.fn() }));
@@ -88,18 +94,22 @@ const openProfiles = async () => {
   await press('Perfiles de modelo');
 };
 
-test('Cuenta has two sections; accounts stay first and profiles load only when opened', async () => {
+test('Ajustes lists Cuentas and Perfiles de modelo as their own screens; profiles load only when opened', async () => {
   render();
-  const tabs = find('Pressable').filter(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs.map(({ props }) => [props.accessibilityLabel, props.accessibilityState.selected]))
-    .toEqual([['Cuentas', true], ['Perfiles de modelo', false]]);
-  expect(texts()).toContain('Cuentas Osdy');
+  const rows = () => find('Pressable').filter(({ props }) => props.accessibilityRole === 'button')
+    .map(({ props }) => props.accessibilityLabel);
+  const accountsHeader = () => find('Text').some(({ props, children }) =>
+    props.accessibilityRole === 'header' && children.join('') === 'Cuentas Osdy');
+  expect(rows()).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']);
+  expect(accountsHeader()).toBe(false);
   expect(reads()).toEqual([]);
   await press('Perfiles de modelo');
   expect(reads()).toEqual([['get_profiles', { agentId }, { generation }]]);
-  expect(texts()).not.toContain('Cuentas Osdy');
+  expect(accountsHeader()).toBe(false);
+  await press('Volver a Ajustes');
   await press('Cuentas');
-  expect(texts()).toContain('Cuentas Osdy');
+  expect(accountsHeader()).toBe(true);
+  expect(reads()).toHaveLength(1);
 });
 
 test('without an open chat the profiles ask to open one and request nothing', async () => {

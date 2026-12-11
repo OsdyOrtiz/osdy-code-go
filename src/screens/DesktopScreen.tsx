@@ -7,11 +7,11 @@ import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
-import { PairingSky } from '../ui/brand/PairingArt';
 import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { useWideLayout } from '../ui/useWideLayout';
+import { loadWorkspace, saveWorkspace } from '../workspaceMemory';
 import { dockedAgentPanelWidth } from './AgentPanel';
 import { AgentScreen } from './AgentScreen';
 import { DialogCard } from './DialogCard';
@@ -38,6 +38,8 @@ export type NewSessionState = {
 
 type Props = DrawerOpener & {
   name: string;
+  /** Remembers the chosen workspace for this desktop. */
+  desktopId?: string;
   status: ConnectionStatus;
   connection: Connection;
   listen: Listen;
@@ -64,7 +66,7 @@ type Props = DrawerOpener & {
 };
 
 export function DesktopScreen({
-  name, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
+  name, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
   onBack, onOpen, onHistory, onDesktops,
 }: Props) {
@@ -90,6 +92,18 @@ export function DesktopScreen({
   useLayoutEffect(() => {
     if (agent) seenAgent.current = selectedAgent;
   }, [agent, selectedAgent]);
+
+  const [workspaceId, setWorkspaceId] = useState<string>();
+  const [activeTabId, setActiveTabId] = useState<string>();
+  // A saved workspace that no longer exists falls back to the first one below.
+  useEffect(() => {
+    if (desktopId === undefined) return;
+    let active = true;
+    void loadWorkspace(desktopId).then((saved) => {
+      if (active && saved !== undefined) setWorkspaceId((current) => current ?? saved);
+    });
+    return () => { active = false; };
+  }, [desktopId]);
 
   useEffect(() => {
     setInventory(undefined);
@@ -134,8 +148,10 @@ export function DesktopScreen({
     }
   }
 
-  const [workspaceId, setWorkspaceId] = useState<string>();
-  const [activeTabId, setActiveTabId] = useState<string>();
+  function chooseWorkspace(id: string) {
+    setWorkspaceId(id);
+    if (desktopId !== undefined) void saveWorkspace(desktopId, id);
+  }
   const currentWorkspace = agentWorkspace ?? workspaces?.find(({ id }) => id === workspaceId) ?? workspaces?.[0];
   const activeTab = currentWorkspace?.id === workspaceId ? activeTabId : undefined;
   const shellTab = showAccount ? 'account' : showDesktops ? 'desktops' : selectedHistory ? 'history' : 'home';
@@ -158,7 +174,7 @@ export function DesktopScreen({
 
   function selectWorkspace(id: string) {
     if (id !== workspaceId) {
-      setWorkspaceId(id);
+      chooseWorkspace(id);
       setActiveTabId(undefined);
     }
   }
@@ -191,7 +207,7 @@ export function DesktopScreen({
     for (const group of workspaces ?? []) {
       const tab = group.tabs.find(({ agents }) => agents.some(({ id }) => id === next.id));
       if (tab) {
-        setWorkspaceId(group.id);
+        if (group.id !== workspaceId) chooseWorkspace(group.id);
         setActiveTabId(tab.id);
         break;
       }
@@ -275,7 +291,6 @@ export function DesktopScreen({
 
   return (
     <View style={[desktopStyles.frame, dockedPanel === 'workspaces' && desktopStyles.row]}>
-      {page === 'home' && <PairingSky />}
       {dockedPanel === 'workspaces' &&
         <WorkspaceDrawer {...drawerProps} docked onClose={() => setDockedPanel(undefined)} />}
       <View collapsable={false} style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}

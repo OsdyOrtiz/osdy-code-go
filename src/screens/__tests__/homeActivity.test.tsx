@@ -80,7 +80,9 @@ afterEach(() => act(() => root.unmount()));
 const emit = (frame: RemoteFrame) => act(() => { for (const listener of [...listeners]) listener(frame); });
 const snapshot = (agentId: string, fields: object = { activity }) =>
   emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
-const calls = () => request.mock.calls.map(([method, params]) => [method, params?.agentId]);
+// Recent sessions (list_sessions) are covered in homeSessions.test.tsx.
+const calls = () => request.mock.calls.filter(([method]) => method !== 'list_sessions')
+  .map(([method, params]) => [method, params?.agentId]);
 const textOf = (node: TestInstance | string): string =>
   typeof node === 'string' ? node : node.children.map(textOf).join('');
 const lines = () => root.container.queryAll((node) => node.type === 'Text').map(textOf);

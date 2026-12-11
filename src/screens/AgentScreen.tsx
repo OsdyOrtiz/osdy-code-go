@@ -8,6 +8,7 @@ import {
   AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
   useLiveComposer,
 } from '../features/composer';
+import { inputColors } from '../features/composer/parts';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -20,8 +21,9 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { colors, font, spacing, typeSize } from '../ui/theme';
-import { PairingSky, PulseRing } from '../ui/brand/PairingArt';
+import { alpha, mix } from '../ui/palette';
+import { colors, font, spacing, themedStyles, typeSize } from '../ui/theme';
+import { PulseRing } from '../ui/brand/PairingArt';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentPanel } from './AgentPanel';
 import { WorkingIndicator, workingKind } from './WorkingIndicator';
@@ -244,7 +246,6 @@ export function AgentScreen({
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
-      <PairingSky breathing />
       {/* A docked agent panel sits beside the chat column, which shrinks to make room. */}
       <View style={consoleStyles.body}>
         <View style={consoleStyles.chat}>
@@ -450,6 +451,7 @@ function PromptInput({ line, value, editable, onChangeText }: {
   // The placeholder keeps its desktop line with static dots (no animation).
   return <TextInput accessibilityLabel={strings.promptPlaceholder} placeholder={value ? undefined : line}
     style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
+    {...inputColors()}
     value={value} editable={editable} onChangeText={onChangeText} />;
 }
 
@@ -470,11 +472,12 @@ function Thought({ text }: { text: string }) {
   );
 }
 
+// Colors are read at render so the tiles follow the active theme; the tint is blended into an opaque fill.
 const toolTiles = {
-  file: { icon: 'file', color: teal, tint: 'rgba(125,207,255,0.12)' },
-  edit: { icon: 'pen', color: colors.accent, tint: 'rgba(187,154,247,0.14)' },
-  shell: { icon: 'term', color: colors.amber, tint: 'rgba(224,175,104,0.14)' },
-} satisfies Record<string, { icon: IconName; color: string; tint: string }>;
+  file: { icon: 'file', color: () => teal, tint: 0.12 },
+  edit: { icon: 'pen', color: () => colors.accent, tint: 0.14 },
+  shell: { icon: 'term', color: () => colors.amber, tint: 0.14 },
+} satisfies Record<string, { icon: IconName; color: () => string; tint: number }>;
 
 function toolPresentation(name: string, args: string): { tile: keyof typeof toolTiles; subject: string } {
   const tool = name.toLowerCase();
@@ -501,14 +504,16 @@ function Step({ name, subject, detail, detailLabel, status, output, durationMs, 
   const excerpt = subject.replace(/\s+/g, ' ').trim();
   const duration = typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0 ?
     strings.durationMs(durationMs) : undefined;
-  const { icon, color, tint } = toolTiles[tile];
+  const { icon, tint } = toolTiles[tile];
+  const color = toolTiles[tile].color();
   return (
     <View style={(shell || expanded) && consoleStyles.stepCard}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
         accessibilityLabel={[name, strings.itemStatus[status], duration].filter(Boolean).join(' · ')}
         style={[consoleStyles.line, (shell || expanded) && consoleStyles.cardHeader]}
         onPress={() => setExpanded(!expanded)}>
-        <View style={[consoleStyles.toolTile, { backgroundColor: tint }]}>
+        {/* Solid so the backdrop never shows through the tile, even on a plain (cardless) row. */}
+        <View style={[consoleStyles.toolTile, { backgroundColor: mix(colors.window, color, tint) }]}>
           <Icon name={icon} size={14} color={color} />
         </View>
         {!shell && <Text numberOfLines={1} style={consoleStyles.stepName}>{name}</Text>}
@@ -581,8 +586,9 @@ function ItemBody({ item }: { item: Item }) {
   }
 }
 
-const consoleStyles = StyleSheet.create({
-  screen: { width: '100%', maxWidth: 974, alignSelf: 'center', backgroundColor: colors.window },
+const consoleStyles = themedStyles(() => ({
+  // Transparent from top to bottom: the global Backdrop's glow, particles and motifs show behind the chat.
+  screen: { width: '100%', maxWidth: 974, alignSelf: 'center' },
   body: { flex: 1, flexDirection: 'row' },
   chat: { flex: 1, minWidth: 0 },
   header: {},
@@ -616,8 +622,8 @@ const consoleStyles = StyleSheet.create({
   statusJobs: { flexShrink: 1, minWidth: 0 },
   statusText: { ...font.mono, fontSize: 11 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
-    // Slightly see-through (popover #201b38 at 78%) so the sky shows, with a visible border.
-    backgroundColor: 'rgba(32,27,56,0.78)', borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)',
+    // Slightly see-through popover so the backdrop shows, with a visible accent border.
+    backgroundColor: alpha(colors.popover, 0.78), borderWidth: 1, borderColor: alpha(colors.accent, 0.35),
     boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },
@@ -625,15 +631,16 @@ const consoleStyles = StyleSheet.create({
   pulsing: { alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   prose: { color: colors.fg, ...font.regular, fontSize: 14, lineHeight: 21 },
+  // Cards are solid: today's tints blended over the window, so the backdrop shows only between them.
   userBubble: {
     alignSelf: 'flex-end', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
-    backgroundColor: 'rgba(187,154,247,0.26)', borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: mix(colors.window, colors.accent, 0.26), borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(187,154,247,0.6)', borderTopLeftRadius: 16, borderTopRightRadius: 16,
     borderBottomRightRadius: 6, borderBottomLeftRadius: 16,
   },
   assistantBubble: {
     alignSelf: 'flex-start', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
-    backgroundColor: 'rgba(122,162,247,0.12)', borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: mix(colors.window, colors.wordmarkOsdy, 0.12), borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(122,162,247,0.32)', borderRadius: 16, borderBottomLeftRadius: 6,
   },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
@@ -650,4 +657,4 @@ const consoleStyles = StyleSheet.create({
   noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   noticeText: { textAlign: 'center', flexShrink: 1 },
   label: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, textTransform: 'uppercase' },
-});
+}));

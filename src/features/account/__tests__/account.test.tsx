@@ -1,17 +1,29 @@
+import { setItemAsync } from 'expo-secure-store';
 import { act } from 'react';
+import { BackHandler } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { Accounts } from '../../../protocol';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage } from '../../../strings';
+import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
+import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
 import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
-  Platform: { OS: 'android' }, StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }), StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
+  // The bar's handlers land on its host node, so tests can drive a drag directly.
+  PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
+  Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
+    timing: () => ({ start: jest.fn(), stop: jest.fn() }), spring: () => ({ start: jest.fn() }) },
+  Easing: { cubic: jest.fn(), out: (value: unknown) => value, linear: jest.fn() },
 }));
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
 
 const agentId = 'a3';
 const generation = 4;
@@ -38,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   setLanguage('es');
+  setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
 });
 
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
@@ -54,18 +67,31 @@ const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, 
 const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
 const render = (props: { agentId?: string; dialog?: boolean } = { agentId }) => act(() => root.render(
   <AccountScreen agentId={props.agentId} status="connected" connection={connection} listen={listen}
-    dialog={props.dialog ? <></> : undefined} />));
+    dialog={props.dialog ? <DialogMarker /> : undefined} />));
+const DialogMarker = 'DialogMarker' as unknown as () => null;
+const openAccounts = async (props?: { agentId?: string }) => {
+  render(props);
+  await press('Cuentas');
+};
+const heading = () => find('Text').filter(({ props }) => props.accessibilityRole === 'header')
+  .map(({ children }) => children.join(''))[0];
+/** The hardware back listeners still registered, newest first (the order Android asks them). */
+const backListeners = () => {
+  const listener = jest.mocked(BackHandler.addEventListener);
+  return listener.mock.calls.filter((_, index) => !jest.mocked(listener.mock.results[index].value.remove).mock.calls.length)
+    .map(([, handler]) => handler).reverse();
+};
 const calls = () => request.mock.calls.filter(([method]) => method !== 'subscribe' && method !== 'unsubscribe');
 
-test('without an open chat it asks to open one and requests nothing', () => {
-  render({});
+test('without an open chat it asks to open one and requests nothing', async () => {
+  await openAccounts({});
   expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
   expect(texts()).not.toContain('Simulado');
   expect(request).not.toHaveBeenCalled();
 });
 
-test('shows the real accounts of the agent: name, active marker, binding and the usage text', () => {
-  render();
+test('shows the real accounts of the agent: name, active marker, binding and the usage text', async () => {
+  await openAccounts();
   expect(request.mock.calls).toEqual([['subscribe', { agentId }, { generation }]]);
   expect(texts()).toContain('Cargando cuentas…');
   snapshot({ accounts: feed });
@@ -83,8 +109,8 @@ test('shows the real accounts of the agent: name, active marker, binding and the
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 
-test('a feed-less snapshot, or a patch that removes the feed, shows it as not available', () => {
-  render();
+test('a feed-less snapshot, or a patch that removes the feed, shows it as not available', async () => {
+  await openAccounts();
   snapshot({});
   expect(texts()).toContain('Cuentas Osdy no disponibles en este escritorio.');
   expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Actualizar uso')).toBe(false);
@@ -97,16 +123,17 @@ test('a feed-less snapshot, or a patch that removes the feed, shows it as not av
   expect(texts()).not.toContain('Work account');
 });
 
-test('a truncated feed shows a short note', () => {
+test('a truncated feed shows a short note', async () => {
   setLanguage('en');
   render();
+  await press('Accounts');
   snapshot({ accounts: { ...feed, truncated: true } });
   expect(texts()).toEqual(expect.arrayContaining(['Osdy accounts', 'Active', 'Profile: Daily', 'No usage yet',
     'Some accounts or texts were cut.']));
 });
 
 test('refresh asks the desktop for every account or for one; failures are shown', async () => {
-  render();
+  await openAccounts();
   snapshot({ accounts: feed });
   await press('Actualizar uso');
   await press('Actualizar uso: Personal');
@@ -123,7 +150,7 @@ test('refresh asks the desktop for every account or for one; failures are shown'
 });
 
 test('switching stays pending until the patch shows the account active', async () => {
-  render();
+  await openAccounts();
   snapshot({ accounts: feed });
   let resolve!: (value: object) => void;
   request.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
@@ -143,7 +170,7 @@ test('switching stays pending until the patch shows the account active', async (
 });
 
 test('declining the extension dialog ends the pending switch without changing the active account', async () => {
-  render();
+  await openAccounts();
   snapshot({ accounts: feed });
   await press('Usar esta cuenta: Personal');
   render({ agentId, dialog: true });
@@ -161,7 +188,7 @@ test.each([
   // Only the protocol's extension message means the extension is missing.
   ['not_ready', 'The desktop did not answer in time', 'No se pudo cambiar de cuenta.'],
 ])('a %s switch error is shown and the active account stays', async (code, message, shown) => {
-  render();
+  await openAccounts();
   snapshot({ accounts: feed });
   request.mockRejectedValueOnce(new RemoteError(code, message));
   await press('Usar esta cuenta: Personal');
@@ -173,7 +200,7 @@ test.each([
 });
 
 test('a switch error while the extension dialog is open leaves the dialog to decide, with no error', async () => {
-  render();
+  await openAccounts();
   snapshot({ accounts: feed });
   let reject!: (error: Error) => void;
   request.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
@@ -190,10 +217,210 @@ test('a switch error while the extension dialog is open leaves the dialog to dec
   expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
 });
 
-test('a malformed accounts feed drops the frame and keeps the last one', () => {
-  render();
+test('a malformed accounts feed drops the frame and keeps the last one', async () => {
+  await openAccounts();
   snapshot({ accounts: feed });
   patch({ accounts: { ...feed, accounts: [{ name: 'Work account', active: 'yes' }] } });
   patch({ accounts: { active: 'x', accounts: Array.from({ length: 51 }, (_, i) => ({ name: `n${i}`, active: false })) } });
   expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
+});
+
+test('Temas lists the desktop themes as dark and light radios and applies the pressed one', async () => {
+  try {
+    render();
+    await press('Temas');
+    expect(texts()).toEqual(expect.arrayContaining(['Oscuros', 'Claros',
+      'Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.']));
+    expect(texts()).not.toContain('Cuentas Osdy');
+    const radios = find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio');
+    expect(radios.map(({ props }) => props.accessibilityLabel)).toEqual([
+      ...themes.filter(({ light }) => !light), ...themes.filter(({ light }) => light)].map(({ name }) => name));
+    expect(radios).toHaveLength(37);
+    for (const radio of radios) expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: true, checked: true });
+    await press('Dracula');
+    expect(currentTheme().name).toBe('Dracula');
+    expect(control('Dracula').props.accessibilityState).toEqual({ selected: true, checked: true });
+    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: false, checked: false });
+    expect(setItemAsync).toHaveBeenLastCalledWith('theme', 'Dracula');
+    // The theme change remounts the app: Ajustes reopens on Temas once, then a fresh visit starts on the list.
+    act(() => root.unmount());
+    root = createRoot({ textComponentTypes: ['Text'] });
+    render();
+    expect(heading()).toBe('Temas');
+    expect(control('Dracula').props.accessibilityState).toEqual({ selected: true, checked: true });
+    act(() => root.unmount());
+    root = createRoot({ textComponentTypes: ['Text'] });
+    render();
+    expect(heading()).toBe('Ajustes');
+    expect(control('Temas').props.accessibilityValue).toEqual({ text: 'Dracula · Animaciones normales' });
+  } finally {
+    act(() => setTheme(DEFAULT_THEME));
+  }
+});
+
+const bar = () => {
+  const matches = root.container.queryAll((node) => node.props.accessibilityRole === 'adjustable');
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const motionAction = (actionName: string) => act(() => bar().props.onAccessibilityAction({ nativeEvent: { actionName } }));
+
+test('Temas shows the background animations as a four-step bar above the theme grid', async () => {
+  render();
+  await press('Temas');
+  expect(bar().props).toEqual(expect.objectContaining({ accessible: true, accessibilityLabel: 'Animaciones del fondo',
+    accessibilityValue: { text: 'Normales' }, accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }] }));
+  expect(bar().props.style.height).toBeGreaterThanOrEqual(44);
+  // No segmented buttons any more: the steps are labels under the bar.
+  expect(root.container.queryAll((node) => node.props.accessibilityRole === 'tablist')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining(['Apagadas', 'Lentas', 'Rápidas']));
+  // The current level above the bar and under it.
+  expect(texts().filter((text) => text === 'Normales')).toHaveLength(2);
+  expect(texts().indexOf('Animaciones del fondo')).toBeLessThan(texts().indexOf('Oscuros'));
+  for (const step of ['Apagadas', 'Lentas', 'Normales', 'Rápidas']) {
+    expect(control(step).props.style[0].height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('tapping a step of the bar selects it and saves it', async () => {
+  render();
+  await press('Temas');
+  act(() => bar().props.onLayout({ nativeEvent: { layout: { width: 328 } } }));
+  await press('Apagadas');
+  expect(backgroundMotion()).toBe('off');
+  expect(setItemAsync).toHaveBeenLastCalledWith('backgroundMotion', 'off');
+  expect(bar().props.accessibilityValue).toEqual({ text: 'Apagadas' });
+  // A tap on the track snaps to the nearest step: 300 of 328 is the last one.
+  act(() => {
+    bar().props.onPanResponderGrant({ nativeEvent: { locationX: 300 } });
+    bar().props.onPanResponderRelease({}, { dx: 0 });
+  });
+  expect(backgroundMotion()).toBe('fast');
+  expect(bar().props.accessibilityValue).toEqual({ text: 'Rápidas' });
+  await act(async () => {});
+  expect(setItemAsync).toHaveBeenLastCalledWith('backgroundMotion', 'fast');
+});
+
+test('dragging the thumb previews the step under the finger and commits the nearest one on release', async () => {
+  render();
+  await press('Temas');
+  act(() => bar().props.onLayout({ nativeEvent: { layout: { width: 328 } } }));
+  // Thumb 28 wide: the steps sit at 14, 114, 214 and 314.
+  act(() => {
+    bar().props.onPanResponderGrant({ nativeEvent: { locationX: 214 } });
+    bar().props.onPanResponderMove({}, { dx: -120 });
+  });
+  expect(texts().filter((text) => text === 'Lentas')).toHaveLength(2);
+  expect(backgroundMotion()).toBe('normal');
+  act(() => bar().props.onPanResponderRelease({}, { dx: -140 }));
+  expect(backgroundMotion()).toBe('slow');
+});
+
+test('the bar answers the accessibility increment and decrement actions and stops at its ends', async () => {
+  render();
+  await press('Temas');
+  motionAction('increment');
+  expect(backgroundMotion()).toBe('fast');
+  expect(bar().props.accessibilityValue).toEqual({ text: 'Rápidas' });
+  motionAction('increment');
+  expect(backgroundMotion()).toBe('fast');
+  for (const expected of ['normal', 'slow', 'off', 'off']) {
+    motionAction('decrement');
+    expect(backgroundMotion()).toBe(expected);
+  }
+  await act(async () => {});
+  expect(setItemAsync).toHaveBeenLastCalledWith('backgroundMotion', 'off');
+  // The list row shows the new level.
+  await press('Volver a Ajustes');
+  expect(control('Temas').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Animaciones apagadas' });
+});
+
+test('Ajustes opens on a list of settings with their current values', () => {
+  render();
+  snapshot({ accounts: feed });
+  expect(heading()).toBe('Ajustes');
+  const rows = find('Pressable').filter(({ props }) => props.accessibilityRole === 'button');
+  expect(rows.map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text])).toEqual([
+    ['Cuentas', 'Work account'], ['Perfiles de modelo', 'Modelo y esfuerzo por agente'], ['Idioma', 'Español'],
+    ['Temas', 'Mapache Neon Tokyo · Animaciones normales']]);
+  for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas y modelos', 'Preferencias', 'Work account', 'Español']));
+  // The list shows no setting's content.
+  for (const absent of ['Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo']) expect(texts()).not.toContain(absent);
+  // Without a chat the accounts row says so; with no active account it says that.
+  snapshot({ accounts: { ...feed, active: null } });
+  expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Sin cuenta activa' });
+  render({});
+  expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Abrí un chat para ver tus cuentas.' });
+});
+
+test('titles and labels drawn on the backdrop keep a strong shadow', async () => {
+  render();
+  const style = (label: string) => {
+    const [text] = find('Text').filter((node) => node.children.join('') === label);
+    return Object.assign({}, ...[text.props.style].flat());
+  };
+  const halo = { textShadowColor: '#15112b', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 };
+  expect(style('Ajustes')).toMatchObject(halo);
+  expect(style('Preferencias')).toMatchObject({ ...halo, color: '#9096bc' });
+  await press('Temas');
+  for (const label of ['Temas', 'Animaciones del fondo', 'Oscuros']) expect(style(label)).toMatchObject(halo);
+});
+
+test('a setting opens on its own screen; the back button returns to the list', async () => {
+  render();
+  snapshot({ accounts: feed });
+  await press('Cuentas');
+  expect(heading()).toBe('Cuentas');
+  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Work account', 'Personal']));
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Temas')).toBe(false);
+  const back = control('Volver a Ajustes');
+  expect(back.props.accessibilityRole).toBe('button');
+  expect(back.props.style({ pressed: false })[0]).toEqual(expect.objectContaining({ minHeight: 44, minWidth: 44 }));
+  expect(back.queryAll((node) => node.type === 'Text').map(({ children }) => children.join(''))).toEqual(['Ajustes']);
+  await press('Volver a Ajustes');
+  expect(heading()).toBe('Ajustes');
+  expect(texts()).not.toContain('Cuentas Osdy');
+  await press('Idioma');
+  expect(heading()).toBe('Idioma');
+});
+
+test('Android back on a setting returns to the list and is consumed; on the list it is left to the app', async () => {
+  render();
+  expect(backListeners()).toHaveLength(0);
+  await press('Temas');
+  expect(backListeners()).toHaveLength(1);
+  let handled: boolean | null | undefined;
+  act(() => { handled = backListeners()[0]({ type: 'hardwareBackPress', timeStamp: 0 }); });
+  expect(handled).toBe(true);
+  expect(heading()).toBe('Ajustes');
+  expect(backListeners()).toHaveLength(0);
+  await press('Perfiles de modelo');
+  expect(backListeners()).toHaveLength(1);
+  await press('Volver a Ajustes');
+  expect(backListeners()).toHaveLength(0);
+});
+
+test('the pending dialog shows on the list and on every setting screen', async () => {
+  render({ agentId, dialog: true });
+  snapshot({ accounts: feed });
+  expect(find('DialogMarker')).toHaveLength(1);
+  for (const setting of ['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']) {
+    await press(setting);
+    expect(find('DialogMarker')).toHaveLength(1);
+    await press('Volver a Ajustes');
+  }
+});
+
+test('the background animation options read in English too', async () => {
+  setLanguage('en');
+  render();
+  await press('Themes');
+  expect(texts()).toEqual(expect.arrayContaining(['Background animations', 'Off', 'Slow', 'Normal', 'Fast']));
+  expect(control('Back to Settings').queryAll((node) => node.type === 'Text').map(({ children }) => children.join('')))
+    .toEqual(['Settings']);
+  await press('Back to Settings');
+  expect(control('Themes').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Normal animations' });
+  expect(control('Language').props.accessibilityValue).toEqual({ text: 'English' });
 });

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Text, View } from 'react-native';
 import type { Item } from '../protocol';
 import { strings } from '../strings';
-import { colors, font } from '../ui/theme';
+import { colors, font, themedStyles } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { PawMorph, type ActionKind } from './PawMorph';
 
@@ -88,8 +88,8 @@ export function WorkingIndicator({ kind, since }: { kind: ActionKind; since: num
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
   label: { color: colors.muted, fontSize: 13, ...font.italic },
   clock: { color: colors.faint, fontSize: 11, ...font.mono },
-});
+}));

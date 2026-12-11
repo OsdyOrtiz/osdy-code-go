@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import type { ConnectionStatus, Connection } from '../../connection';
 import type { Profile, ProfileEdit, ProfileMode, Profiles, ServiceTier } from '../../protocol';
 import { strings } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
-import { colors, font, radii, spacing, typeSize } from '../../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { composerCopy } from '../composer/copy';
 import { ComposerSheet, textStyles } from '../composer/parts';
 import { profilesCopy } from './copy';
@@ -356,7 +356,7 @@ function Choices({ title, options, selected, search, onSelect, onClose }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   section: { gap: spacing.md },
   heading: { color: colors.fg, fontSize: typeSize.title, ...font.bold },
   label: { color: colors.fg, fontSize: typeSize.label, ...font.bold, flexShrink: 1 },
@@ -385,4 +385,4 @@ const styles = StyleSheet.create({
     borderColor: colors.border },
   input: { minHeight: 44, paddingHorizontal: spacing.md, color: colors.fg, ...font.regular, fontSize: typeSize.label,
     backgroundColor: colors.surface, borderRadius: radii.well, borderWidth: 1, borderColor: colors.border },
-});
+}));

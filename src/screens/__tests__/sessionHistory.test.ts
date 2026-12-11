@@ -12,7 +12,8 @@ import { TabBar } from '../../ui/TabBar';
 import { WorkspaceDrawer } from '../WorkspaceDrawer';
 
 jest.mock('react', () => ({ ...jest.requireActual('react'), useCallback: jest.fn(), useEffect: jest.fn(),
-  useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn() }));
+  useLayoutEffect: jest.fn(), useRef: jest.fn(), useState: jest.fn(),
+  useSyncExternalStore: jest.fn((_: unknown, get: () => unknown) => get()) }));
 jest.mock('react-native', () => ({ Button: 'Button', FlatList: 'FlatList', Pressable: 'Pressable', ScrollView: 'ScrollView',
   Text: 'Text', TextInput: 'TextInput', View: 'View', SafeAreaView: 'SafeAreaView', Platform: { OS: 'android' }, StatusBar: {},
   Animated: { View: 'AnimatedView' }, Keyboard: { isVisible: () => false },
@@ -177,6 +178,28 @@ test('history groups by local day and marks only the matching open desktop tab',
     const time = new Date(today.modified).toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
     expect(withText(first, `0 mensajes · ${time}`)).toBeDefined();
     expect(withText(second, time)).toBeDefined();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+const flat = (style: unknown): Record<string, unknown> =>
+  Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as Record<string, unknown>) ?? {};
+
+test('history rows sit on opaque cards and the text on the backdrop keeps a calm halo', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 11, 10, 15));
+  try {
+    const { render } = history(jest.fn().mockResolvedValue({ sessions: [{ ...session, modified: new Date(2026, 11, 10, 12).toISOString() }] }));
+    await flush();
+    const [row] = rows(render());
+    const card = find(row, (node) => node.type === 'Pressable')!.props!.style as (state: { pressed: boolean }) => unknown;
+    // A solid theme color: the scene does not show through the session's title and details.
+    expect(flat(card({ pressed: false })).backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(flat(card({ pressed: true })).backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+    for (const text of [find(render(), (node) => node.props?.accessibilityRole === 'header' && node.props?.children === strings.history),
+      withText(row, 'Hoy')]) {
+      expect(flat(text!.props!.style)).toMatchObject({ textShadowColor: '#15112b', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 });
+    }
   } finally {
     jest.useRealTimers();
   }

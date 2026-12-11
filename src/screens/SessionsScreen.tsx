@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
 import type { Agent, Results, Session, Workspace } from '../protocol';
 import { appendPage } from '../sessions';
@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
-import { colors, font, radii, spacing, typeSize } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { useWideLayout } from '../ui/useWideLayout';
 import { isSessionPage, isSessionResumed } from './remoteEvents';
 import { styles } from './styles';
@@ -27,6 +27,29 @@ type Problem = {
   retry?: () => void;
 };
 type HistoryPage = { page?: Results['list_sessions']; problem?: Problem };
+
+/** Newest first; a date that does not parse goes last. */
+export function byNewest(a: { date: Date }, b: { date: Date }) {
+  return (Number.isNaN(b.date.getTime()) ? -Infinity : b.date.getTime()) -
+    (Number.isNaN(a.date.getTime()) ? -Infinity : a.date.getTime());
+}
+
+/**
+ * Resumes a saved session: the agent to open, none when the desktop opens it without a ready agent,
+ * or the problem to show. Callers check the connection generation after it settles.
+ */
+export async function resumeSession(connection: Connection, generation: number, workspaceId: string, session: Session):
+  Promise<{ agent?: Pick<Agent, 'id' | 'title'> } | { problem: 'sessionGone' | 'historyNotReady' | 'resumeFailed' }> {
+  try {
+    const result = await connection.request('resume_session', { workspaceId, sessionId: session.id }, { generation });
+    if (!isSessionResumed(result)) throw new Error('Invalid resume_session result');
+    const [id] = result.agentIds;
+    return { agent: id === undefined ? undefined : { id, title: session.title } };
+  } catch (error) {
+    const code = error instanceof RemoteError ? error.code : undefined;
+    return { problem: code === 'not_found' ? 'sessionGone' : code === 'not_ready' ? 'historyNotReady' : 'resumeFailed' };
+  }
+}
 
 export function SessionsScreen({ workspace, workspaces, connection, generation, onResume }: Props) {
   const [all, setAll] = useState(false);
@@ -99,17 +122,11 @@ export function SessionsScreen({ workspace, workspaces, connection, generation, 
     setBusy(true);
     setResumeProblem(undefined);
     try {
-      const result = await connection.request('resume_session', { workspaceId, sessionId: session.id }, { generation });
+      const outcome = await resumeSession(connection, generation, workspaceId, session);
       if (!active.current || connection.generation !== generation) return;
-      if (!isSessionResumed(result)) throw new Error('Invalid resume_session result');
-      const [id] = result.agentIds;
-      onResume(id === undefined ? undefined : { id, title: session.title });
-    } catch (error) {
-      if (!active.current || connection.generation !== generation) return;
-      const code = error instanceof RemoteError ? error.code : undefined;
-      if (code === 'not_found') setResumeProblem({ message: 'sessionGone' });
-      else setResumeProblem({ message: code === 'not_ready' ? 'historyNotReady' : 'resumeFailed',
-        retry: () => void resume(workspaceId, session) });
+      if (!('problem' in outcome)) onResume(outcome.agent);
+      else if (outcome.problem === 'sessionGone') setResumeProblem({ message: 'sessionGone' });
+      else setResumeProblem({ message: outcome.problem, retry: () => void resume(workspaceId, session) });
     } finally {
       pending.current = false;
       if (active.current && connection.generation === generation) setBusy(false);
@@ -133,8 +150,7 @@ export function SessionsScreen({ workspace, workspaces, connection, generation, 
       workspaceId: id, name, session, date: new Date(session.modified),
       current: session.tabId !== undefined && open.has(session.tabId),
     }));
-  }).sort((a, b) => (Number.isNaN(b.date.getTime()) ? -Infinity : b.date.getTime()) -
-    (Number.isNaN(a.date.getTime()) ? -Infinity : a.date.getTime()));
+  }).sort(byNewest);
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
@@ -214,21 +230,23 @@ export function SessionsScreen({ workspace, workspaces, connection, generation, 
   );
 }
 
-const local = StyleSheet.create({
+const local = themedStyles(() => ({
   layout: { flex: 1 },
   wide: { alignSelf: 'center', width: '100%', maxWidth: 640 },
   content: { paddingTop: spacing.sm, paddingBottom: spacing.xl },
-  heading: { ...styles.heading, ...font.extrabold, paddingHorizontal: spacing.xxl, paddingBottom: spacing.md },
+  heading: { ...styles.heading, ...font.extrabold, ...styles.onBackdrop, paddingHorizontal: spacing.xxl, paddingBottom: spacing.md },
   segments: { flexDirection: 'row', backgroundColor: colors.well, borderRadius: radii.card, borderWidth: 1,
     borderColor: colors.border, marginHorizontal: spacing.xl, marginVertical: spacing.xs, padding: 3 },
   segment: { flex: 1, minHeight: 44, padding: spacing.xs, alignItems: 'center', justifyContent: 'center', borderRadius: radii.well },
   selected: { backgroundColor: colors.surface },
   segmentLabel: { color: colors.muted, fontSize: typeSize.small, ...font.semibold, textAlign: 'center' },
   selectedLabel: { color: colors.fg },
-  day: { color: colors.faint, fontSize: typeSize.caption, ...font.semibold, paddingHorizontal: spacing.xxl,
+  day: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, ...styles.onBackdrop, paddingHorizontal: spacing.xxl,
     paddingTop: 14, paddingBottom: spacing.sm },
+  // Solid cards: the scene shows between the rows, never behind their text.
   row: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start', paddingVertical: 10,
-    paddingHorizontal: spacing.lg, marginHorizontal: spacing.md, marginBottom: 2, minHeight: 44, borderRadius: radii.card },
+    paddingHorizontal: spacing.lg, marginHorizontal: spacing.md, marginBottom: spacing.xs, minHeight: 44, borderRadius: radii.card,
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   tile: { width: 30, height: 30, borderRadius: 9, borderWidth: 1, borderColor: colors.border,
     backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, minWidth: 0 },
@@ -242,4 +260,4 @@ const local = StyleSheet.create({
   pressed: { backgroundColor: colors.hover },
   pane: { marginHorizontal: spacing.md, padding: spacing.xl, gap: spacing.md },
   footer: { marginHorizontal: spacing.md, marginTop: spacing.md, gap: spacing.md },
-});
+}));
