@@ -25,6 +25,8 @@ export type Request =
   | { id: string; method: 'subscribe'; params: { agentId: string } }
   | { id: string; method: 'unsubscribe'; params: { agentId: string } }
   | { id: string; method: 'get_job_output'; params: { agentId: string; jobId: string } }
+  // Stops one of the agent's background jobs; its end arrives in `activity.jobs`.
+  | { id: string; method: 'cancel_job'; params: { agentId: string; jobId: string } }
   /** `attachments`: finished upload ids, distinct, at most 8; absent sends none. */
   | { id: string; method: 'prompt'; params: { agentId: string; text: string; attachments?: string[] } }
   | { id: string; method: 'stop'; params: { agentId: string } }
@@ -87,6 +89,7 @@ export type Results = {
   unsubscribe: Record<string, never>;
   /** Last 20 lines / 16 KiB; `truncated` is present only if the output was cut. */
   get_job_output: { output: string; truncated?: true };
+  cancel_job: Record<string, never>;
   prompt: Record<string, never>;
   stop: Record<string, never>;
   answer: Record<string, never>;
@@ -569,5 +572,7 @@ export type Item = (
     }
   | { kind: 'shell'; command: string; output: string; status: ItemStatus }
   | { kind: 'notice'; severity: 'info' | 'warning' | 'error'; text: string }
-  | { kind: 'message'; text: string }
+  // `type`: the extension's message type (desktop docs/remote-protocol.md, Types); absent for command output.
+  // `details`: only the fields the desktop's card shows, for the types it draws as a card.
+  | { kind: 'message'; text: string; type?: string; details?: unknown }
 ) & { truncated?: true };
