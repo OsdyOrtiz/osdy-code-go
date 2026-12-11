@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Animated, View } from 'react-native';
 import Svg, { Defs, Ellipse, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import type { Palette } from '../palette';
-import { between, noise, swing, travel, wave } from './motion';
+import { mix, type Palette } from '../palette';
+import { along, between, noise, swing, travel, wave } from './motion';
 
 type Clocks = readonly Animated.Value[];
 type Area = { width: number; height: number };
@@ -301,23 +301,179 @@ function sparks(count: number, tints: (palette: Palette) => string[]) {
   });
 }
 
-/** Mapache Neon Tokyo: rising neon-pink motes plus falling neon streaks. */
+// The brand's pixel heart (src/ui/brand/PairingArt.tsx), on a 9 × 9 grid.
+const PIXEL_HEART = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
+const box = (x: number, y: number, width: number, height: number) => `M${x} ${y}h${width}v${height}h${-width}z`;
+const WINDOW_GROUPS = 6;
+
+/** A pixel-art Tokyo skyline in grid units: a far row of towers, a near row with lit windows split into flicker groups. */
+function skyline(area: Area) {
+  const unit = Math.max(3, Math.round(area.width / 96));
+  const cols = Math.ceil(area.width / unit);
+  const rows = Math.floor(Math.min(area.height * 0.22, 200) / unit);
+  let far = '';
+  for (let x = 0, i = 0; x < cols; i++) {
+    const width = Math.round(between(i, 51, 5, 12));
+    const height = Math.round(between(i, 52, 0.45, 0.95) * rows);
+    far += box(x, rows - height, width, height);
+    // A stepped crown on some towers.
+    if (noise(i, 53) > 0.6) far += box(x + Math.floor(width / 3), rows - height - 2, Math.ceil(width / 3), 2);
+    x += width;
+  }
+  let near = '';
+  const windows: string[] = Array.from({ length: WINDOW_GROUPS }, () => '');
+  const roofs: { x: number; top: number; width: number }[] = [];
+  let slot = 0;
+  for (let x = Math.round(between(0, 54, -3, 0)), i = 0; x < cols; i++) {
+    const width = Math.round(between(i, 55, 5, 10));
+    const top = rows - Math.round(between(i, 56, 0.25, 0.62) * rows);
+    near += box(x, top, width, rows - top);
+    if (noise(i, 57) > 0.65) near += box(x + Math.floor(width / 2), top - 4, 1, 4);
+    roofs.push({ x, top, width });
+    for (let row = top + 2; row < rows - 2; row += 2) {
+      for (let col = x + 1; col < x + width - 1; col += 2, slot++) {
+        if (noise(slot, 58) > 0.62) windows[Math.floor(noise(slot, 59) * WINDOW_GROUPS)] += box(col, row, 1, 1);
+      }
+    }
+    x += width + (noise(i, 60) > 0.7 ? 1 : 0);
+  }
+  // Signs go on the two tallest roofs that sit fully on screen.
+  const [tallest, second] = roofs.filter(({ x, width }) => x >= 3 && x + width <= cols - 1).sort((a, b) => a.top - b.top);
+  return { unit, cols, rows, far, near, windows, tallest, second };
+}
+
+/** On for most of the turn, with a buzzing double blink and a longer dim spell somewhere along it. */
+function flicker(i: number, on: number) {
+  const at = between(i, 62, 0.15, 0.7);
+  return [
+    [0, on], [at, on], [at + 0.01, on * 0.15], [at + 0.02, on], [at + 0.035, on * 0.3], [at + 0.05, on],
+    [at + 0.2, on], [at + 0.22, on * 0.4], [at + 0.26, on * 0.4], [at + 0.28, on], [1, on],
+  ] as const;
+}
+
+/**
+ * Mapache Neon Tokyo: a pixel-art Tokyo skyline at night along the bottom (static), its windows flickering in
+ * neon pink, cyan and violet, a buzzing pixel-heart sign and a vertical sign on the rooftops, pixel hearts
+ * rising and fading, pink glow motes and an occasional comet. 26 animated elements on the shared clocks.
+ */
 function mapache(scene: Scene) {
   const { clocks, area, palette } = scene;
-  const motes = sparks(16, (p) => [NEON_PINK, NEON_ROSE, p.magenta])(scene);
-  const streaks = range(12).map((i) => {
-    const length = between(i, 41, 8, 18);
-    return piece(100 + i, {
-      x: between(i, 42, 0, area.width), y: 0, width: 1.5, height: length,
-      color: [NEON_PINK, palette.magenta, NEON_ROSE][i % 3], glow: 6,
-      opacity: wave(clocks[1], noise(i, 43), 0.3, 0.6),
+  const city = skyline(area);
+  const { unit, cols, rows, tallest, second } = city;
+  const width = cols * unit;
+  const height = rows * unit;
+  const top = area.height - height;
+  const grid = `0 0 ${cols} ${rows}`;
+  const pole = tallest ? Math.floor(tallest.x + tallest.width / 2) : 0;
+
+  const silhouette = (
+    <View key="skyline" testID="mapache-skyline" pointerEvents="none"
+      style={{ position: 'absolute', left: 0, top, width, height }}>
+      <Svg width={width} height={height} viewBox={grid}>
+        <Path d={city.far} fill={palette.sky[2]} fillOpacity={0.5} />
+        <Path d={city.near + (tallest ? box(pole, tallest.top - 2, 1, 2) : '')}
+          fill={mix(palette.sky[0], '#000000', 0.35)} fillOpacity={0.88}
+          stroke={NEON_PINK} strokeOpacity={0.22} strokeWidth={0.25} />
+      </Svg>
+    </View>
+  );
+
+  const tints = [NEON_PINK, palette.teal, palette.accent];
+  const windows = city.windows.map((d, i) => piece(200 + i, {
+    x: 0, y: top, width, height,
+    opacity: along(clocks[[1, 2, 5, 6, 0, 7][i]], noise(i, 61), flicker(i, 0.6)),
+    transform: [],
+    children: (
+      <Svg width={width} height={height} viewBox={grid}>
+        <Path testID="mapache-windows" d={d} fill={tints[i % tints.length]} />
+      </Svg>
+    ),
+  }));
+
+  const signs = [];
+  if (tallest) {
+    const size = 5 * unit;
+    signs.push(piece(300, {
+      x: (pole + 0.5) * unit - size / 2, y: top + (tallest.top - 2) * unit - size, width: size, height: size,
+      color: NEON_PINK, glow: 10,
+      opacity: along(clocks[0], 0.3, flicker(7, 0.95)),
+      transform: [{ scale: wave(clocks[1], 0, 0.05, 1, 2) }],
+      children: (
+        <Svg width={size} height={size} viewBox="0 0 9 9">
+          <Path testID="mapache-sign" d={PIXEL_HEART} fill={NEON_PINK} />
+        </Svg>
+      ),
+    }));
+  }
+  if (second) {
+    signs.push(piece(301, {
+      x: (second.x - 2) * unit, y: top + (second.top + 2) * unit, width: 2 * unit, height: 7 * unit,
+      color: palette.teal, glow: 8,
+      opacity: along(clocks[2], 0.6, flicker(8, 0.85)),
+      transform: [],
+      children: (
+        <Svg width={2 * unit} height={7 * unit} viewBox="0 0 4 14">
+          <Rect testID="mapache-sign" x={0.5} y={0.5} width={3} height={13} fill={palette.sky[0]} fillOpacity={0.7}
+            stroke={palette.teal} strokeWidth={0.6} />
+          {[2, 6, 10].map((y) => <Rect key={y} x={1.5} y={y} width={1} height={2} fill={palette.teal} />)}
+        </Svg>
+      ),
+    }));
+  }
+
+  const hearts = range(8).map((i) => {
+    const size = between(i, 71, 9, 15);
+    const rise = clocks[pick([5, 6, 7, 10] as const, i, 72)];
+    const phase = noise(i, 73);
+    const from = top + between(i, 74, 0.1, 0.5) * height;
+    return piece(400 + i, {
+      x: between(i, 75, 0.05, 0.95) * area.width, y: 0, width: size, height: size, color: NEON_PINK, glow: 6,
+      opacity: along(rise, phase, [[0, 0], [0.12, 0.65], [0.6, 0.4], [1, 0]]),
       transform: [
-        { translateY: travel(clocks[pick([2, 5, 6] as const, i, 44)], noise(i, 45), 1, -length * 2, area.height + length) },
-        { rotate: `${between(i, 46, -14, 14).toFixed(1)}deg` },
+        { translateY: along(rise, phase, [[0, from], [1, from - area.height * between(i, 76, 0.3, 0.5)]]) },
+        { translateX: wave(clocks[pick([1, 2] as const, i, 77)], noise(i, 78), between(i, 79, 5, 14)) },
+        { scale: along(rise, phase, [[0, 0.5], [0.3, 1], [1, 0.8]]) },
       ],
+      children: (
+        <Svg width={size} height={size} viewBox="0 0 9 9">
+          <Path testID="mapache-heart" d={PIXEL_HEART} fill={i % 3 === 2 ? palette.magenta : NEON_PINK} />
+        </Svg>
+      ),
     });
   });
-  return [...motes, ...streaks];
+
+  const motes = sparks(8, (p) => [NEON_PINK, NEON_ROSE, p.magenta])(scene);
+
+  // Each comet crosses once per turn of its slow clock, in about 7.5 % of it.
+  const comets = range(2).map((i) => {
+    const clock = clocks[[8, 11][i]];
+    const at = [0.35, 0.8][i];
+    const length = 72;
+    const dx = area.width + 2 * length;
+    const dy = dx * 0.3;
+    const color = i ? palette.accent : NEON_PINK;
+    return piece(500 + i, {
+      x: -length * 1.5, y: between(i, 81, 0.06, 0.28) * area.height, width: length, height: 6, color, glow: 8,
+      opacity: along(clock, 0, [[0, 0], [at, 0], [at + 0.006, 1], [at + 0.06, 0.8], [at + 0.075, 0], [1, 0]]),
+      transform: [
+        { translateX: along(clock, 0, [[0, 0], [at, 0], [at + 0.075, dx], [1, dx]]) },
+        { translateY: along(clock, 0, [[0, 0], [at, 0], [at + 0.075, dy], [1, dy]]) },
+        { rotate: `${((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(1)}deg` },
+      ],
+      children: (
+        <Svg width={length} height={6} viewBox={`0 0 ${length} 6`}>
+          {/* A pixel trail: fainter and thinner segments behind the head. */}
+          {range(6).map((step) => (
+            <Rect key={step} testID={step === 5 ? 'mapache-comet' : undefined} x={step * 11} y={step < 3 ? 2.5 : 2}
+              width={11} height={step < 3 ? 1 : 2} fill={color} fillOpacity={0.15 + step * 0.15} />
+          ))}
+          <Rect x={length - 6} y={1} width={4} height={4} fill={palette.fg} />
+        </Svg>
+      ),
+    });
+  });
+
+  return [silhouette, ...windows, ...signs, ...hearts, ...motes, ...comets];
 }
 
 type Motif = { id: string; draw: (scene: Scene) => ReactNode[] };

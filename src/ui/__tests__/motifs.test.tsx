@@ -69,11 +69,61 @@ test('Petals draws petal shapes that fall from above the screen to below it', ()
   expect(Math.max(...fall.outputRange)).toBeGreaterThan(844);
 });
 
-test('Mapache Neon Tokyo adds many neon pink elements', () => {
+const PINK = '#ff5fa2';
+const holding = (testID: string) => elements().filter((element) => element.queryAll((node) => node.props.testID === testID).length > 0);
+const outputs = (value: { outputRange: number[] }) => value.outputRange;
+
+test('Mapache Neon Tokyo draws a static pixel skyline along the bottom, sized from the layout', () => {
   show('Mapache Neon Tokyo');
   expect(motifs().map((node) => node.props.testID)).toEqual(['motif-mapache']);
-  const pink = elements().filter(({ props }) => ['#ff5fa2', '#f7768e'].includes(props.style.backgroundColor));
-  expect(pink.length).toBeGreaterThanOrEqual(15);
+  const [skyline] = root.container.queryAll((node) => node.props.testID === 'mapache-skyline');
+  expect(skyline.type).toBe('View');
+  const { top, width, height } = skyline.props.style;
+  expect(width).toBeGreaterThanOrEqual(390);
+  expect(top + height).toBe(844);
+  expect(height).toBeLessThanOrEqual(844 * 0.22);
+  // Far and near rows of towers, drawn from fixed positions: the same layout draws the same city.
+  const paths = skyline.queryAll((node) => node.type === 'Path').map((node) => node.props.d);
+  expect(paths).toHaveLength(2);
+  show('Mapache Neon Tokyo');
+  const again = root.container.queryAll((node) => node.props.testID === 'mapache-skyline')[0];
+  expect(again.queryAll((node) => node.type === 'Path').map((node) => node.props.d)).toEqual(paths);
+});
+
+test('Mapache Neon Tokyo flickers its windows in neon pink, cyan and violet and buzzes a rooftop sign', () => {
+  show('Mapache Neon Tokyo');
+  const windows = holding('mapache-windows');
+  expect(windows.length).toBeGreaterThanOrEqual(3);
+  const fills = windows.map((element) => element.queryAll((node) => node.props.testID === 'mapache-windows')[0].props.fill);
+  expect(new Set(fills)).toEqual(new Set([PINK, '#7dcfff', '#bb9af7']));
+  for (const element of [...windows, ...holding('mapache-sign')]) {
+    const opacity = outputs(element.props.style.opacity);
+    expect(Math.min(...opacity)).toBeLessThan(Math.max(...opacity) / 2);
+  }
+  expect(holding('mapache-sign').length).toBeGreaterThanOrEqual(1);
+});
+
+test('Mapache Neon Tokyo raises fading pixel hearts and sends a comet across the sky', () => {
+  show('Mapache Neon Tokyo');
+  const hearts = holding('mapache-heart');
+  expect(hearts.length).toBeGreaterThanOrEqual(6);
+  for (const heart of hearts) {
+    expect(Math.min(...outputs(heart.props.style.opacity))).toBe(0);
+    const rise = outputs(heart.props.style.transform[0].translateY);
+    expect(Math.max(...rise) - Math.min(...rise)).toBeGreaterThan(844 * 0.25);
+  }
+  const comets = holding('mapache-comet');
+  expect(comets.length).toBeGreaterThanOrEqual(1);
+  for (const comet of comets) {
+    const { opacity, transform } = comet.props.style;
+    // Hidden for most of its clock, then a short bright crossing from offscreen left to offscreen right.
+    expect(opacity.outputRange[0]).toBe(0);
+    expect(Math.max(...opacity.outputRange)).toBe(1);
+    expect(comet.props.style.left + Math.max(...transform[0].translateX.outputRange)).toBeGreaterThan(390);
+    expect(comet.props.style.left + comet.props.style.width).toBeLessThanOrEqual(0);
+  }
+  const pink = elements().filter(({ props }) => [props.style.backgroundColor, props.style.shadowColor].includes(PINK));
+  expect(pink.length).toBeGreaterThanOrEqual(10);
 });
 
 test('keeps every theme within the animated element budget', () => {
@@ -93,16 +143,16 @@ test('a theme without a scene keeps only the generic particles', () => {
   expect(root.container.queryAll((node) => node.props.testID === 'sky-particle').length).toBeGreaterThan(0);
 });
 
-test('reduced motion draws no motif', () => {
+test.each(['Petals', 'Mapache Neon Tokyo'])('reduced motion draws no motif for %s', (theme) => {
   mockMotion.reduced = true;
-  show('Petals');
+  show(theme);
   expect(motifs()).toHaveLength(0);
   expect(elements()).toHaveLength(0);
 });
 
-test('background animations off draws no motif and no particles', () => {
+test.each(['Petals', 'Mapache Neon Tokyo'])('background animations off draws no motif and no particles for %s', (theme) => {
   setBackgroundMotion('off');
-  show('Petals');
+  show(theme);
   expect(motifs()).toHaveLength(0);
   expect(elements()).toHaveLength(0);
   expect(all('AnimatedView')).toHaveLength(0);

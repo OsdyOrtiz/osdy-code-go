@@ -26,6 +26,30 @@ export function swing(clock: Animated.Value, phase: number, degrees: number, cyc
   });
 }
 
+/**
+ * A keyframed shape over one clock turn, started `phase` of the way along: `keys` are `[at, value]` pairs
+ * with `at` rising from 0 to 1. The shape wraps from its end back to its start at the seam.
+ */
+export function along(clock: Animated.Value, phase: number, keys: readonly (readonly [number, number])[]) {
+  const valueAt = (at: number) => {
+    const next = keys.findIndex(([key]) => key >= at);
+    if (next < 0) return keys[keys.length - 1][1];
+    if (next === 0) return keys[0][1];
+    const [a, from] = keys[next - 1];
+    const [b, to] = keys[next];
+    return from + ((at - a) / (b - a)) * (to - from);
+  };
+  const seam = 1 - phase;
+  const points: [number, number][] = [
+    [0, valueAt(phase)],
+    ...keys.filter(([at]) => at > phase).map(([at, value]): [number, number] => [at - phase, value]),
+    [seam, valueAt(1)], [seam, valueAt(0)],
+    ...keys.filter(([at]) => at < phase).map(([at, value]): [number, number] => [at + seam, value]),
+    [1, valueAt(phase)],
+  ];
+  return clock.interpolate({ inputRange: points.map(([t]) => t), outputRange: points.map(([, value]) => value) });
+}
+
 /** Moves `from → to` `laps` times per clock turn, jumping back while offscreen, starting `phase` of the way along. */
 export function travel(clock: Animated.Value, phase: number, laps: number, from: number, to: number) {
   const start = from + phase * (to - from);
