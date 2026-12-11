@@ -54,7 +54,12 @@ export type Request =
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
   | { id: string; method: 'upload_chunk'; params: { uploadId: string; offset: number; data: string } }
   | { id: string; method: 'upload_end'; params: { uploadId: string } }
-  | { id: string; method: 'upload_cancel'; params: { uploadId: string } };
+  | { id: string; method: 'upload_cancel'; params: { uploadId: string } }
+  | { id: string; method: 'engram_memories'; params: EngramMemoriesParams }
+  /** `id`: a positive integer, a `Memory.id`. */
+  | { id: string; method: 'engram_memory'; params: { agentId: string; id: number } }
+  | { id: string; method: 'engram_sync'; params: { agentId: string } }
+  | { id: string; method: 'engram_unignore'; params: { agentId: string } };
 
 export type Method = Request['method'];
 
@@ -119,6 +124,12 @@ export type Results = {
   /** How the desktop will send it, and the name it stored (may differ from the phone's). */
   upload_end: { kind: 'image' | 'file'; name: string; size: number };
   upload_cancel: Record<string, never>;
+  /** `project`: the agent's Engram project, null when Engram doesn't know its folder. */
+  engram_memories: { project: string | null; items: Memory[]; more?: true };
+  /** With `content`. */
+  engram_memory: Memory;
+  engram_sync: SyncDone;
+  engram_unignore: SyncDone;
 };
 
 // Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
@@ -423,6 +434,37 @@ export type ProfileActionResult = {
   confirm?: { text: string; token: string };
   export?: { fileName: string; text: string };
 };
+
+// Engram: osdy-code-desktop/docs/remote-protocol.md#engram and #types (Memory, SyncDone): the desktop's Memory screen
+// for an agent's folder. A desktop without them answers `unknown_method`; `not_ready` carries the screen's message.
+export type EngramScope = 'project' | 'all';
+
+/**
+ * `query`: at most 512 UTF-8 bytes, trimmed; empty or absent browses the newest `limit` (1–1000, default 60) and sets
+ * `more` when Engram holds more. A query searches: at most 40 matches, never `more`.
+ */
+export type EngramMemoriesParams = { agentId: string; scope: EngramScope; query?: string; limit?: number };
+
+/** A list row; `engram_memory` adds `content` (16 KiB at most, `truncated` when cut). */
+export type Memory = {
+  id: number;
+  type: string;
+  title: string;
+  project?: string;
+  scope?: string;
+  topicKey?: string;
+  revisionCount: number;
+  createdAt: string;
+  updatedAt: string;
+  content?: string;
+  truncated?: true;
+};
+
+/**
+ * The Memory screen's strip. After `engram_sync`, `ignored` is the warning that git ignores `.engram/` (shown with
+ * Stop ignoring); after `engram_unignore`, the rule that still ignores it.
+ */
+export type SyncDone = { ok: boolean; message: string; ignored?: string };
 
 // Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal). Read-only; a desktop without it never sends
 // `pal` and answers `pal_sprite` with `unknown_method`.
