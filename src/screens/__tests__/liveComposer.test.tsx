@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'test-renderer';
 import { Connection } from '../../connection';
 import type { Activity } from '../../protocol';
 import { setLanguage } from '../../strings';
+import { alpha } from '../../ui/palette';
+import { colors, currentTheme, DEFAULT_THEME, setTheme } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { AgentScreen } from '../AgentScreen';
 import type { RemoteFrame } from '../remoteEvents';
@@ -39,6 +41,7 @@ jest.mock('../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseR
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: jest.fn(() => true) }));
 jest.mock('expo-local-authentication', () => ({}));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(), setItemAsync: jest.fn(async () => {}) }));
 jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 
 class Socket {
@@ -74,6 +77,7 @@ const realComposer = {
 let root: Root;
 let connection: Connection;
 let socket: Socket;
+let renderScreen: (key?: string) => void;
 const originalSocket = globalThis.WebSocket;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, WebSocket: Socket });
@@ -89,11 +93,13 @@ beforeEach(() => {
   socket = Socket.current;
   socket.onopen?.();
   socket.receive({ id: '1', result: { device: { id: 'phone' }, desktop: { name: 'Test', version: '1' } } });
-  act(() => root.render(<AgentScreen agentId={agentId} gone={false} status="connected"
-    connection={connection} onDropDialog={jest.fn()} listen={(_, listener) => {
+  // A key change remounts the screen, as App does when the theme changes.
+  renderScreen = (key = 'screen') => act(() => root.render(<AgentScreen key={key} agentId={agentId} gone={false}
+    status="connected" connection={connection} onDropDialog={jest.fn()} listen={(_, listener) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     }} />));
+  renderScreen();
   expect(socket.sent[1]).toEqual({ id: '2', method: 'subscribe', params: { agentId } });
   socket.receive({ id: '2', result: {} });
 });
@@ -103,6 +109,7 @@ afterEach(() => {
   globalThis.WebSocket = originalSocket;
   jest.restoreAllMocks();
   setLanguage('es');
+  setTheme(DEFAULT_THEME);
 });
 
 const all = (match: (node: Root['container']) => boolean) => root.container.queryAll(match);
@@ -402,4 +409,40 @@ test('the usage button opens the usage sheet and leaves the context meter alone'
   expect(sheetTexts()).toEqual(expect.arrayContaining(['Consumo', 'Suscripción', 'Estadísticas locales']));
   expect(sentAfterSubscribe().map(({ method }) => method)).toEqual(['usage_stats']);
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
+});
+
+test('on a light theme the chat input and its card use that theme, not the dark default', () => {
+  const flat = (style: unknown): Record<string, unknown> =>
+    Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const dark = { ...colors };
+  setTheme('GitHub Light');
+  renderScreen('light');
+  expect(currentTheme().light).toBe(true);
+  const [input] = all((node) => node.type === 'TextInput' && node.props.accessibilityLabel === 'Escribe un prompt…');
+  expect(input).toBeDefined();
+  const palette = Object.values(colors);
+  expect(flat(input.props.style).color).toBe(colors.fg);
+  expect(colors.fg).not.toBe(dark.fg);
+  expect(palette).toContain(input.props.placeholderTextColor);
+  expect(input.props.placeholderTextColor).toBe(colors.muted);
+  expect(input.props.placeholderTextColor).not.toBe(dark.muted);
+  expect(input.props.cursorColor).toBe(colors.accent);
+  expect(input.props.selectionHandleColor).toBe(colors.accent);
+  expect(input.props.selectionColor).toBe(alpha(colors.accent, 0.4));
+  expect(input.props.keyboardAppearance).toBe('light');
+  // The card behind the text comes from the light palette (popover and accent), not the dark default.
+  const card = flat(all((node) => node.props.testID === 'composer-input-row')[0].parent!.props.style);
+  expect(card.backgroundColor).toBe(alpha(colors.popover, 0.78));
+  expect(card.backgroundColor).not.toBe(alpha(dark.popover, 0.78));
+  expect(card.borderColor).toBe('rgba(9, 105, 218, 0.35)');
+});
+
+test('the default dark theme keeps the chat card colors and a dark keyboard', () => {
+  const [input] = all((node) => node.type === 'TextInput' && node.props.accessibilityLabel === 'Escribe un prompt…');
+  expect(input.props.keyboardAppearance).toBe('dark');
+  expect(input.props.placeholderTextColor).toBe('#9096bc');
+  const card = Object.assign({}, ...[all((node) => node.props.testID === 'composer-input-row')[0].parent!.props.style]
+    .flat(Infinity).filter(Boolean));
+  expect(card.backgroundColor).toBe('rgba(32, 27, 56, 0.78)');
+  expect(card.borderColor).toBe('rgba(187, 154, 247, 0.35)');
 });

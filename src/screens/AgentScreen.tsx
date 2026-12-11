@@ -8,6 +8,7 @@ import {
   AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
   useLiveComposer,
 } from '../features/composer';
+import { inputColors } from '../features/composer/parts';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -20,6 +21,7 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
+import { alpha } from '../ui/palette';
 import { colors, font, spacing, themedStyles, typeSize } from '../ui/theme';
 import { PairingSky, PulseRing } from '../ui/brand/PairingArt';
 import { useReducedMotion } from '../ui/useReducedMotion';
@@ -450,6 +452,7 @@ function PromptInput({ line, value, editable, onChangeText }: {
   // The placeholder keeps its desktop line with static dots (no animation).
   return <TextInput accessibilityLabel={strings.promptPlaceholder} placeholder={value ? undefined : line}
     style={[consoleStyles.input, consoleStyles.flex]} placeholderTextColor={colors.muted} multiline
+    {...inputColors()}
     value={value} editable={editable} onChangeText={onChangeText} />;
 }
 
@@ -616,8 +619,8 @@ const consoleStyles = themedStyles(() => ({
   statusJobs: { flexShrink: 1, minWidth: 0 },
   statusText: { ...font.mono, fontSize: 11 },
   composer: { padding: 12, marginHorizontal: 12, marginBottom: 12, gap: spacing.xs, borderRadius: 20,
-    // Slightly see-through (popover #201b38 at 78%) so the sky shows, with a visible border.
-    backgroundColor: 'rgba(32,27,56,0.78)', borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)',
+    // Slightly see-through popover so the sky shows, with a visible accent border.
+    backgroundColor: alpha(colors.popover, 0.78), borderWidth: 1, borderColor: alpha(colors.accent, 0.35),
     boxShadow: '0px 12px 34px rgba(0,0,0,0.45)' },
   input: { ...styles.input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 4, paddingVertical: 2,
     ...font.regular, fontSize: 15 },

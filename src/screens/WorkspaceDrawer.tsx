@@ -10,6 +10,7 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { timing } from '../ui/brand/motion';
 import { colors, font, themed, themedStyles } from '../ui/theme';
+import { inputColors } from '../features/composer/parts';
 
 export type DrawerOpener = { onOpenDrawer?: () => void };
 
@@ -160,7 +161,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       <View style={styles.search}>
         <Icon name="search" size={16} color={colors.faint} />
         <TextInput accessibilityLabel={strings.searchTabs} placeholder={strings.searchTabs} placeholderTextColor={colors.faint}
-          value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} style={styles.input} />
+          value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} style={styles.input} {...inputColors()} />
       </View>
       <ScrollView contentContainerStyle={[styles.list, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled">
         {connected && (!workspaces?.length || !visible.length) && (

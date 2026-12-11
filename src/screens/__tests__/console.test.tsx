@@ -1281,7 +1281,7 @@ test('the chat sits on the pairing sky and the editor card is bordered and sligh
   const card = nodes('View').find((node) => node.queryAll((child) => child.props.testID === 'composer-bar').length === 1 &&
     [node.props.style].flat().some((style) => style?.borderRadius === 20));
   expect(Object.assign({}, ...[card?.props.style].flat(Infinity).filter(Boolean)))
-    .toMatchObject({ borderWidth: 1, borderColor: 'rgba(187,154,247,0.35)', backgroundColor: 'rgba(32,27,56,0.78)' });
+    .toMatchObject({ borderWidth: 1, borderColor: 'rgba(187, 154, 247, 0.35)', backgroundColor: 'rgba(32, 27, 56, 0.78)' });
 });
 
 test.each([

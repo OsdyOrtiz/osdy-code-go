@@ -8,7 +8,7 @@ import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/t
 import { contextLabel } from './ComposerBar';
 import { composerCopy, untilReset } from './copy';
 import { EffortSlider } from './EffortSlider';
-import { ComposerSheet, UsageBar, textStyles } from './parts';
+import { ComposerSheet, UsageBar, inputColors, textStyles } from './parts';
 
 export type ModelSheetProps = {
   visible: boolean;
@@ -65,6 +65,7 @@ function ModelChoices({ composer, modelPending, error, onSelectModel, onClose, c
       {!!models.length && <>
         <View style={styles.search}>
           <TextInput accessibilityLabel={t.searchModels} placeholder={t.searchModels} placeholderTextColor={colors.muted}
+            {...inputColors()}
             value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search"
             style={styles.searchInput} />
           {!!query && <Pressable accessibilityRole="button" accessibilityLabel={t.clearSearch} onPress={() => setQuery('')}

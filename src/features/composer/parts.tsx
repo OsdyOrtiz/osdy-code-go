@@ -3,7 +3,8 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../ui/Button';
 import { Glass } from '../../ui/Glass';
-import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
+import { alpha } from '../../ui/palette';
+import { colors, currentTheme, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { composerCopy } from './copy';
 
@@ -45,6 +46,15 @@ export function ComposerSheet({ title, onClose, closingDisabled, actions, childr
     </Modal>
   );
 }
+
+/** Caret, selection and keyboard colors for a TextInput, read from the active theme at render time. */
+export const inputColors = () => ({
+  cursorColor: colors.accent,
+  selectionHandleColor: colors.accent,
+  // Translucent so selected text stays readable on Android, where this fills the selection box.
+  selectionColor: alpha(colors.accent, 0.4),
+  keyboardAppearance: currentTheme().light ? 'light' : 'dark',
+} as const);
 
 export const textStyles = themedStyles(() => ({
   label: { color: colors.fg, fontSize: typeSize.label, ...font.semibold },
