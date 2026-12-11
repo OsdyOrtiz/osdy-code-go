@@ -250,6 +250,8 @@ test("a reloaded page doesn't get the old page's answers", async () => {
   expect(effects.openUrl).not.toHaveBeenCalled();
   await settle({ ok: true, current: surface({ html: '<p>new</p>' }, 3) });
   expect(posted).toEqual([]);
+  expect(effects.adopt).not.toHaveBeenCalled();
+  expect(host.status).toEqual({ state: 'idle' });
 });
 
 test('unknown requests get an error, the rest of the page is ignored once disposed', () => {
