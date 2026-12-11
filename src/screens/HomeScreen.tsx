@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, LayoutAnimation, Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { formatElapsed, subagentStatusLabel } from '../features/activity';
@@ -8,12 +8,13 @@ import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
-import { colors, font, themedStyles } from '../ui/theme';
+import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
 import { homeCopy } from './homeCopy';
 import { isSessionPage, type Listen } from './remoteEvents';
 import { byNewest, resumeSession } from './SessionsScreen';
+import { styles as screenStyles } from './styles';
 import { useHomeActivity } from './useHomeActivity';
 
 const recentLimit = 5;
@@ -160,6 +161,8 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
     return () => { loop.stop(); pulse.setValue(1); };
   }, [hasLive, pulse, reducedMotion]);
 
+  const inProgressLight = (light: Agent['light']) => light === 'working' || light === 'subagents' || light === 'jobs';
+
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <View style={styles.top}>
@@ -199,10 +202,12 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
           {pending && (
             <>
               <Text accessibilityRole="header" style={styles.section}>{strings.needsAttention}</Text>
-              <View style={styles.attention}>
+              <View style={[styles.group, styles.attention, { borderColor: colors.warn }]}>
                 <View style={styles.attentionTop}>
-                  <Icon name="shield" color={colors.warn} size={16} />
-                  <Text numberOfLines={1} style={styles.attentionAgent}>{pending.agent.title}</Text>
+                  <View style={styles.tile}>
+                    <Icon name="shield" color={colors.warn} size={17} />
+                  </View>
+                  <Text numberOfLines={1} style={[styles.attentionAgent, { color: colors.warn }]}>{pending.agent.title}</Text>
                   <Button title={strings.viewAgent} onPress={() => onOpen({ id: pending.agent.id, title: pending.agent.title })} />
                 </View>
                 <DialogCard key={`${pending.generation}:${pending.agent.id}:${pending.dialog.id}`}
@@ -214,7 +219,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
         </>
       )}
       <View accessible accessibilityLabel={`${name} · ${desktopStatus}`} accessibilityLiveRegion="polite"
-        style={[styles.card, styles.desktopCard]}>
+        style={[styles.group, styles.desktopCard]}>
         <View style={styles.tile}>
           <Icon name="monitor" size={18} color={colors.accent} />
         </View>
@@ -229,67 +234,84 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       {showInventory && (
         <>
           <Text accessibilityRole="header" style={styles.section}>{strings.inProgress}</Text>
-          {active.length === 0 && <Text style={styles.notice}>{strings.noActiveAgents}</Text>}
-          {active.map(({ agent, workspaceName }) => {
-            const open = () => onOpen({ id: agent.id, title: agent.title });
-            const subagentList = activityOf(agent.id)?.subagents ?? [];
-            const isExpanded = expanded.has(agent.id);
-            return (
-              // Siblings, not nested: the accordion row keeps its own press and screen reader focus.
-              <View key={agent.id} style={styles.agent}>
-                <Pressable accessibilityRole="button" style={styles.agentHead} onPress={open}>
-                  <View style={styles.tile}>
-                    <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
-                  </View>
-                  <View style={styles.body}>
-                    <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
-                    <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
-                  </View>
-                </Pressable>
-                {subagentList.length > 0 && (
-                  <SubagentAccordion subagents={subagentList} expanded={isExpanded}
-                    onToggle={() => toggleSubagents(agent.id)} />
-                )}
-                <Pressable accessible={false} style={styles.agentFoot} onPress={open}>
-                  {isExpanded && <SubagentRows subagents={subagentList} />}
-                  {(agent.light === 'working' || agent.light === 'subagents' || agent.light === 'jobs') && (
-                    <View style={styles.track}>
-                      <Animated.View style={[styles.progress, { opacity: pulse }]} />
+          <View style={styles.group}>
+            {active.length === 0 && <Text style={styles.note}>{strings.noActiveAgents}</Text>}
+            {active.map(({ agent, workspaceName }, index) => {
+              const open = () => onOpen({ id: agent.id, title: agent.title });
+              const subagentList = activityOf(agent.id)?.subagents ?? [];
+              const isExpanded = expanded.has(agent.id);
+              const progress = inProgressLight(agent.light);
+              return (
+                // Siblings, not nested: the accordion row keeps its own press and screen reader focus.
+                <View key={agent.id} style={index > 0 ? styles.divider : undefined}>
+                  <Pressable accessibilityRole="button" onPress={open}
+                    style={({ pressed }) => [styles.row, (progress || subagentList.length > 0) && styles.rowTop,
+                      pressed && styles.pressed]}>
+                    <View style={styles.tile}>
+                      <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
                     </View>
+                    <View style={styles.body}>
+                      <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
+                      <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
+                    </View>
+                    <Icon name="right" size={18} color={colors.faint} />
+                  </Pressable>
+                  {subagentList.length > 0 && (
+                    <SubagentAccordion subagents={subagentList} expanded={isExpanded}
+                      onToggle={() => toggleSubagents(agent.id)} />
                   )}
-                </Pressable>
-              </View>
-            );
-          })}
+                  {(isExpanded || progress) && (
+                    <Pressable accessible={false} style={styles.agentFoot} onPress={open}>
+                      {isExpanded && <SubagentRows subagents={subagentList} />}
+                      {progress && (
+                        <View style={styles.track}>
+                          <Animated.View style={[styles.progress, { opacity: pulse }]} />
+                        </View>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </View>
           <Text accessibilityRole="header" style={styles.section}>{copy.openSessions}</Text>
-          {openEntries.length === 0 && <Text style={styles.notice}>{copy.noOpenSessions}</Text>}
-          {openEntries.map(({ agent, workspaceName }) => (
-            <Pressable key={agent.id} accessibilityRole="button" style={[styles.agent, styles.row]}
-              onPress={() => onOpen({ id: agent.id, title: agent.title })}>
-              <View style={styles.tile}>
-                <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
-              </View>
-              <View style={styles.body}>
-                <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
-                <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
-              </View>
-            </Pressable>
-          ))}
+          <View style={styles.group}>
+            {openEntries.length === 0 && <Text style={styles.note}>{copy.noOpenSessions}</Text>}
+            {openEntries.map(({ agent, workspaceName }, index) => (
+              <Pressable key={agent.id} accessibilityRole="button"
+                style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
+                onPress={() => onOpen({ id: agent.id, title: agent.title })}>
+                <View style={styles.tile}>
+                  <Icon name={agent.light === 'needs_you' ? 'shield' : 'term'} color={colors.accent} size={17} />
+                </View>
+                <View style={styles.body}>
+                  <Text numberOfLines={1} style={styles.agentTitle}>{agent.title}</Text>
+                  <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
+                </View>
+                <Icon name="right" size={18} color={colors.faint} />
+              </Pressable>
+            ))}
+          </View>
           <Text accessibilityRole="header" style={styles.section}>{copy.recentSessions}</Text>
-          {recentNote && <Text accessibilityLiveRegion="polite" style={styles.notice}>{recentNote}</Text>}
-          {recentRows.map((entry) => (
-            <Pressable key={JSON.stringify([entry.workspaceId, entry.session.id])} accessibilityRole="button"
-              style={[styles.agent, styles.row]} onPress={() => void resume(entry)}>
-              <View style={styles.tile}>
-                <Icon name="paw" color={colors.muted} size={17} />
-              </View>
-              <View style={styles.body}>
-                <Text numberOfLines={1} style={styles.agentTitle}>{entry.session.title}</Text>
-                <Text numberOfLines={1} style={styles.meta}>{entry.workspaceName} · {when(entry.date)}</Text>
-              </View>
-            </Pressable>
-          ))}
-          {resumeNote && <Text accessibilityLiveRegion="polite" style={styles.notice}>{resumeNote}</Text>}
+          <View style={styles.group}>
+            {recentNote && <Text accessibilityLiveRegion="polite" style={styles.note}>{recentNote}</Text>}
+            {recentRows.map((entry, index) => (
+              <Pressable key={JSON.stringify([entry.workspaceId, entry.session.id])} accessibilityRole="button"
+                style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
+                onPress={() => void resume(entry)}>
+                <View style={styles.tile}>
+                  <Icon name="paw" color={colors.muted} size={17} />
+                </View>
+                <View style={styles.body}>
+                  <Text numberOfLines={1} style={styles.agentTitle}>{entry.session.title}</Text>
+                  <Text numberOfLines={1} style={styles.meta}>{entry.workspaceName} · {when(entry.date)}</Text>
+                </View>
+                <Icon name="right" size={18} color={colors.faint} />
+              </Pressable>
+            ))}
+            {resumeNote && <Text accessibilityLiveRegion="polite"
+              style={[styles.note, (recentNote || recentRows.length > 0) && styles.divider]}>{resumeNote}</Text>}
+          </View>
         </>
       )}
     </ScrollView>
@@ -331,47 +353,53 @@ function SubagentRows({ subagents }: { subagents: Subagent[] }) {
 
 const styles = themedStyles(() => ({
   content: { alignSelf: 'center', width: '100%', maxWidth: 680, paddingBottom: 28 },
-  top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8, flexDirection: 'row' },
+  top: { paddingHorizontal: spacing.xl, paddingTop: spacing.xs, paddingBottom: spacing.md, flexDirection: 'row' },
   workspaceChip: { minHeight: 44, maxWidth: '60%', paddingHorizontal: 10, gap: 6,
-    flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: colors.raised,
-    borderWidth: 1, borderColor: colors.glassBorder },
-  chipText: { flexShrink: 1, fontSize: 13, ...font.semibold, color: colors.fg },
+    flexDirection: 'row', alignItems: 'center', borderRadius: radii.card, backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border },
+  chipText: { flexShrink: 1, fontSize: typeSize.small, ...font.semibold, color: colors.fg },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  hero: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  hero: { paddingHorizontal: spacing.xxl, paddingTop: spacing.md, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
   body: { flex: 1, minWidth: 0 },
-  heading: { color: colors.fg, fontSize: 26, ...font.extrabold },
-  hint: { color: colors.muted, marginTop: 4, fontSize: 13.5, ...font.italic },
-  summary: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6, gap: 8 },
-  summaryRow: { flexDirection: 'row', gap: 8 },
-  card: { paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
+  // Greeting, hint, notices and section titles sit straight on the scene: the shared halo keeps them readable.
+  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold, ...screenStyles.onBackdrop },
+  hint: { color: colors.muted, marginTop: spacing.xs, fontSize: 13.5, ...font.italic, ...screenStyles.onBackdrop },
+  summary: { paddingHorizontal: spacing.xl, paddingTop: 14, paddingBottom: 6, gap: spacing.md },
+  summaryRow: { flexDirection: 'row', gap: spacing.md },
+  // Solid cards: the scene shows between them, never behind their text.
+  card: { paddingVertical: 10, paddingHorizontal: spacing.lg, borderRadius: radii.card,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  desktopCard: { marginHorizontal: 20, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  group: { marginHorizontal: spacing.xl, overflow: 'hidden', borderRadius: radii.pane, borderWidth: 1,
+    borderColor: colors.border, backgroundColor: colors.surface },
+  desktopCard: { marginTop: spacing.md, paddingVertical: spacing.lg, paddingHorizontal: 14, flexDirection: 'row',
+    alignItems: 'center', gap: spacing.lg },
   count: { fontSize: 22, ...font.extrabold, color: colors.fg },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   countLabel: { flexShrink: 1, color: colors.muted, ...font.regular, fontSize: 11.5 },
-  notice: { marginHorizontal: 20, marginVertical: 8, color: colors.muted },
-  section: { paddingTop: 16, paddingHorizontal: 20, paddingBottom: 8, color: colors.faint,
-    textTransform: 'uppercase', fontSize: 12, ...font.bold, letterSpacing: 0.7 },
-  attention: { marginHorizontal: 16, padding: 10, gap: 6, borderRadius: 16, borderWidth: 1,
-    borderColor: 'rgba(229,192,123,.35)', backgroundColor: 'rgba(229,192,123,.12)' },
-  attentionTop: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingLeft: 4 },
-  attentionAgent: { flex: 1, color: colors.warn, ...font.bold, fontSize: 12 },
-  agent: { marginHorizontal: 16, marginBottom: 8, borderRadius: 16, borderWidth: 1,
-    borderColor: colors.border, backgroundColor: colors.surface },
-  row: { minHeight: 44, paddingVertical: 9, paddingHorizontal: 14, gap: 12, flexDirection: 'row', alignItems: 'center' },
-  agentHead: { paddingTop: 9, paddingHorizontal: 14, gap: 12, flexDirection: 'row', alignItems: 'flex-start' },
-  // Indented under the title: card padding (14) + tile (34) + gap (12).
+  notice: { marginHorizontal: spacing.xxl, marginVertical: spacing.md, color: colors.muted, ...font.regular,
+    fontSize: typeSize.small, ...screenStyles.onBackdrop },
+  note: { paddingVertical: 14, paddingHorizontal: 14, color: colors.muted, ...font.regular, fontSize: typeSize.small },
+  section: { paddingTop: 18, paddingHorizontal: spacing.xxl, paddingBottom: spacing.md, color: colors.muted,
+    textTransform: 'uppercase', fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.7, ...screenStyles.onBackdrop },
+  attention: { padding: 10, gap: 6 },
+  attentionTop: { flexDirection: 'row', gap: spacing.lg, alignItems: 'center', paddingLeft: spacing.xs },
+  attentionAgent: { flex: 1, ...font.bold, fontSize: typeSize.small },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  pressed: { backgroundColor: colors.hover },
+  row: { minHeight: 56, paddingVertical: spacing.md, paddingHorizontal: 14, gap: spacing.lg, flexDirection: 'row', alignItems: 'center' },
+  rowTop: { paddingBottom: spacing.xs },
+  // Indented under the title: row padding (14) + tile (34) + gap (12).
   accordion: { minHeight: 44, marginLeft: 60, paddingRight: 14, gap: 6, flexDirection: 'row', alignItems: 'center' },
-  accordionText: { flex: 1, minWidth: 0, color: colors.muted, ...font.semibold, fontSize: 12 },
-  agentFoot: { paddingLeft: 60, paddingRight: 14, paddingBottom: 9 },
+  accordionText: { flex: 1, minWidth: 0, color: colors.muted, ...font.semibold, fontSize: typeSize.caption },
+  agentFoot: { paddingLeft: 60, paddingRight: 14, paddingBottom: spacing.lg },
   tile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised },
-  agentTitle: { color: colors.fg, fontSize: 14.5, ...font.bold },
+  agentTitle: { color: colors.fg, fontSize: typeSize.label, ...font.bold },
   meta: { color: colors.muted, ...font.regular, fontSize: 12.5, marginTop: 3 },
   subagents: { gap: 2 },
   subagent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  subagentLine: { flex: 1, minWidth: 0, color: colors.muted, ...font.regular, fontSize: 12 },
+  subagentLine: { flex: 1, minWidth: 0, color: colors.muted, ...font.regular, fontSize: typeSize.caption },
   subagentName: { color: colors.fg, ...font.semibold },
-  subagentTime: { color: colors.faint, ...font.regular, fontSize: 12 },
-  track: { marginTop: 10, height: 3, borderRadius: 2, backgroundColor: colors.border },
+  subagentTime: { color: colors.faint, ...font.regular, fontSize: typeSize.caption },
+  track: { marginTop: spacing.sm, height: 3, borderRadius: 2, backgroundColor: colors.border },
   progress: { height: 3, width: '40%', borderRadius: 2, backgroundColor: colors.wordmarkOsdy },
 }));

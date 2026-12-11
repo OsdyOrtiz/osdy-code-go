@@ -7,7 +7,6 @@ import type { Agent, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
-import { PairingSky } from '../ui/brand/PairingArt';
 import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
@@ -292,7 +291,6 @@ export function DesktopScreen({
 
   return (
     <View style={[desktopStyles.frame, dockedPanel === 'workspaces' && desktopStyles.row]}>
-      {page === 'home' && <PairingSky />}
       {dockedPanel === 'workspaces' &&
         <WorkspaceDrawer {...drawerProps} docked onClose={() => setDockedPanel(undefined)} />}
       <View collapsable={false} style={desktopStyles.frame} accessibilityElementsHidden={drawerOpen}

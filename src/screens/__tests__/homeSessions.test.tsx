@@ -75,7 +75,8 @@ test('Sesiones abiertas lists every agent of every started tab, idle included, a
   expect(section('Sesiones abiertas')).toEqual(['Agente a1', 'Repo · En espera', 'Agente a2', 'Repo · Requiere tu atención',
     'Agente a4', 'Docs · En espera']);
   expect(lines()).not.toContain('Agente a3');
-  expect(row('Agente a1').props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]));
+  expect(Object.assign({}, ...row('Agente a1').props.style({ pressed: false }).filter(Boolean)).minHeight)
+    .toBeGreaterThanOrEqual(44);
   await press(row('Agente a4'));
   expect(onOpen).toHaveBeenCalledWith({ id: 'a4', title: 'Agente a4' });
 });
