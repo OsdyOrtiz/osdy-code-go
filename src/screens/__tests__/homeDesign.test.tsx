@@ -107,5 +107,9 @@ test.each([DEFAULT_THEME, 'Studio Light'])('Inicio cards are solid and its scene
   opaque(nodes('DialogCard')[0].parent);
   const headers = nodes('Text').filter((node) => node.props.accessibilityRole === 'header');
   expect(headers.map(textOf).slice(1)).toEqual(['Necesita tu atención', 'En curso', 'Sesiones abiertas', 'Sesiones recientes']);
-  for (const header of headers) expect(flat(header.props.style)).toMatchObject({ textShadowColor: colors.bg });
+  // Section titles sit on a glass pill of the theme's background, so the city or the sakura never cross them.
+  const { alpha } = jest.requireActual<typeof import('../../ui/palette')>('../../ui/palette');
+  for (const header of headers.slice(1)) {
+    expect(flat(header.props.style)).toMatchObject({ backgroundColor: alpha(colors.bg, 0.86), alignSelf: 'flex-start' });
+  }
 });

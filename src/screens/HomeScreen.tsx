@@ -8,6 +8,7 @@ import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { alpha } from '../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
@@ -379,8 +380,11 @@ const styles = themedStyles(() => ({
   notice: { marginHorizontal: spacing.xxl, marginVertical: spacing.md, color: colors.muted, ...font.regular,
     fontSize: typeSize.small, ...screenStyles.onBackdrop },
   note: { paddingVertical: 14, paddingHorizontal: 14, color: colors.muted, ...font.regular, fontSize: typeSize.small },
-  section: { paddingTop: 18, paddingHorizontal: spacing.xxl, paddingBottom: spacing.md, color: colors.muted,
-    textTransform: 'uppercase', fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.7, ...screenStyles.onBackdrop },
+  // A glass pill: the halo alone is not enough where the city or the sakura sit behind the title.
+  section: { alignSelf: 'flex-start', marginTop: 18, marginBottom: spacing.md, marginLeft: spacing.xl,
+    paddingHorizontal: spacing.md, paddingVertical: 3, overflow: 'hidden', borderRadius: radii.pill,
+    backgroundColor: alpha(colors.bg, 0.86), color: colors.muted,
+    textTransform: 'uppercase', fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.7 },
   attention: { padding: 10, gap: 6 },
   attentionTop: { flexDirection: 'row', gap: spacing.lg, alignItems: 'center', paddingLeft: spacing.xs },
   attentionAgent: { flex: 1, ...font.bold, fontSize: typeSize.small },
