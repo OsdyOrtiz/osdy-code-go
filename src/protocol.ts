@@ -61,7 +61,9 @@ export type Request =
   | { id: string; method: 'engram_sync'; params: { agentId: string } }
   | { id: string; method: 'engram_unignore'; params: { agentId: string } }
   | { id: string; method: 'list_previews'; params: { agentId: string } }
-  | { id: string; method: 'open_preview'; params: { agentId: string; previewId: string } };
+  | { id: string; method: 'open_preview'; params: { agentId: string; previewId: string } }
+  /** Exactly one of `image` (an `ImageRef.id`) and `src` (a Markdown image's source); `offset` below the image's size. */
+  | { id: string; method: 'transcript_image'; params: { agentId: string; offset: number } & ({ image: string } | { src: string }) };
 
 export type Method = Request['method'];
 
@@ -136,6 +138,8 @@ export type Results = {
   list_previews: { previews: Preview[] };
   /** A one-time login URL to the desktop's proxy (2 minutes): open it at once, never keep or reuse it. */
   open_preview: { url: string };
+  /** Up to 524288 bytes of the image from `offset`, base64 in `data`; `total` is its size. Start over if `total` changes. */
+  transcript_image: { data: string; offset: number; total: number; mime: string };
 };
 
 // Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
@@ -536,9 +540,15 @@ export type Dialog =
 
 export type ItemStatus = 'running' | 'done' | 'failed';
 
-/** One conversation row. Any text over 16 KiB is cut and the item gets `truncated: true`. */
+/** An image of a `user` or `tool` item: `id` is the SHA-256 of its bytes (lowercase hex), `size` its byte count. */
+export type ImageRef = { id: string; mime: string; size: number };
+
+/**
+ * One conversation row. Any text over 16 KiB is cut and the item gets `truncated: true`, as does an item with more
+ * than 8 images (it keeps the first 8).
+ */
 export type Item = (
-  | { kind: 'user'; text: string }
+  | { kind: 'user'; text: string; images?: ImageRef[] }
   | {
       kind: 'assistant';
       blocks: { type: 'text' | 'thinking'; text: string }[];
@@ -554,6 +564,8 @@ export type Item = (
       status: ItemStatus;
       output: string;
       durationMs?: number;
+      /** The images in its result. */
+      images?: ImageRef[];
     }
   | { kind: 'shell'; command: string; output: string; status: ItemStatus }
   | { kind: 'notice'; severity: 'info' | 'warning' | 'error'; text: string }
