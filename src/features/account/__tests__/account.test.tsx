@@ -10,7 +10,7 @@ import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
-  Platform: { OS: 'android' }, StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }), StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));

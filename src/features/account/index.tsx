@@ -1,13 +1,16 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
 import type { Listen } from '../../screens/remoteEvents';
 import { strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
+import { Icon, type IconName } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
-import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize } from '../../ui/theme';
+import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
+  type Theme } from '../../ui/theme';
 import { themeCatalog } from '../../ui/themeCatalog';
+import { useWideLayout } from '../../ui/useWideLayout';
 import { ProfilesSection } from '../profiles';
 import { accountCopy } from './copy';
 import { useLiveAccounts } from './useLiveAccounts';
@@ -96,11 +99,11 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
-      <Tabs labels={t.sections} selected={section} onSelect={setSection} />
+      <Segmented labels={t.sections} icons={sectionIcons} selected={section} onSelect={setSection} />
       {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
       {accounts && dialog}
       {section === 'language' ? <LanguageSection /> : section === 'themes' ? <ThemesSection /> : <>
-        <Tabs labels={t.accountTabs} selected={accountTab} onSelect={setAccountTab} />
+        <Segmented labels={t.accountTabs} selected={accountTab} onSelect={setAccountTab} />
         {accountTab === 'profiles'
           ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
           : accountsSection()}
@@ -110,9 +113,9 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
 
   // A plain render helper, not a component: it reads this render's state.
   function accountsSection() {
-    return <>
-      <View style={styles.row}>
-        <Text accessibilityRole="header" style={[styles.label, styles.grow]}>{t.accounts}</Text>
+    return <View style={styles.list}>
+      <View style={styles.sectionRow}>
+        <SectionTitle title={t.accounts} />
         {!!accounts?.accounts.length && <Button title={t.refresh} variant="ghost"
           disabled={refreshing !== undefined} onPress={() => { void refresh(); }} />}
       </View>
@@ -123,26 +126,40 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
       </View>}
       {accounts && error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
         style={[styles.note, styles.error]}>{error}</Text>}
-      {accounts?.accounts.map((account, index) => (
-        <View key={`${index}:${account.name}`} style={[styles.account, account.active && styles.active]}>
-          <View style={styles.row}>
-            <Text style={styles.label}>{account.name}</Text>
-            {account.active && <Chip label={t.active} tone="ok" />}
+      {!!accounts?.accounts.length && <View style={styles.group}>
+        {accounts.accounts.map((account, index) => (
+          <View key={`${index}:${account.name}`} style={[styles.account, index > 0 && styles.divider]}>
+            <View style={styles.rowHead}>
+              <View style={[styles.tile, account.active && styles.tileActive]}>
+                <Icon name="user" size={18} color={account.active ? colors.accent : colors.muted} />
+              </View>
+              <View style={styles.grow}>
+                <Text style={styles.label}>{account.name}</Text>
+                {account.binding !== undefined && <Text style={styles.note}>{t.binding(account.binding)}</Text>}
+              </View>
+              {account.active && <Chip label={t.active} tone="ok" />}
+            </View>
+            {/* The extension's own usage text: no bars or percentages of our own. */}
+            <Text style={[styles.indent, account.usage !== undefined ? styles.usage : styles.note]}>
+              {account.usage ?? t.noUsage}</Text>
+            <View style={[styles.indent, styles.actions]}>
+              <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing !== undefined}
+                onPress={() => { void refresh(account.name); }} />
+              {!account.active && <ActionLink title={t.use} label={t.useOne(account.name)} disabled={!!switching}
+                onPress={() => { void use(account.name); }} />}
+            </View>
           </View>
-          {account.binding !== undefined && <Text style={styles.note}>{t.binding(account.binding)}</Text>}
-          {/* The extension's own usage text: no bars or percentages of our own. */}
-          <Text style={account.usage !== undefined ? styles.usage : styles.note}>{account.usage ?? t.noUsage}</Text>
-          <View style={styles.row}>
-            <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing !== undefined}
-              onPress={() => { void refresh(account.name); }} />
-            {!account.active && <ActionLink title={t.use} label={t.useOne(account.name)} disabled={!!switching}
-              onPress={() => { void use(account.name); }} />}
-          </View>
-        </View>
-      ))}
+        ))}
+      </View>}
       {accounts?.truncated && <Text style={styles.note}>{t.truncated}</Text>}
-    </>;
+    </View>;
   }
+}
+
+const sectionIcons: Record<Section, IconName> = { accounts: 'user', language: 'feather', themes: 'sparkles' };
+
+function SectionTitle({ title }: { title: string }) {
+  return <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>;
 }
 
 function ActionLink({ title, label, disabled, onPress }: {
@@ -157,34 +174,22 @@ function ActionLink({ title, label, disabled, onPress }: {
   );
 }
 
-function Tabs<K extends string>({ labels, selected, onSelect }: {
-  labels: Record<K, string>; selected: K; onSelect: (key: K) => void;
+/** Tabs drawn as a segmented control: the selected one is a filled accent pill. */
+function Segmented<K extends string>({ labels, icons, selected, onSelect }: {
+  labels: Record<K, string>; icons?: Record<K, IconName>; selected: K; onSelect: (key: K) => void;
 }) {
   return (
-    <View accessibilityRole="tablist" style={styles.row}>
+    <View accessibilityRole="tablist" style={styles.segmented}>
       {(Object.keys(labels) as K[]).map((key) => {
         const active = selected === key;
         return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={labels[key]}
           accessibilityState={{ selected: active }} onPress={() => onSelect(key)}
-          style={({ pressed }) => [styles.tab, active && styles.active, pressed && styles.pressed]}>
-          <Text style={[styles.tabLabel, active && styles.tabSelected]}>{labels[key]}</Text>
+          style={({ pressed }) => [styles.segment, active ? styles.segmentActive : pressed && styles.pressed]}>
+          {icons && <Icon name={icons[key]} size={16} color={active ? colors.onAccent : colors.muted} />}
+          <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>{labels[key]}</Text>
         </Pressable>;
       })}
     </View>
-  );
-}
-
-function RadioRow({ label, selected, onPress, children }: {
-  label: string; selected: boolean; onPress: () => void; children?: ReactNode;
-}) {
-  return (
-    <Pressable accessibilityRole="radio" accessibilityLabel={label}
-      accessibilityState={{ selected, checked: selected }} onPress={onPress}
-      style={({ pressed }) => [styles.option, selected && styles.active, pressed && styles.pressed]}>
-      {children}
-      <Text style={[styles.label, styles.grow]}>{label}</Text>
-      {selected && <Text accessible={false} style={styles.check}>✓</Text>}
-    </Pressable>
   );
 }
 
@@ -193,11 +198,21 @@ function LanguageSection() {
   if (!settings) return null;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={strings.languageSelector} style={styles.list}>
-      <Text accessibilityRole="header" style={styles.label}>{strings.languageSelector}</Text>
-      {(['es', 'en'] as const).map((option) => (
-        <RadioRow key={option} label={strings.languageName[option]} selected={settings.language === option}
-          onPress={() => settings.onLanguageChange(option)} />
-      ))}
+      <SectionTitle title={strings.languageSelector} />
+      <View style={styles.group}>
+        {(['es', 'en'] as const).map((option, index) => {
+          const selected = settings.language === option;
+          return <Pressable key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
+            accessibilityState={{ selected, checked: selected }} onPress={() => settings.onLanguageChange(option)}
+            style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
+            <View style={[styles.tile, selected && styles.tileActive]}>
+              <Text accessible={false} style={[styles.code, selected && styles.codeActive]}>{option.toUpperCase()}</Text>
+            </View>
+            <Text style={[styles.label, styles.grow]}>{strings.languageName[option]}</Text>
+            {selected && <Icon name="check" size={20} color={colors.accent} />}
+          </Pressable>;
+        })}
+      </View>
     </View>
   );
 }
@@ -207,54 +222,108 @@ const infoOf = new Map(themeCatalog.map((source) => [source.name, source.info]))
 function ThemesSection() {
   const t = accountCopy();
   const active = useSyncExternalStore(subscribeTheme, currentTheme);
-  return <>
+  // Two tiles a row on phones, three on the unfolded or tablet layout.
+  const cell = useWideLayout() ? styles.cellWide : styles.cell;
+  return <View style={styles.list}>
     <Text style={styles.note}>{t.themeHint}</Text>
     {([false, true] as const).map((light) => {
       const group = t.themeGroups[light ? 'light' : 'dark'];
       return <View key={group} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
-        <Text accessibilityRole="header" style={styles.label}>{group}</Text>
-        {themes.filter((theme) => theme.light === light).map(({ name, palette }) => (
-          <RadioRow key={name} label={name} selected={active.name === name} onPress={() => setTheme(name)}>
-            <View accessible={false} style={[styles.swatch, { backgroundColor: palette.bg, borderColor: palette.border }]}>
-              {[palette.accent, palette.fg, infoOf.get(name) ?? palette.brand].map((color, index) => (
-                <View key={index} style={[styles.dot, { backgroundColor: color }]} />
-              ))}
-            </View>
-          </RadioRow>
-        ))}
+        <SectionTitle title={group} />
+        <View style={styles.grid}>
+          {themes.filter((theme) => theme.light === light).map(({ name, palette }) => {
+            const selected = active.name === name;
+            return <View key={name} style={cell}>
+              <Pressable accessibilityRole="radio" accessibilityLabel={name}
+                accessibilityState={{ selected, checked: selected }} onPress={() => setTheme(name)}
+                style={({ pressed }) => [styles.themeTile, selected && styles.themeSelected, pressed && styles.pressed]}>
+                <ThemePreview palette={palette} info={infoOf.get(name) ?? palette.brand} />
+                <View style={styles.themeName}>
+                  <Text numberOfLines={2} style={[styles.themeLabel, styles.grow]}>{name}</Text>
+                  {selected && <Icon name="check" size={16} color={colors.accent} />}
+                </View>
+              </Pressable>
+            </View>;
+          })}
+        </View>
       </View>;
     })}
-  </>;
+  </View>;
+}
+
+/** A tiny window in the theme's own colors: a surface bar, then accent, foreground and muted strokes. */
+function ThemePreview({ palette, info }: { palette: Theme['palette']; info: string }) {
+  return (
+    <View accessible={false} style={[styles.preview, { backgroundColor: palette.bg, borderColor: palette.border }]}>
+      <View style={[styles.previewBar, { backgroundColor: palette.surface }]}>
+        {[palette.danger, palette.warn, palette.ok].map((color, index) => (
+          <View key={index} style={[styles.previewDot, { backgroundColor: color }]} />
+        ))}
+      </View>
+      <View style={styles.previewBody}>
+        <View style={styles.previewLine}>
+          <View style={[styles.stroke, { width: '38%', backgroundColor: palette.accent }]} />
+          <View style={[styles.stroke, { width: '22%', backgroundColor: info }]} />
+        </View>
+        <View style={[styles.stroke, { width: '78%', backgroundColor: palette.fg }]} />
+        <View style={styles.previewLine}>
+          <View style={[styles.stroke, styles.grow, { backgroundColor: palette.muted }]} />
+          <View style={[styles.previewSend, { backgroundColor: palette.accent }]} />
+        </View>
+      </View>
+    </View>
+  );
 }
 
 const styles = themedStyles(() => ({
   pressed: { backgroundColor: colors.hover },
   disabled: { opacity: 0.5 },
-  screen: { alignSelf: 'center', width: '100%', maxWidth: 640, gap: spacing.lg,
-    paddingHorizontal: spacing.xxl, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
-  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold },
+  screen: { alignSelf: 'center', width: '100%', maxWidth: 680, gap: spacing.xl,
+    paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: 28 },
+  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold, paddingHorizontal: spacing.xs },
   list: { gap: spacing.md },
-  account: {
-    gap: spacing.xs, padding: spacing.lg, borderWidth: 1,
-    backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.card,
-  },
-  option: {
-    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.lg, gap: spacing.md, flexDirection: 'row',
-    alignItems: 'center', backgroundColor: colors.surface,
-    borderWidth: 1, borderColor: colors.border, borderRadius: radii.card,
-  },
-  swatch: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: spacing.sm, height: 24,
-    borderWidth: 1, borderRadius: radii.xs },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  check: { color: colors.accent, ...font.regular, fontSize: typeSize.label },
-  tab: { minHeight: 44, minWidth: 44, flexGrow: 1, paddingHorizontal: spacing.md, justifyContent: 'center',
-    alignItems: 'center', borderRadius: radii.well, borderWidth: 1, borderColor: colors.border,
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
+    minHeight: 44 },
+  sectionTitle: { flexShrink: 1, paddingHorizontal: spacing.xs, color: colors.faint, textTransform: 'uppercase',
+    fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.7 },
+  segmented: { flexDirection: 'row', gap: spacing.xs, padding: spacing.xs, borderRadius: radii.pane,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  segment: { flex: 1, minHeight: 44, minWidth: 44, flexDirection: 'row', gap: spacing.sm, alignItems: 'center',
+    justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.card },
+  segmentActive: { backgroundColor: colors.accent },
+  segmentLabel: { flexShrink: 1, textAlign: 'center', color: colors.muted, fontSize: typeSize.small, ...font.semibold },
+  segmentLabelActive: { color: colors.onAccent, ...font.bold },
+  group: { overflow: 'hidden', borderRadius: radii.pane, borderWidth: 1, borderColor: colors.border,
     backgroundColor: colors.surface },
-  tabLabel: { color: colors.muted, fontSize: typeSize.small, ...font.semibold },
-  tabSelected: { color: colors.fg },
-  active: { borderColor: colors.accent },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  grow: { flex: 1 },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  account: { gap: spacing.sm, paddingVertical: spacing.lg, paddingHorizontal: 14 },
+  rowHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  // Under the name: tile (34) + gap (12).
+  indent: { marginLeft: 46 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: -spacing.xs },
+  option: { minHeight: 56, paddingVertical: spacing.md, paddingHorizontal: 14, gap: spacing.lg, flexDirection: 'row',
+    alignItems: 'center' },
+  tile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.raised },
+  tileActive: { borderWidth: 1, borderColor: colors.accent },
+  code: { color: colors.muted, fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.5 },
+  codeActive: { color: colors.accent },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -spacing.xs },
+  cell: { width: '50%', padding: spacing.xs },
+  cellWide: { width: '33.333%', padding: spacing.xs },
+  themeTile: { minHeight: 44, gap: spacing.sm, padding: spacing.sm, borderRadius: radii.pane, borderWidth: 2,
+    borderColor: 'transparent', backgroundColor: colors.surface },
+  themeSelected: { borderColor: colors.accent, backgroundColor: colors.raised },
+  themeName: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: 2, minHeight: 20 },
+  themeLabel: { color: colors.fg, fontSize: typeSize.small, ...font.semibold },
+  preview: { height: 68, overflow: 'hidden', borderRadius: radii.well, borderWidth: 1 },
+  previewBar: { height: 13, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: spacing.sm },
+  previewDot: { width: 5, height: 5, borderRadius: 3 },
+  previewBody: { flex: 1, justifyContent: 'center', gap: 6, paddingHorizontal: spacing.sm },
+  previewLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  stroke: { height: 4, borderRadius: 2 },
+  previewSend: { width: 12, height: 12, borderRadius: 6 },
+  grow: { flex: 1, minWidth: 0 },
   label: { color: colors.fg, fontSize: typeSize.label, ...font.bold, flexShrink: 1 },
   note: { color: colors.muted, ...font.regular, fontSize: typeSize.small, flexShrink: 1 },
   usage: { color: colors.fg, fontSize: typeSize.small, ...font.mono, flexShrink: 1 },
