@@ -11,6 +11,7 @@ import { KindIcon } from './icons';
 import { chipFill, look } from './look';
 import { CANVAS_KINDS, isSurfaceKind, surfaceExport } from './model';
 import { CanvasView } from './renderers/Canvas';
+import { DiagramEditor } from './renderers/DiagramEditor';
 import { ChartSvg, ChartView } from './renderers/Chart';
 import { ChecklistView } from './renderers/Checklist';
 import { FormView } from './renderers/Form';
@@ -83,7 +84,10 @@ function NativeBody({ surface, spec = surface.spec, editor }: { surface: Surface
   const light = currentTheme().light;
   if ((CANVAS_KINDS as readonly string[]).includes(kind)) {
     const svg = kind === 'diagram' && (light || !exported.mermaid) ? exported.svg : undefined;
-    return <CanvasView svg={svg} mermaid={exported.mermaid} />;
+    const canvas = <CanvasView svg={svg} mermaid={exported.mermaid} />;
+    // The drawing stays the agent's; the editor below it lists and sends the edits.
+    if (kind !== 'diagram' || !editor) return canvas;
+    return <>{canvas}<DiagramEditor editor={editor} /></>;
   }
   switch (kind) {
     case 'table': { const read = readTable(spec); return read ? <TableView spec={read} editor={editor} /> : unreadable; }

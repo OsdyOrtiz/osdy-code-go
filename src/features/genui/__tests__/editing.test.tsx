@@ -436,3 +436,10 @@ test('English copy for the editing lines', async () => {
   await press('genui-send');
   expect(texts()).toEqual(expect.arrayContaining(['The desktop didn\'t answer in time; the edits may still arrive.', 'Retry']));
 });
+
+test('a diagram in the chat shows its editor under the drawing', async () => {
+  await render({ id: 'arch', version: 1, kind: 'diagram', title: 'Arquitectura', spec: {
+    nodes: [{ id: 'api', label: 'API' }, { id: 'db', label: 'DB' }], edges: [],
+  }, export: { mermaid: 'flowchart LR\n  api --> db' } });
+  expect(byTestId('genui-diagram-edit')).toHaveLength(1);
+});
