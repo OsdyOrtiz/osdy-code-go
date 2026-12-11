@@ -37,6 +37,8 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S30** (user, L27): "los petalos en la pantalla extendida solo caen en una mitad de la pantalla y reducime a la mitad los petalos actuales" — Mapache: half the petals (4 phone, 5 wide), spread over the whole width on the unfolded screen.
 - **S31** (user, L28): "tira los petalos mas espaciados de modo qeu no se vean como que caen todos de un solo" — Mapache petals are spaced out in time (staggered starts) so they never fall all at once.
 - **S32** (user, L29): "no me termina de gustar el cerezo a la derecha pasalo a la izquierda y y hacele una sombra a los titulos que se puedan dificultar leer" — the top sakura goes back to the top-left (wide: the second canopy mirrors to the bottom-right, behind the street); petals drift away from it (toward the right); titles that sit over the scene get a shadow strong enough to stay readable over the sakura.
+- **S33** (user, L31): "en modo extendido quitame el cerezo de la esquina y pone la silueta del mapache viendo hacia la ciudad en oscuro" — on the unfolded (wide) layout only: remove the bottom-right sakura canopy and put a dark silhouette of the raccoon (from the desktop Mapache scene) in that corner, seen from behind/side, looking toward the city.
+- **S34** (user, L32): "hace los petalos con la ilusion de que caen mas al fondo" — Mapache petals give a depth illusion: some fall far in the background (smaller, dimmer, slower, tinted toward the sky, drawn behind the city) while others stay in front.
 
 ## Tasks
 
@@ -62,6 +64,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T18 | S27 | inline — Inicio section titles on a glass pill | 5d6ce1e |
 | T19 | S29 | worker — petal motion like the desktop | 5db354d |
 | T20 | S32 | worker — sakura back to the left, petals drift right, stronger title shadow | 7e9596e |
+| T21 | S33 S34 | worker — wide: raccoon silhouette instead of the bottom canopy; distant petals | 449edd5 |
 
 ## Log
 
@@ -95,3 +98,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L28** (user): "tira los petalos mas espaciados de modo qeu no se vean como que caen todos de un solo"
 - **L29** (user): "no me termina de gustar el cerezo a la derecha pasalo a la izquierda y y hacele una sombra a los titulos que se puedan dificultar leer"
 - **L30** (parent): T20 committed (7e9596e); onBackdrop shadow radius 10, offset 1; 506/506 tests.
+- **L31** (user): "en modo extendido quitame el cerezo de la esquina y pone la silueta del mapache viendo hacia la ciudad en oscuro"
+- **L32** (user): "hace los petalos con la ilusion de que caen mas al fondo"
+- **L33** (user): "move un poco el mapache mas a la izquierda" — raccoon silhouette a bit further left (S33).
+- **L34** (parent): T21 committed (449edd5): wide raccoon silhouette (desktop MAPACHE.back, ~78% width, 12% height, on the ledge); +2 far petals behind the city; 509/509 tests.
