@@ -1,10 +1,11 @@
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { mix } from '../../ui/palette';
 import { colors, currentTheme, font, radii, spacing, themedStyles } from '../../ui/theme';
 import { chatCopy } from './copy';
 import { MarkdownPicture } from './images/ChatImage';
 import { parseMarkdown, type Block, type Inline } from './markdownSyntax';
+import { tableWidths } from './tableLayout';
 
 /** An answer's Markdown as the desktop's prose: unboxed on the background, code in cards. */
 export const Markdown = memo(function Markdown({ text, size = 14 }: { text: string; size?: number }) {
@@ -49,22 +50,39 @@ function BlockView({ block, base }: { block: Block; base: Base }): ReactNode {
     case 'rule':
       return <View style={styles.rule} />;
     case 'table':
-      return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={styles.table}>
-            {[block.header, ...block.rows].map((row, index) => (
-              <View key={index} style={[styles.tableRow, index === 0 && styles.tableHeader]}>
-                {block.header.map((_, column) => (
-                  <Text key={column} selectable style={[styles.text, base, styles.cell, index === 0 && styles.headerCell]}>
-                    {inlines(row[column] ?? [])}
-                  </Text>
-                ))}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      );
+      return <TableView header={block.header} rows={block.rows} base={base} />;
   }
+}
+
+/** A table as wide as its place: measured on every layout, so folding or unfolding the phone resizes its columns. */
+function TableView({ header, rows, base }: { header: Inline[][]; rows: Inline[][][]; base: Base }) {
+  const [available, setAvailable] = useState(0);
+  const all = useMemo(() => [header, ...rows], [header, rows]);
+  // The table's hairline border takes a pixel of the width.
+  const widths = useMemo(() => tableWidths(header.map((_, column) => all.map((row) => plain(row[column] ?? []))),
+    Math.floor(available) - 1, base.fontSize), [header, all, available, base.fontSize]);
+  return (
+    <View onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View style={styles.table}>
+          {all.map((row, index) => (
+            <View key={index} style={[styles.tableRow, index === 0 && styles.tableHeader]}>
+              {header.map((_, column) => (
+                <Text key={column} selectable
+                  style={[styles.text, base, styles.cell, index === 0 && styles.headerCell, { width: widths[column] }]}>
+                  {inlines(row[column] ?? [])}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+function plain(nodes: readonly Inline[]): string {
+  return nodes.map((node) => ('children' in node ? plain(node.children) : node.type === 'image' ? node.alt : node.text)).join('');
 }
 
 /** A fenced block as the desktop's answer code card: the language chip over a well. */
@@ -128,7 +146,7 @@ const styles = themedStyles(() => ({
   table: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: radii.well, overflow: 'hidden' },
   tableRow: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   tableHeader: { borderTopWidth: 0, backgroundColor: colors.surface },
-  cell: { minWidth: 96, maxWidth: 240, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  cell: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   headerCell: { ...font.semibold },
   codeCard: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
     borderRadius: radii.card, padding: 10, gap: spacing.md },

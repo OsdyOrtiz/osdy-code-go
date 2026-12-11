@@ -116,3 +116,24 @@ test('a Markdown image shows its alt text placeholder; unknown kinds keep the pl
   render({ kind: 'future_item' });
   expect(leafTexts()).toEqual([strings.unsupportedItem]);
 });
+
+test('a Markdown table lines its columns up and resizes them with the screen', () => {
+  render({ kind: 'assistant', blocks: [{ type: 'text', text: '| A | B |\n|---|---|\n| short | a much longer cell than the other one |\n| x | y |' }] });
+  const cells = () => nodes('Text').filter((node) => node.props.selectable && flat(node.props.style).width !== undefined);
+  const widths = () => cells().map((node) => flat(node.props.style).width as number);
+  const layout = (width: number) => act(() => {
+    const table = nodes('View').find((node) => node.props.onLayout);
+    table!.props.onLayout({ nativeEvent: { layout: { width, height: 100 } } });
+  });
+  layout(800);
+  const unfolded = widths();
+  expect(unfolded).toHaveLength(6);
+  expect(unfolded[2]).toBe(unfolded[0]);
+  expect(unfolded[4]).toBe(unfolded[0]);
+  expect(unfolded[0] + unfolded[1]).toBeGreaterThan(790);
+  layout(360);
+  const folded = widths();
+  expect(folded[0] + folded[1]).toBeLessThan(360);
+  expect(folded[0] + folded[1]).toBeGreaterThan(350);
+  expect(folded[3]).toBe(folded[1]);
+});
