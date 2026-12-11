@@ -39,6 +39,8 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S32** (user, L29): "no me termina de gustar el cerezo a la derecha pasalo a la izquierda y y hacele una sombra a los titulos que se puedan dificultar leer" — the top sakura goes back to the top-left (wide: the second canopy mirrors to the bottom-right, behind the street); petals drift away from it (toward the right); titles that sit over the scene get a shadow strong enough to stay readable over the sakura.
 - **S33** (user, L31): "en modo extendido quitame el cerezo de la esquina y pone la silueta del mapache viendo hacia la ciudad en oscuro" — on the unfolded (wide) layout only: remove the bottom-right sakura canopy and put a dark silhouette of the raccoon (from the desktop Mapache scene) in that corner, seen from behind/side, looking toward the city.
 - **S34** (user, L32): "hace los petalos con la ilusion de que caen mas al fondo" — Mapache petals give a depth illusion: some fall far in the background (smaller, dimmer, slower, tinted toward the sky, drawn behind the city) while others stay in front.
+- **S35** (user, L35): "y pone una rosa chiquitita caida al lado de el a su izquierda tambien" — wide only: a tiny fallen pixel rose lying on the ledge just to the left of the raccoon silhouette.
+- **S36** (user, L36): "hace que solo aparezca un petalo de cerezo o dos como en frente y los demas mandalos al segundo plano mas pequenos" — Mapache: superseded by L37 — all petals go to the background layer (behind the city, small); 1 (phone) / 2 (wide) of them a bit lighter than the rest.
 
 ## Tasks
 
@@ -65,6 +67,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T19 | S29 | worker — petal motion like the desktop | 5db354d |
 | T20 | S32 | worker — sakura back to the left, petals drift right, stronger title shadow | 7e9596e |
 | T21 | S33 S34 | worker — wide: raccoon silhouette instead of the bottom canopy; distant petals | 449edd5 |
+| T22 | S35 S36 | worker — tiny fallen rose left of the raccoon; all petals in the distance | 00fa7dc |
 
 ## Log
 
@@ -102,3 +105,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L32** (user): "hace los petalos con la ilusion de que caen mas al fondo"
 - **L33** (user): "move un poco el mapache mas a la izquierda" — raccoon silhouette a bit further left (S33).
 - **L34** (parent): T21 committed (449edd5): wide raccoon silhouette (desktop MAPACHE.back, ~78% width, 12% height, on the ledge); +2 far petals behind the city; 509/509 tests.
+- **L35** (user): "y pone una rosa chiquitita caida al lado de el a su izquierda tambien"
+- **L36** (user): "hace que solo aparezca un petalo de cerezo o dos como en frente y los demas mandalos al segundo plano mas pequenos"
+- **L37** (user): "no sabes que mandalos todos al fondo solo que quizas esos dos mas claritos que los otros"
+- **L38** (parent): T22 committed (00fa7dc): rose on the wide ledge; all petals behind the city (5 phone / 7 wide), 1/2 brighter (0.55 vs 0.3); 510/510 tests.
