@@ -27,6 +27,33 @@ export function swing(clock: Animated.Value, phase: number, degrees: number, cyc
 }
 
 /**
+ * A value that holds still and jumps whenever the sine of one clock turn crosses one of `edges`, frame by frame
+ * like pixel-art sprites: `valueOf(sine)` gives the value held between two crossings.
+ */
+export function stepped(
+  clock: Animated.Value, phase: number, edges: readonly number[], valueOf: (sine: number) => number, cycles = 1,
+) {
+  const angles = edges.flatMap((edge) => [Math.asin(edge), Math.PI - Math.asin(edge)])
+    .map((angle) => (((angle / (2 * Math.PI)) % 1) + 1) % 1);
+  const cuts = new Set<number>();
+  for (let turn = 0; turn <= cycles; turn++) {
+    for (const angle of angles) {
+      const at = (turn + angle - phase) / cycles;
+      if (at > 0 && at < 1) cuts.add(at);
+    }
+  }
+  const bounds = [0, ...[...cuts].sort((a, b) => a - b), 1];
+  const inputRange: number[] = [];
+  const outputRange: number[] = [];
+  for (let k = 1; k < bounds.length; k++) {
+    const value = valueOf(Math.sin(2 * Math.PI * (cycles * (bounds[k - 1] + bounds[k]) / 2 + phase)));
+    inputRange.push(bounds[k - 1], bounds[k]);
+    outputRange.push(value, value);
+  }
+  return clock.interpolate({ inputRange, outputRange });
+}
+
+/**
  * A keyframed shape over one clock turn, started `phase` of the way along: `keys` are `[at, value]` pairs
  * with `at` rising from 0 to 1. The shape wraps from its end back to its start at the seam.
  */

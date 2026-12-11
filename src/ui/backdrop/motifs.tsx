@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Animated, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Palette } from '../palette';
-import { along, between, noise, swing, travel, wave } from './motion';
+import { along, between, noise, stepped, swing, travel, wave } from './motion';
 import { CANOPIES, SAKURA_COLORS, canopyPaths } from './sakura';
 
 type Clocks = readonly Animated.Value[];
@@ -482,9 +482,17 @@ function switching(i: number, on: number) {
 }
 
 const PETAL_COLORS: Record<string, string> = { r: TOKYO.rose, h: TOKYO.pink, d: '#a3004f' };
-/** The desktop's neon rose petals in three depths, open face up: far, mid and near. */
-const PETAL_ART = [['.rh', 'drr'], ['..rh', '.rrh', 'rrr.', 'dr..'], ['....rh.', '..rrrhh', '.rrrrh.', 'rrrrh..', 'drr....']]
-  .map((rows) => ({ width: rows[0].length, height: rows.length, paths: canopyPaths({ width: rows[0].length, rows }).paths }));
+/** The desktop's neon rose petals in three depths (far, mid, near), each in three tumble frames: open, half, edge-on. */
+const PETAL_ART = [
+  [['.rh', 'drr'], ['rrh'], ['rh']],
+  [['..rh', '.rrh', 'rrr.', 'dr..'], ['.rrh', 'drr.'], ['rrh']],
+  [['....rh.', '..rrrhh', '.rrrrh.', 'rrrrh..', 'drr....'], ['...rrh.', '.rrrrhh', 'ddrrr..'], ['..rrh', 'ddrr.']],
+].map((frames) => frames.map((rows) => ({
+  width: rows[0].length, height: rows.length, paths: canopyPaths({ width: rows[0].length, rows }).paths,
+})));
+/** The desktop's tumble: the open face while |sin| > 0.66, half above 0.33, else edge-on; mirrored while sin < 0. */
+const TUMBLE_EDGES = [0, 0.33, -0.33, 0.66, -0.66];
+const tumbleFrame = (sine: number) => (Math.abs(sine) > 0.66 ? 0 : Math.abs(sine) > 0.33 ? 1 : 2);
 const SAKURA_ORDER = ['b', 's', 'p', 'l', 'h', 'c'];
 
 /** An unfolded Fold or a tablet: near-square or at least 600 dp wide. */
@@ -547,9 +555,11 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
 }
 
 /**
- * Bright neon petals blown off the top-right sakura: the wind comes from the right, so they start around and
- * right of the canopy and drift left while falling across the screen, swaying and turning over, each looping
- * offscreen; a third break off one of its blossoms and fade in there.
+ * Neon petals blown off the top-right sakura, moving like the desktop's: the wind comes from the right, so they
+ * start around and right of the canopy and drift left while falling across the screen, near ones faster (desktop
+ * 9 : 16 : 28 px/s far, mid, near), swaying on a slow breeze and tumbling without rotating, through the open,
+ * half and edge-on frames, mirrored on the far side; each loops offscreen. A third break off one of its blossoms
+ * and fade in there. Desktop alphas per depth; only the near ones glow.
  */
 function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: number; y: number }[]) {
   const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
@@ -558,34 +568,47 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
   return range(wide ? 9 : 7).map((i) => {
     const depth = noise(i, 91);
     const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
-    const art = PETAL_ART[tier];
-    const width = art.width * unit;
-    const height = art.height * unit;
+    const frames = PETAL_ART[tier];
+    const [open] = frames;
+    const width = open.width * unit;
+    const height = open.height * unit;
     const source = i % 3 === 0 && blossoms.length ? blossoms[Math.floor(noise(i, 96) * blossoms.length)] : undefined;
-    const clock = clocks[pick([[3, 4], [9, 11, 8], [7, 10, 8]][tier], i, 92)];
+    // Fall times in the desktop's speed ratios: far 57–74 s, mid 34–39 s, near 19–23 s at normal speed.
+    const clock = clocks[pick([[3, 4], [9, 11], [5, 6]][tier], i, 92)];
     const phase = noise(i, 93);
-    const alpha = [0.55, 0.8, 0.95][tier];
+    const alpha = [0.45, 0.7, 0.95][tier];
     const from = source ? source.y : -2 * height;
     const to = area.height + height;
+    // The desktop's breeze: about ±7.5 art pixels, drifting over some 20 s.
+    const sway = between(i, 98, 5, 9) * unit;
+    // The desktop spins at 0.6–2.2 rad/s: one tumble every 2.9–10.5 s.
+    const spin = clocks[pick([0, 1, 2] as const, i, 95)];
+    const turn = noise(i, 99);
     return piece(700 + i, {
-      // From the canopy's side, far enough right that the whole fall stays on screen down to the bottom edge.
-      x: source ? Math.max(source.x, drift + width) : between(i, 94, drift + width, area.width - width), y: 0, width, height,
-      color: TOKYO.rose, glow: [3, 6, 10][tier],
+      // From the canopy's side, far enough right that the whole fall and sway stay on screen down to the bottom edge.
+      x: source ? Math.max(source.x, drift + sway + width) : between(i, 94, drift + sway + width, area.width - width),
+      y: 0, width, height, color: TOKYO.rose, glow: tier === 2 ? 6.5 * unit : undefined,
       opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
       transform: [
         { translateY: travel(clock, phase, 1, from, to) },
         { translateX: travel(clock, phase, 1, 0, (-drift * (to - from)) / area.height) },
-        { translateX: wave(clocks[pick([1, 2] as const, i, 95)], noise(i, 97), between(i, 98, 6, 18)) },
-        { rotate: swing(clocks[2], noise(i, 99), between(i, 100, 25, 60)) },
-        { scaleX: wave(clocks[pick([0, 1] as const, i, 101)], noise(i, 102), 1) },
+        { translateX: wave(clocks[pick([5, 6, 10] as const, i, 97)], noise(i, 100), sway) },
+        { scaleX: stepped(spin, turn, TUMBLE_EDGES, (sine) => (sine < 0 ? -1 : 1)) },
       ],
-      children: (
-        <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
-          {Object.entries(art.paths).map(([letter, d]) => (
-            <Path key={letter} testID={letter === 'r' ? 'mapache-petal' : undefined} d={d} fill={PETAL_COLORS[letter]} />
-          ))}
-        </Svg>
-      ),
+      children: frames.map((art, frame) => (
+        // Centered on the open frame, so the tumble never shifts the petal sideways.
+        <Animated.View key={frame} testID="mapache-petal-frame" style={{
+          position: 'absolute', left: ((open.width - art.width) / 2) * unit, top: ((open.height - art.height) / 2) * unit,
+          opacity: stepped(spin, turn, TUMBLE_EDGES, (sine) => (tumbleFrame(sine) === frame ? 1 : 0)),
+        }}>
+          <Svg width={art.width * unit} height={art.height * unit} viewBox={`0 0 ${art.width} ${art.height}`}>
+            {Object.entries(art.paths).map(([letter, d]) => (
+              <Path key={letter} testID={frame === 0 && letter === 'r' ? 'mapache-petal' : undefined} d={d}
+                fill={PETAL_COLORS[letter]} />
+            ))}
+          </Svg>
+        </Animated.View>
+      )),
     });
   });
 }

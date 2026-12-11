@@ -207,14 +207,29 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner 
   expect(Math.min(...outputs(glows[0].props.style.opacity))).toBeGreaterThan(0);
 });
 
-test('Mapache Neon Tokyo drops bright neon petals that fall the whole height, turning as they go', () => {
+test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling like the desktop ones', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const petals = holding('mapache-petal');
   // A light fall: seven on a phone.
   expect(petals).toHaveLength(7);
   for (const petal of petals) {
     const { style } = petal.props;
-    expect(style.shadowColor).toBe('#ff007c');
+    // The desktop tumble never rotates the petal: it swaps the open, half and edge-on frames, mirrored on the far side.
+    expect(style.transform.some((step: Record<string, unknown>) => 'rotate' in step)).toBe(false);
+    const mirror: Interpolation = style.transform.find((step: Record<string, unknown>) => 'scaleX' in step).scaleX;
+    expect([...new Set(mirror.outputRange)].sort()).toEqual([-1, 1]);
+    const frames = petal.queryAll((node) => node.props.testID === 'mapache-petal-frame');
+    expect(frames).toHaveLength(3);
+    const shown = frames.map((frame) => frame.props.style.opacity as Interpolation);
+    // Every frame shows at some point, and exactly one shows at a time: jumps, no cross-fades.
+    for (const frame of shown) expect([...new Set(frame.outputRange)].sort()).toEqual([0, 1]);
+    for (let k = 0; k < shown[0].inputRange.length; k++) {
+      expect(shown.map((frame) => frame.outputRange[k]).reduce((a, b) => a + b)).toBe(1);
+      expect(shown.every((frame) => frame.inputRange[k] === shown[0].inputRange[k])).toBe(true);
+    }
+    expect(shown[0].inputRange.every((at, k) => k === 0 || at >= shown[0].inputRange[k - 1])).toBe(true);
+    // The nearest petals glow like the desktop's; the others don't.
+    if (style.shadowColor) expect(style.shadowColor).toBe('#ff007c');
     const fall = outputs(style.transform[0].translateY);
     expect(Math.max(...fall)).toBeGreaterThan(850);
     expect(rises(style.transform[0].translateY)).toBe(false);
@@ -224,9 +239,9 @@ test('Mapache Neon Tokyo drops bright neon petals that fall the whole height, tu
     // The diagonal ends on screen, so every petal reaches the bottom edge before leaving.
     expect(style.left + Math.min(...drift.outputRange)).toBeGreaterThanOrEqual(0);
     expect(rises({ inputRange: drift.inputRange, outputRange: drift.outputRange.map((x) => -x) })).toBe(false);
-    expect(style.transform.some((step: Record<string, unknown>) => 'scaleX' in step)).toBe(true);
+    // The desktop's depth alphas: far 0.45, mid 0.7, near 0.95.
     const opacity = typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
-    expect(opacity).toBeGreaterThanOrEqual(0.5);
+    expect([0.45, 0.7, 0.95]).toContain(opacity);
   }
   // Some break off a blossom and fade in there.
   expect(petals.filter(({ props }) => typeof props.style.opacity === 'object' && props.style.opacity.outputRange.includes(0)).length)
