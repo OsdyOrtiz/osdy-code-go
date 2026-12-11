@@ -210,9 +210,8 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner 
 test('Mapache Neon Tokyo drops bright neon petals that fall the whole height, turning as they go', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const petals = holding('mapache-petal');
-  // A light fall: about ten on a phone.
-  expect(petals.length).toBeGreaterThanOrEqual(10);
-  expect(petals.length).toBeLessThanOrEqual(11);
+  // A light fall: seven on a phone.
+  expect(petals).toHaveLength(7);
   for (const petal of petals) {
     const { style } = petal.props;
     expect(style.shadowColor).toBe('#ff007c');
@@ -222,6 +221,8 @@ test('Mapache Neon Tokyo drops bright neon petals that fall the whole height, tu
     // Wind from the right-side sakura: every petal drifts left while it falls, never back right.
     const drift: Interpolation = style.transform[1].translateX;
     expect(Math.min(...drift.outputRange)).toBeLessThan(0);
+    // The diagonal ends on screen, so every petal reaches the bottom edge before leaving.
+    expect(style.left + Math.min(...drift.outputRange)).toBeGreaterThanOrEqual(0);
     expect(rises({ inputRange: drift.inputRange, outputRange: drift.outputRange.map((x) => -x) })).toBe(false);
     expect(style.transform.some((step: Record<string, unknown>) => 'scaleX' in step)).toBe(true);
     const opacity = typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
@@ -269,7 +270,7 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
   // Petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
-  expect(wide.petalsX.length).toBeLessThanOrEqual(14);
+  expect(wide.petalsX.length).toBeLessThanOrEqual(9);
   expect(Math.max(...wide.petalsX)).toBeGreaterThan(880 * 0.6);
   for (const { budget } of [phone, wide]) expect(budget).toBeLessThanOrEqual(70);
 });

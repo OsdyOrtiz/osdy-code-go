@@ -553,8 +553,9 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
  */
 function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: number; y: number }[]) {
   const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
-  const drift = area.height * 0.4;
-  return range(wide ? 14 : 11).map((i) => {
+  // A gentle diagonal that never carries a petal off the left edge before it reaches the bottom.
+  const drift = Math.min(area.height * 0.25, area.width * 0.45);
+  return range(wide ? 9 : 7).map((i) => {
     const depth = noise(i, 91);
     const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
     const art = PETAL_ART[tier];
@@ -567,8 +568,8 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
     const from = source ? source.y : -2 * height;
     const to = area.height + height;
     return piece(700 + i, {
-      // From the canopy's side and beyond the right edge, so each petal's diagonal crosses the screen.
-      x: source ? source.x : between(i, 94, area.width * 0.3, area.width + drift * 0.7), y: 0, width, height,
+      // From the canopy's side, far enough right that the whole fall stays on screen down to the bottom edge.
+      x: source ? Math.max(source.x, drift + width) : between(i, 94, drift + width, area.width - width), y: 0, width, height,
       color: TOKYO.rose, glow: [3, 6, 10][tier],
       opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
       transform: [
