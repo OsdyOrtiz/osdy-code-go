@@ -9,11 +9,12 @@ import {
   useLiveComposer,
 } from '../features/composer';
 import { inputColors } from '../features/composer/parts';
+import { answerStreaming, ChatItem } from '../features/chat';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
 import { UsageSheet } from '../features/usage';
-import type { Activity, Agent, Dialog, Git, Item, ItemStatus, Pal, PermissionMode, Review } from '../protocol';
+import type { Activity, Agent, Dialog, Git, Item, Pal, PermissionMode, Review } from '../protocol';
 import { strings } from '../strings';
 import { reduceTranscript, type Transcript } from '../transcript';
 import { AnimatedLogo } from '../ui/Brand';
@@ -21,8 +22,8 @@ import { IconButton } from '../ui/Button';
 import { Chip, type ChipTone } from '../ui/Chip';
 import { Glass } from '../ui/Glass';
 import { Icon, type IconName } from '../ui/Icon';
-import { alpha, mix } from '../ui/palette';
-import { colors, font, spacing, themedStyles, typeSize } from '../ui/theme';
+import { alpha } from '../ui/palette';
+import { colors, font, spacing, themedStyles } from '../ui/theme';
 import { PulseRing } from '../ui/brand/PairingArt';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { AgentPanel } from './AgentPanel';
@@ -145,12 +146,14 @@ export function AgentScreen({
   const currentAgent = inventoryGeneration === generation ? agent : undefined;
   const ready = available && currentAgent?.state === 'ready';
   const running = currentAgent?.running ?? false;
+  const items = transcript?.items;
+  // While an answer streams, the working row stands in for its partial text (the answer shows when it ends).
+  const working = running || answerStreaming(items);
   // When the current run started, for the working row's elapsed time.
   const [runningSince, setRunningSince] = useState<number>();
-  if (running && runningSince === undefined) setRunningSince(Date.now());
-  if (!running && runningSince !== undefined) setRunningSince(undefined);
+  if (working && runningSince === undefined) setRunningSince(Date.now());
+  if (!working && runningSince !== undefined) setRunningSince(undefined);
 
-  const items = transcript?.items;
   const newestFirst = useMemo(() => items?.slice().reverse(), [items]);
   const lastItemIndex = (items?.length ?? 0) - 1;
   const omitted = transcript?.omitted ?? 0;
@@ -301,8 +304,8 @@ export function AgentScreen({
                     clearTimeout(target.retry);
                     target.retry = setTimeout(scrollToMark, 100);
                   }}
-                  renderItem={({ item }) => <ItemRow item={item} />}
-                  ListHeaderComponent={running && runningSince !== undefined ? (
+                  renderItem={({ item }) => <ChatItem item={item} />}
+                  ListHeaderComponent={working && runningSince !== undefined ? (
                     <WorkingIndicator kind={workingKind(items)} since={runningSince} />
                   ) : undefined}
                   // VirtualizedList counter-inverts the empty element, just like its header and rows.
@@ -455,137 +458,6 @@ function PromptInput({ line, value, editable, onChangeText }: {
     value={value} editable={editable} onChangeText={onChangeText} />;
 }
 
-const teal = '#7dcfff';
-
-function Thought({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.thought} accessibilityState={{ expanded }}
-        style={consoleStyles.line} onPress={() => setExpanded(!expanded)}>
-        <Icon name="brain" size={16} color={colors.muted} />
-        <Text style={[consoleStyles.thinking, consoleStyles.flex]}>{strings.thought}</Text>
-        <Icon name={expanded ? 'down' : 'right'} size={14} color={colors.faint} />
-      </Pressable>
-      {expanded && <Text selectable style={consoleStyles.prose}>{text}</Text>}
-    </View>
-  );
-}
-
-// Colors are read at render so the tiles follow the active theme; the tint is blended into an opaque fill.
-const toolTiles = {
-  file: { icon: 'file', color: () => teal, tint: 0.12 },
-  edit: { icon: 'pen', color: () => colors.accent, tint: 0.14 },
-  shell: { icon: 'term', color: () => colors.amber, tint: 0.14 },
-} satisfies Record<string, { icon: IconName; color: () => string; tint: number }>;
-
-function toolPresentation(name: string, args: string): { tile: keyof typeof toolTiles; subject: string } {
-  const tool = name.toLowerCase();
-  const tile = ['edit', 'write', 'apply_patch', 'edit_file', 'write_file'].includes(tool) ? 'edit' :
-    ['bash', 'shell', 'exec_command'].includes(tool) ? 'shell' : 'file';
-  try {
-    // v1 supplies raw argument text, not a dedicated subject or diff summary.
-    const data: unknown = JSON.parse(args);
-    if (data && typeof data === 'object') {
-      for (const key of tile === 'shell' ? ['command', 'cmd'] : ['file_path', 'path']) {
-        const value = (data as Record<string, unknown>)[key];
-        if (typeof value === 'string' && value) return { tile, subject: value };
-      }
-    }
-  } catch { /* Truncated arguments may not be valid JSON. */ }
-  return { tile, subject: args };
-}
-
-function Step({ name, subject, detail, detailLabel, status, output, durationMs, tile, shell = false }: {
-  name: string; subject: string; detail?: string; detailLabel?: string; status: ItemStatus;
-  output: string; durationMs?: number; tile: keyof typeof toolTiles; shell?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(shell);
-  const excerpt = subject.replace(/\s+/g, ' ').trim();
-  const duration = typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0 ?
-    strings.durationMs(durationMs) : undefined;
-  const { icon, tint } = toolTiles[tile];
-  const color = toolTiles[tile].color();
-  return (
-    <View style={(shell || expanded) && consoleStyles.stepCard}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-        accessibilityLabel={[name, strings.itemStatus[status], duration].filter(Boolean).join(' · ')}
-        style={[consoleStyles.line, (shell || expanded) && consoleStyles.cardHeader]}
-        onPress={() => setExpanded(!expanded)}>
-        {/* Solid so the backdrop never shows through the tile, even on a plain (cardless) row. */}
-        <View style={[consoleStyles.toolTile, { backgroundColor: mix(colors.window, color, tint) }]}>
-          <Icon name={icon} size={14} color={color} />
-        </View>
-        {!shell && <Text numberOfLines={1} style={consoleStyles.stepName}>{name}</Text>}
-        <Text numberOfLines={1} style={[styles.code, consoleStyles.flex]}>{excerpt}</Text>
-        {!!duration && <Text style={consoleStyles.meta}>{duration}</Text>}
-      </Pressable>
-      {expanded && <View style={consoleStyles.well}>
-        {detailLabel && <Text style={consoleStyles.label}>{detailLabel}</Text>}
-        {detail !== undefined && <Text selectable style={styles.code}>{detail}</Text>}
-        {shell && subject !== excerpt && <Text selectable style={styles.code}>{subject}</Text>}
-        {!shell && <Text style={consoleStyles.label}>{strings.output}</Text>}
-        <Text selectable style={styles.code}>{output}</Text>
-      </View>}
-    </View>
-  );
-}
-
-function ItemRow({ item }: { item: Item }) {
-  return (
-    <View style={[styles.stack, item.kind === 'user' && consoleStyles.userBubble,
-      item.kind === 'message' && consoleStyles.assistantBubble,
-      item.kind === 'notice' && consoleStyles.notice]}>
-      <ItemBody item={item} />
-      {item.truncated === true && <Text style={styles.notice}>{strings.cut}</Text>}
-    </View>
-  );
-}
-
-function ItemBody({ item }: { item: Item }) {
-  switch (item.kind) {
-    case 'user':
-      return <Text selectable accessibilityLabel={strings.userMessage(item.text)} style={consoleStyles.prose}>{item.text}</Text>;
-    case 'assistant':
-      return (
-        <>
-          {item.blocks.map((block, index) => block.type === 'thinking' ? (
-            <Thought key={index} text={block.text} />
-          ) : (
-            // Only the agent's written answer is a bubble; thinking, tools and notices stay plain rows.
-            <View key={index} testID="assistant-bubble" style={consoleStyles.assistantBubble}>
-              <Text selectable accessibilityLabel={strings.assistantMessage(block.text)}
-                style={consoleStyles.prose}>{block.text}</Text>
-            </View>
-          ))}
-          {item.error && <Text selectable style={styles.error}>{item.error}</Text>}
-        </>
-      );
-    case 'tool': {
-      const { subject, tile } = toolPresentation(item.name, item.args);
-      return <Step name={item.name} subject={subject} detail={item.args} detailLabel={strings.toolArgs}
-        output={item.output} status={item.status} durationMs={item.durationMs} tile={tile} />;
-    }
-    case 'shell':
-      return <Step name={strings.shell} subject={item.command} output={item.output} status={item.status} tile="shell" shell />;
-    case 'notice': {
-      const color = item.severity === 'error' ? colors.danger : item.severity === 'warning' ? colors.warn : colors.faint;
-      return (
-        <View style={consoleStyles.noticeRow}>
-          <Icon name="paw" size={14} color={color} />
-          <Text selectable style={[consoleStyles.meta, consoleStyles.noticeText, { color }]}>
-            {`${strings.severity[item.severity]}: ${item.text}`}
-          </Text>
-        </View>
-      );
-    }
-    case 'message':
-      return <Text selectable style={consoleStyles.prose}>{item.text}</Text>;
-    default:
-      return <Text style={consoleStyles.prose}>{strings.unsupportedItem}</Text>;
-  }
-}
-
 const consoleStyles = themedStyles(() => ({
   // Transparent from top to bottom: the global Backdrop's glow, particles and motifs show behind the chat.
   screen: { width: '100%', maxWidth: 974, alignSelf: 'center' },
@@ -630,31 +502,4 @@ const consoleStyles = themedStyles(() => ({
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
   pulsing: { alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
-  prose: { color: colors.fg, ...font.regular, fontSize: 14, lineHeight: 21 },
-  // Cards are solid: today's tints blended over the window, so the backdrop shows only between them.
-  userBubble: {
-    alignSelf: 'flex-end', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
-    backgroundColor: mix(colors.window, colors.accent, 0.26), borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(187,154,247,0.6)', borderTopLeftRadius: 16, borderTopRightRadius: 16,
-    borderBottomRightRadius: 6, borderBottomLeftRadius: 16,
-  },
-  assistantBubble: {
-    alignSelf: 'flex-start', maxWidth: '86%', paddingVertical: 10, paddingHorizontal: 14,
-    backgroundColor: mix(colors.window, colors.wordmarkOsdy, 0.12), borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(122,162,247,0.32)', borderRadius: 16, borderBottomLeftRadius: 6,
-  },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
-  thinking: { color: colors.muted, fontSize: 13, ...font.italic },
-  toolTile: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  stepName: { maxWidth: '40%', color: colors.fg, fontSize: 13, ...font.semibold },
-  stepCard: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border, overflow: 'hidden' },
-  cardHeader: { paddingHorizontal: 12, paddingVertical: 6 },
-  well: { backgroundColor: colors.well, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
-    paddingVertical: 10, paddingHorizontal: 12, gap: 4 },
-  meta: { color: colors.muted, ...font.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
-  notice: { alignItems: 'center' },
-  noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  noticeText: { textAlign: 'center', flexShrink: 1 },
-  label: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, textTransform: 'uppercase' },
 }));
