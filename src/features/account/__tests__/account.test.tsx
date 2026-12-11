@@ -355,6 +355,19 @@ test('Ajustes opens on a list of settings with their current values', () => {
   expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Abrí un chat para ver tus cuentas.' });
 });
 
+test('titles and labels drawn on the backdrop keep a calm halo', async () => {
+  render();
+  const style = (label: string) => {
+    const [text] = find('Text').filter((node) => node.children.join('') === label);
+    return Object.assign({}, ...[text.props.style].flat());
+  };
+  const halo = { textShadowColor: '#15112b', textShadowRadius: 8 };
+  expect(style('Ajustes')).toMatchObject(halo);
+  expect(style('Preferencias')).toMatchObject({ ...halo, color: '#9096bc' });
+  await press('Temas');
+  for (const label of ['Temas', 'Animaciones del fondo', 'Oscuros']) expect(style(label)).toMatchObject(halo);
+});
+
 test('a setting opens on its own screen; the back button returns to the list', async () => {
   render();
   snapshot({ accounts: feed });

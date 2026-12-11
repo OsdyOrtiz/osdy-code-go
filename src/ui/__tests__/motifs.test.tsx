@@ -167,7 +167,7 @@ test('Mapache Neon Tokyo keeps its comets, drops the hearts and rising motes, an
   for (const particle of particles) expect(verticals(Object.assign({}, ...particle.props.style))).toHaveLength(0);
 });
 
-test('Mapache Neon Tokyo hangs the static neon sakura from the top-left corner on a phone, with glowing blossoms', () => {
+test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner on a phone, clear of the titles', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const trees = root.container.queryAll((node) => node.props.testID === 'mapache-sakura');
   expect(trees).toHaveLength(1);
@@ -175,9 +175,10 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-left corner o
   expect(tree.type).toBe('View');
   expect(tree.queryAll((node) => node.type === 'AnimatedView')).toHaveLength(0);
   const { left, top, width } = tree.props.style;
-  expect(left).toBeLessThanOrEqual(0);
+  // Screen titles sit at the top-left: the canopy stays in the right half of the top band.
+  expect(left).toBeGreaterThanOrEqual(390 / 2);
+  expect(left + width).toBeGreaterThanOrEqual(390);
   expect(top).toBeLessThanOrEqual(0);
-  expect(left + width).toBeLessThanOrEqual(390 * 0.6);
   // Branch, lobes, faces, rims and centers.
   expect(tree.queryAll((node) => node.type === 'Path')).toHaveLength(6);
   const glows = holding('mapache-blossom-glow');
@@ -214,29 +215,52 @@ const composition = (width: number, height: number) => {
   const trees = root.container.queryAll((node) => node.props.testID === 'mapache-sakura').map((node) => node.props.style);
   const petalsX = holding('mapache-petal').map(({ props }) => props.style.left);
   const particles = root.container.queryAll((node) => node.props.testID === 'sky-particle').length;
-  return { unit: city.props.style.width / cols, blocks, trees, petalsX, budget: particles + elements().length, city: city.props.style };
+  const [train] = holding('mapache-train');
+  // Top-level scene layers in drawing order, back to front.
+  const order = root.container.queryAll((node) => node.props.testID === 'mapache-sakura' || node.props.testID === 'mapache-street'
+    || node === train).map((node) => node === train ? 'train' : node.props.testID);
+  return { unit: city.props.style.width / cols, blocks, trees, petalsX, budget: particles + elements().length,
+    city: city.props.style, train: train?.props.style, order };
 };
 
 test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stretching the phone scene', () => {
   const phone = composition(390, 850);
   const wide = composition(880, 1000);
-  // More buildings at a similar pixel size, not the same buildings blown up.
-  expect(wide.unit).toBeLessThanOrEqual(5);
+  // More buildings at the phone's pixel size, not the same buildings blown up.
+  expect(wide.unit).toBe(phone.unit);
   expect(wide.blocks).toBeGreaterThan(phone.blocks * 1.5);
   expect(wide.city.top + wide.city.height).toBe(1000);
   expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22);
-  // A second canopy rises from the bottom-right corner, framing the scene diagonally.
+  // A second canopy rises from the bottom-left corner, framing the scene diagonally with the top-right one.
   expect(phone.trees).toHaveLength(1);
   expect(wide.trees).toHaveLength(2);
-  const [upper, lower] = wide.trees;
-  expect(upper.left).toBeLessThanOrEqual(0);
-  expect(upper.left + upper.width).toBeLessThan(880 / 2);
-  expect(lower.left).toBeGreaterThan(880 / 2);
+  const [upper, lower] = [...wide.trees].sort((a, b) => a.top - b.top);
+  expect(upper.left).toBeGreaterThan(880 / 2);
+  expect(upper.left + upper.width).toBeGreaterThanOrEqual(880);
+  expect(lower.left).toBeLessThanOrEqual(0);
+  expect(lower.left + lower.width).toBeLessThan(880 / 2);
   expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
   // Petals spread across the whole width, and more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
   expect(Math.max(...wide.petalsX)).toBeGreaterThan(880 * 0.6);
   for (const { budget } of [phone, wide]) expect(budget).toBeLessThanOrEqual(70);
+});
+
+test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the whole width in front of the low canopy', () => {
+  const phone = composition(390, 850);
+  const wide = composition(880, 1000);
+  expect(wide.unit).toBe(4);
+  // Same train at the same pixel size, on the track inside the city band.
+  expect(wide.train.width).toBe(phone.train.width);
+  expect(wide.train.height).toBe(phone.train.height);
+  expect(wide.train.top).toBeGreaterThan(wide.city.top);
+  expect(wide.train.top + wide.train.height).toBeLessThan(1000);
+  const across = outputs(wide.train.transform[0].translateX);
+  expect(wide.train.left + Math.min(...across) + wide.train.width).toBeLessThanOrEqual(0);
+  expect(wide.train.left + Math.max(...across)).toBeGreaterThanOrEqual(880);
+  // The low canopy grows behind the train and the street; the top canopy hangs in front of the sky.
+  expect(wide.order).toEqual(['mapache-sakura', 'train', 'mapache-street', 'mapache-sakura']);
+  expect(phone.order).toEqual(['train', 'mapache-street', 'mapache-sakura']);
 });
 
 test('keeps every theme within the animated element budget', () => {

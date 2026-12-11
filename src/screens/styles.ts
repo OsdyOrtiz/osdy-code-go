@@ -7,6 +7,8 @@ export const styles = themedStyles(() => {
   app: { flex: 1, backgroundColor: 'transparent' },
   content: { backgroundColor: colors.glass, padding: spacing.xxl, paddingBottom: 48, gap: spacing.xl },
   heading: { color: colors.fg, fontSize: typeSize.heading, ...font.bold },
+  /** Text drawn straight on the animated backdrop: a soft halo of the canvas color keeps it readable over the scene. */
+  onBackdrop: { textShadowColor: colors.bg, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 },
   title: { color: colors.fg, fontSize: typeSize.title, ...font.semibold },
   text: { color: colors.fg, ...font.regular, fontSize: typeSize.body },
   notice: { ...feedback, color: colors.warn },

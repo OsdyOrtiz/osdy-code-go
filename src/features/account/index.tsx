@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
 import type { Listen } from '../../screens/remoteEvents';
+import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
@@ -126,7 +127,7 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
             <Pressable accessibilityRole="button" accessibilityLabel={t.backLabel} onPress={() => setSetting(null)}
               style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
               <Icon name="left" size={20} color={colors.accent} />
-              <Text style={styles.backLabel}>{t.back}</Text>
+              <Text style={[styles.backLabel, styles.onBackdrop]}>{t.back}</Text>
             </Pressable>
             <Text accessibilityRole="header" style={styles.heading}>{t.screens[setting]}</Text>
           </View>
@@ -149,13 +150,13 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
         {!!accounts?.accounts.length && <Button title={t.refresh} variant="ghost"
           disabled={refreshing !== undefined} onPress={() => { void refresh(); }} />}
       </View>
-      {notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
+      {notice && <Text accessibilityLiveRegion="polite" style={[styles.note, styles.onBackdrop]}>{notice}</Text>}
       {accounts && switching && <View style={styles.status}>
         <Spinner />
-        <Text accessibilityLiveRegion="polite" style={styles.note}>{t.switching(switching.name)}</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.note, styles.onBackdrop]}>{t.switching(switching.name)}</Text>
       </View>}
       {accounts && error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
-        style={[styles.note, styles.error]}>{error}</Text>}
+        style={[styles.note, styles.error, styles.onBackdrop]}>{error}</Text>}
       {!!accounts?.accounts.length && <View style={styles.group}>
         {accounts.accounts.map((account, index) => (
           <View key={`${index}:${account.name}`} style={[styles.account, index > 0 && styles.divider]}>
@@ -181,7 +182,7 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
           </View>
         ))}
       </View>}
-      {accounts?.truncated && <Text style={styles.note}>{t.truncated}</Text>}
+      {accounts?.truncated && <Text style={[styles.note, styles.onBackdrop]}>{t.truncated}</Text>}
     </View>;
   }
 }
@@ -295,7 +296,7 @@ function ThemesSection({ reduced }: { reduced: boolean }) {
       <SectionTitle title={t.backgroundMotion} />
       <MotionBar value={motion} onChange={setBackgroundMotion} reduced={reduced} />
     </View>
-    <Text style={styles.note}>{t.themeHint}</Text>
+    <Text style={[styles.note, styles.onBackdrop]}>{t.themeHint}</Text>
     {([false, true] as const).map((light) => {
       const group = t.themeGroups[light ? 'light' : 'dark'];
       return <View key={group} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
@@ -350,11 +351,12 @@ const styles = themedStyles(() => ({
   disabled: { opacity: 0.5 },
   screen: { alignSelf: 'center', width: '100%', maxWidth: 680, gap: spacing.xl,
     paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: 28 },
-  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold, paddingHorizontal: spacing.xs },
+  heading: { color: colors.fg, fontSize: typeSize.heading, ...font.extrabold, ...screenStyles.onBackdrop, paddingHorizontal: spacing.xs },
+  onBackdrop: screenStyles.onBackdrop,
   list: { gap: spacing.md },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
     minHeight: 44 },
-  sectionTitle: { flexShrink: 1, paddingHorizontal: spacing.xs, color: colors.faint, textTransform: 'uppercase',
+  sectionTitle: { flexShrink: 1, paddingHorizontal: spacing.xs, color: colors.muted, ...screenStyles.onBackdrop, textTransform: 'uppercase',
     fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.7 },
   enter: { gap: spacing.xl },
   title: { gap: spacing.xs },

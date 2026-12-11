@@ -144,7 +144,7 @@ export function DesktopsScreen({
 const local = themedStyles(() => ({
   content: { alignSelf: 'center', width: '100%', maxWidth: 640, paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.md },
-  heading: { ...styles.heading, ...font.extrabold, paddingHorizontal: spacing.xs },
+  heading: { ...styles.heading, ...font.extrabold, ...styles.onBackdrop, paddingHorizontal: spacing.xs },
   hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
   brand: { alignItems: 'center', gap: spacing.md },
   pane: { padding: spacing.lg, gap: spacing.md },

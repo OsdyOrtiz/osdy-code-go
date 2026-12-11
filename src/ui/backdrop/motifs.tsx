@@ -340,8 +340,8 @@ function glyphs(seed: number) {
  * rooftops with water tanks, AC units, a ledge and power lines.
  */
 function tokyo(area: Area) {
-  // A wide screen gets more, not bigger, buildings: the grid unit stops growing at 5 dp.
-  const unit = Math.min(5, Math.max(3, Math.round(area.width / 96)));
+  // The phone's pixel size everywhere: an unfolded screen gets more buildings, not bigger ones.
+  const unit = Math.min(4, Math.max(3, Math.round(area.width / 96)));
   const cols = Math.ceil(area.width / unit);
   const rows = Math.floor(Math.min(area.height * 0.22, 200) / unit);
   const track = rows - Math.round(rows * 0.28);
@@ -489,22 +489,23 @@ const SAKURA_ORDER = ['b', 's', 'p', 'l', 'h', 'c'];
 const isWide = (area: Area) => area.width >= 600 || area.width / area.height > 0.75;
 
 /**
- * The desktop's neon sakura, static: on a phone one canopy hangs from the top-left corner; a wide screen also gets
- * the rising canopy at the bottom-right, framing the scene diagonally. Its lit blossoms glow softly.
- * Returns the drawn layers and every on-screen blossom, where some petals break off.
+ * The desktop's neon sakura, static: one canopy hangs from the top-right corner, clear of the screen titles on the
+ * left; a wide screen also gets the rising canopy at the bottom-left, framing the scene diagonally, behind the street
+ * so the train passes in front of it. Its lit blossoms glow softly.
+ * Returns the drawn layers (`upper`, `lower`) and every on-screen blossom, where some petals break off.
  */
 function sakura({ clocks, area }: Scene, wide: boolean) {
   const unit = Math.min(4, Math.max(2, Math.round(Math.min(area.width, area.height) / 180)));
   const { upper, lower } = CANOPIES;
   const placed = [
-    { art: upper, mirror: false, x: Math.min(-unit, area.width * (wide ? 0.3 : 0.5) - upper.width * unit), y: -2 * unit },
+    { art: upper, mirror: true, x: Math.max(area.width * (wide ? 0.7 : 0.5), area.width + unit - upper.width * unit), y: -2 * unit },
     ...(wide ? [{
-      art: lower, mirror: true, x: Math.max(area.width * 0.72, area.width + unit - lower.width * unit),
+      art: lower, mirror: false, x: Math.min(-unit, area.width * 0.28 - lower.width * unit),
       y: area.height + unit - lower.height * unit,
     }] : []),
   ];
   const blossoms: { x: number; y: number }[] = [];
-  const layers = placed.flatMap(({ art, mirror, x, y }, i) => {
+  const [upperLayers, lowerLayers = []] = placed.map(({ art, mirror, x, y }, i) => {
     const { paths, flip } = canopyPaths(art, mirror);
     const width = art.width * unit;
     const height = art.height * unit;
@@ -540,7 +541,7 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
     });
     return [halo, tree];
   });
-  return { layers, blossoms };
+  return { upper: upperLayers, lower: lowerLayers, blossoms };
 }
 
 /**
@@ -721,7 +722,7 @@ function mapache(scene: Scene) {
 
   const wide = isWide(area);
   const tree = sakura(scene, wide);
-  return [back, ...tips, ...windows, ...signs, train, front, ...street, ...tree.layers,
+  return [back, ...tips, ...windows, ...signs, ...tree.lower, train, front, ...street, ...tree.upper,
     ...fallingPetals(scene, wide, tree.blossoms), ...comets];
 }
 
