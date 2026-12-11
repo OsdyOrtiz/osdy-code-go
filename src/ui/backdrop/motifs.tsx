@@ -320,6 +320,12 @@ const centered = (x: number, y: number, width: number, height: number) => box(x 
 /** 0 at the middle of the screen, 1 at an edge: the city rises toward the edges so the middle stays calm. */
 const edge = (x: number, cols: number) => Math.min(1, Math.abs(x / cols - 0.5) * 2) ** 2;
 
+/**
+ * How far the city's street line sits above the bottom of the screen: about the tab bar or the chat composer, so
+ * the train and the rooftops stay in view above them. The ground fills the strip below.
+ */
+const streetLift = (area: Area) => Math.min(120, Math.max(72, area.height * 0.11));
+
 type Block = { x: number; top: number; width: number };
 type Sign = { x: number; y: number; color: string; glyphs: string };
 
@@ -337,13 +343,15 @@ function glyphs(seed: number) {
 /**
  * The Tokyo night city in grid units, bottom band only: far skyline with spires, the Skytree and Tokyo Tower,
  * mid blocks with windows split into flicker groups and vertical neon signs, the elevated track, and the near
- * rooftops with water tanks, AC units, a ledge and power lines.
+ * rooftops with water tanks, AC units, a ledge and power lines. `rows` is the skyline band, standing on the street
+ * line; everything that reaches the street continues down to `floor`, the bottom of the screen.
  */
 function tokyo(area: Area) {
   // The phone's pixel size everywhere: an unfolded screen gets more buildings, not bigger ones.
   const unit = Math.min(4, Math.max(3, Math.round(area.width / 96)));
   const cols = Math.ceil(area.width / unit);
   const rows = Math.floor(Math.min(area.height * 0.22, 200) / unit);
+  const floor = rows + Math.round(streetLift(area) / unit);
   const track = rows - Math.round(rows * 0.28);
   const tips = ['', ''];
 
@@ -354,7 +362,7 @@ function tokyo(area: Area) {
     const width = Math.round(between(i, 21, 5, 13));
     const height = Math.round(track * (0.3 + 0.3 * noise(i, 22) + 0.3 * edge(x + width / 2, cols)));
     const top = track - height;
-    far += box(x, top, width, rows - top);
+    far += box(x, top, width, floor - top);
     farRim += box(x, top, width, 1);
     if (noise(i, 23) > 0.78) {
       const spire = x + Math.floor(width / 2);
@@ -403,7 +411,7 @@ function tokyo(area: Area) {
   for (let x = -1, i = 0; x < cols; i++) {
     const width = Math.round(between(i, 61, 7, 14));
     const top = Math.max(4, rows - Math.round(rows * (0.32 + 0.2 * noise(i, 62) + 0.42 * edge(x + width / 2, cols))));
-    shades[Math.floor(noise(i, 63) * shades.length)] += box(x, top, width, rows - top) + box(x + 1, top - 2, 3, 2);
+    shades[Math.floor(noise(i, 63) * shades.length)] += box(x, top, width, floor - top) + box(x + 1, top - 2, 3, 2);
     midRim += box(x, top, width, 1);
     blocks.push({ x, top, width });
     const warm = noise(i, 64) > 0.45;
@@ -429,7 +437,7 @@ function tokyo(area: Area) {
     }));
 
   let pillars = '';
-  for (let x = 2; x < cols; x += 12) pillars += box(x, track + 2, 2, rows - track - 2);
+  for (let x = 2; x < cols; x += 12) pillars += box(x, track + 2, 2, floor - track - 2);
   const deck = box(-1, track, cols + 2, 2);
   const deckRim = box(-1, track, cols + 2, 1);
 
@@ -441,7 +449,7 @@ function tokyo(area: Area) {
     const width = Math.round(between(i, 81, 9, 17));
     const left = x < cols * 0.32;
     const top = rows - Math.round(rows * (left ? between(i, 82, 0.13, 0.26) : between(i, 82, 0.05, 0.1)));
-    roofs += box(x, top, width, rows - top);
+    roofs += box(x, top, width, floor - top);
     roofRims += box(x, top, width, 1);
     if (left && noise(i, 83) > 0.4) { // a water tank on legs
       roofs += box(x + 3, top - 3, 1, 3) + box(x + 7, top - 3, 1, 3);
@@ -457,17 +465,17 @@ function tokyo(area: Area) {
   }
   const ledgeX = Math.round(cols * 0.72);
   const ledgeTop = rows - Math.round(rows * 0.24);
-  const ledge = box(ledgeX, ledgeTop, cols - ledgeX + 1, rows - ledgeTop);
+  const ledge = box(ledgeX, ledgeTop, cols - ledgeX + 1, floor - ledgeTop);
   const ledgeRim = box(ledgeX, ledgeTop, cols - ledgeX + 1, 1);
   const trim = box(ledgeX, ledgeTop + 1, cols - ledgeX + 1, 1);
 
   const poles = [[Math.round(cols * 0.05), track - Math.round(rows * 0.3)], [Math.round(cols * 0.36), track - Math.round(rows * 0.22)]];
   const [[x1, y1], [x2, y2]] = poles;
-  const pole = poles.map(([x, y]) => box(x, y - 1, 1, rows - y + 1) + box(x - 2, y, 5, 1)).join('');
+  const pole = poles.map(([x, y]) => box(x, y - 1, 1, floor - y + 1) + box(x - 2, y, 5, 1)).join('');
   const wires = [0, 1].map((k) => `M${x1 + 0.5} ${y1 + 0.5 + k * 1.5}Q${(x1 + x2) / 2 + 0.5} ${(y1 + y2) / 2 + rows * 0.08 + k * 1.5} ${x2 + 0.5} ${y2 + 0.5 + k * 1.5}`).join('');
 
   return {
-    unit, cols, rows, track, tips, far, farRim, farLights, skytree, skytreeDecks, tower, towerDecks, shades, midRim,
+    unit, cols, floor, track, tips, far, farRim, farLights, skytree, skytreeDecks, tower, towerDecks, shades, midRim,
     windows, signs, pillars, deck, deckRim, roofs, roofRims, boxes, acLights, ledge, ledgeRim, trim, pole, wires,
   };
 }
@@ -492,7 +500,7 @@ const isWide = (area: Area) => area.width >= 600 || area.width / area.height > 0
  * The desktop's neon sakura, static: one canopy hangs from the top-right corner, clear of the screen titles on the
  * left; a wide screen also gets the rising canopy at the bottom-left, framing the scene diagonally, behind the street
  * so the train passes in front of it. Its lit blossoms glow softly.
- * Returns the drawn layers (`upper`, `lower`) and every on-screen blossom, where some petals break off.
+ * Returns the drawn layers (`upper`, `lower`) and the top canopy's on-screen blossoms, where some petals break off.
  */
 function sakura({ clocks, area }: Scene, wide: boolean) {
   const unit = Math.min(4, Math.max(2, Math.round(Math.min(area.width, area.height) / 180)));
@@ -501,7 +509,7 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
     { art: upper, mirror: true, x: Math.max(area.width * (wide ? 0.7 : 0.5), area.width + unit - upper.width * unit), y: -2 * unit },
     ...(wide ? [{
       art: lower, mirror: false, x: Math.min(-unit, area.width * 0.28 - lower.width * unit),
-      y: area.height + unit - lower.height * unit,
+      y: area.height - streetLift(area) + unit - lower.height * unit,
     }] : []),
   ];
   const blossoms: { x: number; y: number }[] = [];
@@ -511,7 +519,7 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
     const height = art.height * unit;
     const at = art.flowers.map((flower) => ({ x: x + (flip(flower.x) + 0.5) * unit, y: y + (flower.y + 0.5) * unit, lit: flower.lit }))
       .filter(({ x: fx, y: fy }) => fx > 0 && fx < area.width && fy > 0 && fy < area.height);
-    blossoms.push(...at);
+    if (i === 0) blossoms.push(...at);
     const lit = at.filter((flower) => flower.lit);
     const tree = (
       <View key={`sakura-${i}`} testID="mapache-sakura" pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width, height }}>
@@ -545,13 +553,14 @@ function sakura({ clocks, area }: Scene, wide: boolean) {
 }
 
 /**
- * Bright neon petals falling across the whole width, drifting with the breeze, swaying and turning over, each
- * looping offscreen; a third break off a blossom and fade in there.
+ * Bright neon petals blown off the top-right sakura: the wind comes from the right, so they start around and
+ * right of the canopy and drift left while falling across the screen, swaying and turning over, each looping
+ * offscreen; a third break off one of its blossoms and fade in there.
  */
 function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: number; y: number }[]) {
   const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
   const drift = area.height * 0.4;
-  return range(wide ? 20 : 16).map((i) => {
+  return range(wide ? 14 : 11).map((i) => {
     const depth = noise(i, 91);
     const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
     const art = PETAL_ART[tier];
@@ -564,13 +573,13 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
     const from = source ? source.y : -2 * height;
     const to = area.height + height;
     return piece(700 + i, {
-      // Centered on the drift, so each petal's diagonal crosses the screen.
-      x: source ? source.x : between(i, 94, -drift * 0.7, area.width - drift * 0.3), y: 0, width, height,
+      // From the canopy's side and beyond the right edge, so each petal's diagonal crosses the screen.
+      x: source ? source.x : between(i, 94, area.width * 0.3, area.width + drift * 0.7), y: 0, width, height,
       color: TOKYO.rose, glow: [3, 6, 10][tier],
       opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
       transform: [
         { translateY: travel(clock, phase, 1, from, to) },
-        { translateX: travel(clock, phase, 1, 0, (drift * (to - from)) / area.height) },
+        { translateX: travel(clock, phase, 1, 0, (-drift * (to - from)) / area.height) },
         { translateX: wave(clocks[pick([1, 2] as const, i, 95)], noise(i, 97), between(i, 98, 6, 18)) },
         { rotate: swing(clocks[2], noise(i, 99), between(i, 100, 25, 60)) },
         { scaleX: wave(clocks[pick([0, 1] as const, i, 101)], noise(i, 102), 1) },
@@ -593,17 +602,18 @@ const CAR = 14;
  * Mapache Neon Tokyo: the desktop's Tokyo night city along the bottom (static layers), its windows switching in
  * warm and cool groups, humming vertical neon signs, blinking aircraft lights on the Skytree, Tokyo Tower and
  * spires, a train crossing the elevated track; the desktop's neon sakura with glowing blossoms, bright neon petals
- * falling, and an occasional comet. Nothing rises: the theme's generic particles stay in place (`stillParticles`).
- * Re-composed, not stretched, on wide screens. Phone 33 / wide 38 animated elements at most, on the shared clocks.
+ * falling with the wind from the right and an occasional comet. The street line stands above the bottom bars
+ * so the train stays in view. Nothing rises: the theme's generic particles stay in place (`stillParticles`).
+ * Re-composed, not stretched, on wide screens. Phone 28 / wide 33 animated elements at most, on the shared clocks.
  */
 function mapache(scene: Scene) {
   const { clocks, area, palette } = scene;
   const city = tokyo(area);
-  const { unit, cols, rows, track } = city;
+  const { unit, cols, floor, track } = city;
   const width = cols * unit;
-  const height = rows * unit;
+  const height = floor * unit;
   const top = area.height - height;
-  const grid = `0 0 ${cols} ${rows}`;
+  const grid = `0 0 ${cols} ${floor}`;
   const layer = (name: string, children: ReactNode) => (
     <View key={name} testID={`mapache-${name}`} pointerEvents="none" style={{ position: 'absolute', left: 0, top, width, height }}>
       <Svg width={width} height={height} viewBox={grid}>{children}</Svg>
@@ -623,7 +633,7 @@ function mapache(scene: Scene) {
         <Stop offset="1" stopColor={TOKYO.haze} stopOpacity={0} />
       </RadialGradient>
     </Defs>
-    <Rect x={0} y={0} width={cols} height={rows} fill="url(#mapache-haze)" />
+    <Rect x={0} y={0} width={cols} height={floor} fill="url(#mapache-haze)" />
     <Path d={city.far} fill={TOKYO.far} fillOpacity={0.75} />
     <Path d={city.farRim} fill={TOKYO.farRim} />
     <Path d={city.farLights[0]} fill={WINDOW_TINTS[0]} fillOpacity={0.35} />
@@ -691,20 +701,22 @@ function mapache(scene: Scene) {
     overlay(601, 'mapache-trim', city.trim, NEON_PINK, wave(clocks[1], 0.5, 0.15, 0.45), 6),
   ];
 
-  // Each comet crosses once per turn of its slow clock, in about 7.5 % of it.
+  // Both comets share the slowest-but-one clock (57 s at normal speed), half a turn apart, so each crosses about
+  // once a minute, in about 2.5 s, and they never meet.
   const comets = range(2).map((i) => {
-    const clock = clocks[[8, 11][i]];
-    const at = [0.35, 0.8][i];
+    const clock = clocks[3];
+    const at = [0.3, 0.8][i];
+    const span = 0.045;
     const length = 72;
     const dx = area.width + 2 * length;
     const dy = dx * 0.3;
     const color = i ? palette.accent : NEON_PINK;
     return piece(500 + i, {
       x: -length * 1.5, y: between(i, 81, 0.06, 0.28) * area.height, width: length, height: 6, color, glow: 8,
-      opacity: along(clock, 0, [[0, 0], [at, 0], [at + 0.006, 1], [at + 0.06, 0.8], [at + 0.075, 0], [1, 0]]),
+      opacity: along(clock, 0, [[0, 0], [at, 0], [at + 0.004, 1], [at + 0.036, 0.8], [at + span, 0], [1, 0]]),
       transform: [
-        { translateX: along(clock, 0, [[0, 0], [at, 0], [at + 0.075, dx], [1, dx]]) },
-        { translateY: along(clock, 0, [[0, 0], [at, 0], [at + 0.075, dy], [1, dy]]) },
+        { translateX: along(clock, 0, [[0, 0], [at, 0], [at + span, dx], [1, dx]]) },
+        { translateY: along(clock, 0, [[0, 0], [at, 0], [at + span, dy], [1, dy]]) },
         { rotate: `${((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(1)}deg` },
       ],
       children: (

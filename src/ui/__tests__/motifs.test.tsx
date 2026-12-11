@@ -1,4 +1,5 @@
 import { act } from 'react';
+import { Animated } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { Backdrop } from '../Backdrop';
 import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
@@ -12,7 +13,7 @@ jest.mock('react-native', () => ({
     View: 'AnimatedView',
     Value: class {
       setValue() {}
-      interpolate(config: unknown) { return config; }
+      interpolate(config: object) { return { ...config, clock: this }; }
     },
     loop: jest.fn(() => mockLoop),
     timing: jest.fn(() => ({})),
@@ -89,7 +90,8 @@ test('Mapache Neon Tokyo draws a static Tokyo night city along the bottom, sized
     const { top, width, height, opacity, transform } = part.props.style;
     expect(width).toBeGreaterThanOrEqual(390);
     expect(top + height).toBe(844);
-    expect(height).toBeLessThanOrEqual(844 * 0.22);
+    // The skyline band plus the ground under the raised street line.
+    expect(height).toBeLessThanOrEqual(844 * 0.22 + 120);
     expect(opacity).toBeUndefined();
     expect(transform).toBeUndefined();
   }
@@ -130,7 +132,7 @@ test('Mapache Neon Tokyo runs a train across the elevated track, from offscreen 
   const { left, top, width, height, transform } = train.props.style;
   const street = layer('street').props.style;
   expect(top).toBeGreaterThan(street.top);
-  expect(top + height).toBeLessThan(844);
+  expect(top + height).toBeLessThanOrEqual(844 - 100);
   const across = outputs(transform[0].translateX);
   expect(left + Math.min(...across) + width).toBeLessThanOrEqual(0);
   expect(left + Math.max(...across)).toBeGreaterThanOrEqual(390);
@@ -167,6 +169,27 @@ test('Mapache Neon Tokyo keeps its comets, drops the hearts and rising motes, an
   for (const particle of particles) expect(verticals(Object.assign({}, ...particle.props.style))).toHaveLength(0);
 });
 
+/** The loop duration, in ms at the current speed, of the shared clock behind an interpolation. */
+const period = (value: { clock: unknown }) =>
+  (Animated.timing as unknown as jest.Mock).mock.calls.find(([clock]) => clock === value.clock)?.[1].duration;
+
+test('Mapache Neon Tokyo shows each comet about once a minute, half a turn apart so they never meet', () => {
+  show('Mapache Neon Tokyo');
+  const windows = holding('mapache-comet').map((comet) => {
+    const { opacity } = comet.props.style;
+    // Each crosses once per turn of a clock of about a minute at normal speed.
+    expect(period(opacity)).toBeGreaterThanOrEqual(55000);
+    const lit = opacity.inputRange.filter((_: number, k: number) => opacity.outputRange[k] > 0);
+    const [from, to] = [Math.min(...lit), Math.max(...lit)];
+    expect(to - from).toBeLessThan(0.05);
+    return { clock: opacity.clock, from, to };
+  });
+  expect(windows).toHaveLength(2);
+  const [first, second] = [...windows].sort((a, b) => a.from - b.from);
+  expect(first.clock).toBe(second.clock);
+  expect(second.from - first.to).toBeGreaterThan(0.3);
+});
+
 test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner on a phone, clear of the titles', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const trees = root.container.queryAll((node) => node.props.testID === 'mapache-sakura');
@@ -189,13 +212,19 @@ test('Mapache Neon Tokyo hangs the static neon sakura from the top-right corner 
 test('Mapache Neon Tokyo drops bright neon petals that fall the whole height, turning as they go', () => {
   show('Mapache Neon Tokyo', 390, 850);
   const petals = holding('mapache-petal');
-  expect(petals.length).toBeGreaterThanOrEqual(12);
+  // A light fall: about ten on a phone.
+  expect(petals.length).toBeGreaterThanOrEqual(10);
+  expect(petals.length).toBeLessThanOrEqual(11);
   for (const petal of petals) {
     const { style } = petal.props;
     expect(style.shadowColor).toBe('#ff007c');
     const fall = outputs(style.transform[0].translateY);
     expect(Math.max(...fall)).toBeGreaterThan(850);
     expect(rises(style.transform[0].translateY)).toBe(false);
+    // Wind from the right-side sakura: every petal drifts left while it falls, never back right.
+    const drift: Interpolation = style.transform[1].translateX;
+    expect(Math.min(...drift.outputRange)).toBeLessThan(0);
+    expect(rises({ inputRange: drift.inputRange, outputRange: drift.outputRange.map((x) => -x) })).toBe(false);
     expect(style.transform.some((step: Record<string, unknown>) => 'scaleX' in step)).toBe(true);
     const opacity = typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
     expect(opacity).toBeGreaterThanOrEqual(0.5);
@@ -230,7 +259,7 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(wide.unit).toBe(phone.unit);
   expect(wide.blocks).toBeGreaterThan(phone.blocks * 1.5);
   expect(wide.city.top + wide.city.height).toBe(1000);
-  expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22);
+  expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22 + 120);
   // A second canopy rises from the bottom-left corner, framing the scene diagonally with the top-right one.
   expect(phone.trees).toHaveLength(1);
   expect(wide.trees).toHaveLength(2);
@@ -239,9 +268,12 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(upper.left + upper.width).toBeGreaterThanOrEqual(880);
   expect(lower.left).toBeLessThanOrEqual(0);
   expect(lower.left + lower.width).toBeLessThan(880 / 2);
-  expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
-  // Petals spread across the whole width, and more of them.
+  // It rises from behind the raised street, below the train.
+  expect(lower.top + lower.height).toBeGreaterThan(wide.train.top + wide.train.height);
+  expect(lower.top + lower.height).toBeLessThanOrEqual(1000);
+  // Petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
+  expect(wide.petalsX.length).toBeLessThanOrEqual(14);
   expect(Math.max(...wide.petalsX)).toBeGreaterThan(880 * 0.6);
   for (const { budget } of [phone, wide]) expect(budget).toBeLessThanOrEqual(70);
 });
@@ -261,6 +293,16 @@ test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the who
   // The low canopy grows behind the train and the street; the top canopy hangs in front of the sky.
   expect(wide.order).toEqual(['mapache-sakura', 'train', 'mapache-street', 'mapache-sakura']);
   expect(phone.order).toEqual(['train', 'mapache-street', 'mapache-sakura']);
+});
+
+test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo raises the street so the train passes above the bottom bars on %ix%i', (width, height) => {
+  const scene = composition(width, height);
+  // The train runs fully above the bottom 100 dp (tab bar or composer), the city still reaching the bottom edge.
+  expect(scene.train.top).toBeGreaterThan(scene.city.top);
+  expect(scene.train.top + scene.train.height).toBeLessThanOrEqual(height - 100);
+  expect(scene.city.top + scene.city.height).toBe(height);
+  // The sky keeps most of the screen.
+  expect(scene.city.top).toBeGreaterThan(height * 0.6);
 });
 
 test('keeps every theme within the animated element budget', () => {
