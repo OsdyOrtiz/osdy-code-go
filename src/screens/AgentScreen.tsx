@@ -262,14 +262,14 @@ export function AgentScreen({
           <View style={consoleStyles.header}>
             <View style={consoleStyles.headerRow}>
               <View style={consoleStyles.headerActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={engramCopy().title}
-                  onPress={() => setMemoryOpen(true)} style={consoleStyles.headerButton}>
-                  <Icon name="brain" size={24} />
-                </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
                   disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
                   onPress={onOpenDrawer} style={consoleStyles.headerButton}>
                   <Icon name="menu" size={24} />
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={engramCopy().title}
+                  onPress={() => setMemoryOpen(true)} style={consoleStyles.headerButton}>
+                  <Icon name="brain" size={24} />
                 </Pressable>
               </View>
               {/* The desktop's Pal sits centered; without one, the raccoon with its idle bob and blinks (intro badge). */}
