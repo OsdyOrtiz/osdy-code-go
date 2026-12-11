@@ -1,0 +1,93 @@
+import { memo } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import type { Surface } from '../../protocol';
+import { colors, currentTheme, font, radii, spacing, themedStyles } from '../../ui/theme';
+import { genuiCopy } from './copy';
+import { KindIcon } from './icons';
+import { chipFill, look } from './look';
+import { CANVAS_KINDS, isSurfaceKind, surfaceExport } from './model';
+import { CanvasView } from './renderers/Canvas';
+import { ChartSvg, ChartView } from './renderers/Chart';
+import { ChecklistView } from './renderers/Checklist';
+import { FormView } from './renderers/Form';
+import { KanbanView } from './renderers/Kanban';
+import { ReviewView } from './renderers/Review';
+import { TableView } from './renderers/Table';
+import { readChart, readChecklist, readForm, readKanban, readReview, readTable } from './specs';
+
+/** The kind's name in the app's language; an unknown kind keeps its own. */
+export function kindLabel(kind: string): string {
+  return isSurfaceKind(kind) ? genuiCopy().kinds[kind] : kind;
+}
+
+/** What a surface is called in a step line: its title, else its id. */
+export const surfaceName = (id: string, surface?: Surface) => surface?.title || id;
+
+/** A surface's current snapshot as an inline card: kind icon, title, kind and version over its read-only view. */
+export const SurfaceCard = memo(function SurfaceCard({ surface }: { surface: Surface }) {
+  const t = genuiCopy();
+  const kind = kindLabel(surface.kind);
+  const title = surface.title || kind;
+  const closed = surface.closed === true;
+  return (
+    <View testID="genui-card" accessible={false} accessibilityLabel={t.card(kind, title)} style={styles.card}>
+      <View accessible accessibilityRole="header"
+        accessibilityLabel={[t.card(kind, title), closed && t.closedBadge, t.version(surface.version)].filter(Boolean).join(' · ')}
+        style={styles.header}>
+        <KindIcon kind={surface.kind} size={16} color={closed ? colors.faint : colors.accent} />
+        <Text numberOfLines={1} style={styles.title}>{title}</Text>
+        {title !== kind && <Text numberOfLines={1} style={[look.chip, styles.kind]}>{kind}</Text>}
+        <View style={styles.flex} />
+        {closed && <Text style={[look.chip, { color: colors.muted, backgroundColor: chipFill(colors.muted) }]}>{t.closedBadge}</Text>}
+        <Text style={styles.version}>{t.version(surface.version)}</Text>
+      </View>
+      <View style={[styles.body, closed && styles.closed]}>
+        {closed ? <Text style={look.muted}>{t.closedBody}</Text> :
+          surface.truncated === true || surface.spec == null ? <Text style={look.muted}>{t.tooLarge}</Text> :
+            <SurfaceBody surface={surface} />}
+      </View>
+    </View>
+  );
+});
+
+function SurfaceBody({ surface }: { surface: Surface }) {
+  const t = genuiCopy();
+  const { kind, spec } = surface;
+  const exported = surfaceExport(surface);
+  const unreadable = <Text style={look.muted}>{t.unreadable}</Text>;
+  // The desktop's SVG is drawn in light colors: on a dark theme the themed Mermaid or native view comes first.
+  const light = currentTheme().light;
+  if ((CANVAS_KINDS as readonly string[]).includes(kind)) {
+    const svg = kind === 'diagram' && (light || !exported.mermaid) ? exported.svg : undefined;
+    return <CanvasView svg={svg} mermaid={exported.mermaid} />;
+  }
+  switch (kind) {
+    case 'table': { const read = readTable(spec); return read ? <TableView spec={read} /> : unreadable; }
+    case 'form': { const read = readForm(spec); return read ? <FormView spec={read} /> : unreadable; }
+    case 'checklist': { const read = readChecklist(spec); return read ? <ChecklistView spec={read} /> : unreadable; }
+    case 'kanban': { const read = readKanban(spec); return read ? <KanbanView spec={read} /> : unreadable; }
+    case 'review': { const read = readReview(spec); return read ? <ReviewView spec={read} /> : unreadable; }
+    case 'chart': {
+      if (exported.svg && light) return <ChartSvg svg={exported.svg} />;
+      const read = readChart(spec);
+      if (read) return <ChartView spec={read} />;
+      return exported.svg ? <ChartSvg svg={exported.svg} /> : unreadable;
+    }
+    case 'html':
+      return <Text style={look.muted}>{t.htmlLater}</Text>;
+    default:
+      return <Text style={look.muted}>{t.unknownKind(kind)}</Text>;
+  }
+}
+
+const styles = themedStyles(() => ({
+  card: { backgroundColor: colors.surface, borderRadius: radii.card, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border, overflow: 'hidden' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 44, paddingHorizontal: spacing.lg },
+  title: { flexShrink: 1, color: colors.fg, ...font.semibold, fontSize: 13 },
+  kind: { flexShrink: 0, color: colors.accent, backgroundColor: chipFill(colors.accent) },
+  flex: { flex: 1 },
+  version: { color: colors.faint, ...font.mono, fontSize: 11 },
+  body: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.md },
+  closed: { opacity: 0.6 },
+}));

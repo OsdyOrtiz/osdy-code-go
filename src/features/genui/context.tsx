@@ -1,0 +1,27 @@
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import type { Connection } from '../../connection';
+import type { Item } from '../../protocol';
+import { surfaceHomes } from './model';
+import { useSurfaces, type SurfacesState } from './useSurfaces';
+
+export type GenUi = SurfacesState & {
+  /** Each surface's home: the call id of its latest show, where its card is drawn. */
+  homes: ReadonlyMap<string, string>;
+};
+
+const GenUiContext = createContext<GenUi | null>(null);
+
+/** The chat's gentle_ui surfaces for its rows: fetched from the desktop and kept fresh with the transcript `items`. */
+export function GenUiProvider({ agentId, connection, generation, items, children }: {
+  agentId: string; connection: Connection; generation: number; items?: readonly Item[]; children: ReactNode;
+}) {
+  const { surfaces, status } = useSurfaces({ agentId, connection, generation, items });
+  // Rows re-render only when what they draw changes, not on every transcript patch.
+  const homesKey = useMemo(() => JSON.stringify([...surfaceHomes(items)]), [items]);
+  const homes = useMemo(() => new Map(JSON.parse(homesKey) as [string, string][]), [homesKey]);
+  const value = useMemo(() => ({ surfaces, status, homes }), [surfaces, status, homes]);
+  return <GenUiContext.Provider value={value}>{children}</GenUiContext.Provider>;
+}
+
+/** The chat's surfaces, or null outside a {@link GenUiProvider}. */
+export const useGenUi = () => useContext(GenUiContext);

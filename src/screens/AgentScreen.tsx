@@ -11,6 +11,7 @@ import {
 import { inputColors } from '../features/composer/parts';
 import { answerStreaming, ChatImagesProvider, ChatItem } from '../features/chat';
 import { EngramSheet, engramCopy } from '../features/engram';
+import { GenUiProvider } from '../features/genui';
 import { previewsCopy } from '../features/previews';
 import { PreviewsSheet } from '../features/previews/PreviewsSheet';
 import { ChatIcon } from '../features/chat/icons';
@@ -299,6 +300,7 @@ export function AgentScreen({
               // stays inside the transcript and never draws above the panel or drawer scrims.
               <View collapsable={false} style={consoleStyles.transcript}>
                 <ChatImagesProvider connection={connection} generation={generation} agentId={agentId}>
+                <GenUiProvider agentId={agentId} connection={connection} generation={generation} items={live?.items}>
                 <FlatList
                   ref={list}
                   inverted
@@ -333,6 +335,7 @@ export function AgentScreen({
                     <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
                   ) : undefined}
                 />
+                </GenUiProvider>
                 </ChatImagesProvider>
                 {marks.length > 0 && <View pointerEvents="box-none" style={consoleStyles.rail}>
                   {marks.map((mark, n) => {

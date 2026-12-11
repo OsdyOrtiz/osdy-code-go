@@ -4,6 +4,7 @@ import type { Item, ItemStatus } from '../../protocol';
 import { strings } from '../../strings';
 import { alpha, mix } from '../../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
+import { GENTLE_UI_EVENT, GENTLE_UI_TOOL, SurfaceEventItem, SurfaceToolItem } from '../genui';
 import { assistantParts } from './assistant';
 import { chatCopy } from './copy';
 import { customLook, toneColor, type CustomLook } from './custom';
@@ -35,19 +36,25 @@ function ItemBody({ item }: { item: Item }) {
     case 'assistant':
       return <Assistant item={item} />;
     case 'tool':
+      if (item.name === GENTLE_UI_TOOL) return <SurfaceToolItem item={item} generic={<ToolStep item={item} />} />;
       return <ToolStep item={item} />;
     case 'shell':
       return <ShellCard command={item.command} output={item.output} status={item.status} />;
     case 'notice':
       return <NoticeCard severity={item.severity} text={item.text} />;
-    case 'message': {
-      const look = customLook(item.type, item.details);
-      if (look) return <CustomCard look={look} text={item.text} />;
-      return <View style={[styles.card, styles.message]}><Markdown text={item.text} size={13} /></View>;
-    }
+    case 'message':
+      if (item.type === GENTLE_UI_EVENT) return <SurfaceEventItem item={item} generic={<MessageCard item={item} />} />;
+      return <MessageCard item={item} />;
     default:
       return <Text style={styles.placeholder}>{strings.unsupportedItem}</Text>;
   }
+}
+
+/** An extension message as its custom card; a message without a card look (or type) as Markdown. */
+function MessageCard({ item }: { item: Extract<Item, { kind: 'message' }> }) {
+  const look = customLook(item.type, item.details);
+  if (look) return <CustomCard look={look} text={item.text} />;
+  return <View style={[styles.card, styles.message]}><Markdown text={item.text} size={13} /></View>;
 }
 
 /** The desktop's user bubble: its images as numbered tiles over the text. */
