@@ -232,10 +232,10 @@ test('a canvas kind without a drawing from the desktop says so', () => {
   expect(texts()).toContain('El escritorio no envió el dibujo de esta superficie.');
 });
 
-test('html waits for the next stage; unknown kinds keep a placeholder', () => {
+test('html runs in a WebView; unknown kinds keep a placeholder', () => {
   render({ kind: 'html', spec: { html: '<p>hi</p>' } });
-  expect(texts()).toContain('HTML interactivo — se abre en la próxima etapa');
-  expect(nodes('WebView')).toHaveLength(0);
+  expect(nodes('WebView')).toHaveLength(1);
+  expect(texts()).toContain('aislado · sin acceso a la red');
   render({ kind: 'hologram', title: 'Futuro', spec: {} });
   expect(texts()).toEqual(expect.arrayContaining(['Futuro', 'Tipo de superficie no compatible: hologram']));
 });
@@ -245,7 +245,7 @@ test('a closed surface shows as closed; one dropped to fit the frame is too larg
   expect(texts()).toEqual(expect.arrayContaining(['Viejo', 'Cerrada', 'Esta superficie se cerró.']));
   render({ kind: 'html', spec: null, truncated: true });
   expect(texts()).toContain('Demasiado grande para mostrarse aquí.');
-  expect(texts()).not.toContain('HTML interactivo — se abre en la próxima etapa');
+  expect(nodes('WebView')).toHaveLength(0);
 });
 
 test('an unreadable spec says so instead of failing', () => {
@@ -258,5 +258,5 @@ test('English copy', () => {
   render({ kind: 'review', title: 'R', spec: { files: [{ path: 'a', hunks: [{ id: 'h', oldStart: 1, newStart: 1, lines: ['+a'] }] }] } });
   expect(texts()).toEqual(expect.arrayContaining(['Change review', 'Undecided', '0 of 1 hunk decided']));
   render({ kind: 'html', spec: {} });
-  expect(texts()).toContain('Interactive HTML — opens in the next stage');
+  expect(texts()).toContain("This page can't be shown:");
 });

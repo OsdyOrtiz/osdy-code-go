@@ -6,6 +6,7 @@ import { useGenUiActions, type GenUiActions } from './context';
 import { genuiCopy } from './copy';
 import { isEditable, type EditableKind } from './edits';
 import { isRecord } from './edits/util';
+import { HtmlSurface } from './html/HtmlView';
 import { KindIcon } from './icons';
 import { chipFill, look } from './look';
 import { CANVAS_KINDS, isSurfaceKind, surfaceExport } from './model';
@@ -29,7 +30,7 @@ export const surfaceName = (id: string, surface?: Surface) => surface?.title || 
 
 /**
  * A surface's current snapshot as an inline card: kind icon, title, kind and version over its view; inside a chat the
- * table, form, checklist, kanban and review take edits as on the desktop.
+ * table, form, checklist, kanban and review take edits as on the desktop, and an html page talks to the agent.
  */
 export const SurfaceCard = memo(function SurfaceCard({ surface }: { surface: Surface }) {
   const t = genuiCopy();
@@ -97,7 +98,7 @@ function NativeBody({ surface, spec = surface.spec, editor }: { surface: Surface
       return exported.svg ? <ChartSvg svg={exported.svg} /> : unreadable;
     }
     case 'html':
-      return <Text style={look.muted}>{t.htmlLater}</Text>;
+      return <HtmlSurface surface={surface} />;
     default:
       return <Text style={look.muted}>{t.unknownKind(kind)}</Text>;
   }
