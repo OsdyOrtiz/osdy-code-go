@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Animated, View } from 'react-native';
-import Svg, { Defs, Ellipse, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { mix, type Palette } from '../palette';
+import Svg, { Circle, Defs, Ellipse, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import type { Palette } from '../palette';
 import { along, between, noise, swing, travel, wave } from './motion';
+import { CANOPIES, SAKURA_COLORS, canopyPaths } from './sakura';
 
 type Clocks = readonly Animated.Value[];
 type Area = { width: number; height: number };
@@ -16,7 +17,6 @@ const drifting = [3, 4, 9, 11] as const;
 const pick = <T,>(list: readonly T[], index: number, salt: number) => list[Math.floor(noise(index, salt) * list.length)];
 
 const NEON_PINK = '#ff5fa2';
-const NEON_ROSE = '#f7768e';
 
 type Piece = {
   x: number; y: number; width: number; height: number; color?: string; glow?: number;
@@ -301,148 +301,394 @@ function sparks(count: number, tints: (palette: Palette) => string[]) {
   });
 }
 
-// The brand's pixel heart (src/ui/brand/PairingArt.tsx), on a 9 × 9 grid.
-const PIXEL_HEART = 'M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H3V7H2V6H1V5H0V2h1z';
+// The city follows the desktop's Mapache Neon Tokyo scene (osdy-code-desktop themes/examples/mapache-neon-tokyo.json):
+// its Tokyo Night colors and layers, re-composed into a low band for a phone background.
+const TOKYO = {
+  far: '#2b2054', farRim: '#46307a', mid: ['#1c1638', '#221a44', '#271c4c'], midRim: '#3d2b6e', backing: '#241a48',
+  near: '#130e26', nearBox: '#1a1333', nearRim: '#33265c', ledge: '#110c24', ledgeRim: '#3a2a66',
+  pole: '#0f0a1f', wire: '#0c0818', pillar: '#160f2c', car: '#2a2552', carRim: '#46407a', glass: '#e6ecff',
+  haze: '#8a2a8a', fg: '#c0caf5', red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', vermilion: '#df5846',
+  blue: '#7aa2f7', cyan: '#7dcfff', violet: '#bb9af7', rose: '#ff007c', pink: '#ff86e5',
+} as const;
+/** One color per window flicker group: three warm and three cool, like the desktop's lit windows. */
+const WINDOW_TINTS = ['#ff9ecf', TOKYO.pink, TOKYO.yellow, TOKYO.blue, TOKYO.cyan, TOKYO.violet];
+const SIGN_TINTS = [TOKYO.rose, TOKYO.cyan, TOKYO.violet, TOKYO.blue, TOKYO.pink];
+const GLYPHS = 2;
+const SIGN_HEIGHT = GLYPHS * 4 + 1;
 const box = (x: number, y: number, width: number, height: number) => `M${x} ${y}h${width}v${height}h${-width}z`;
-const WINDOW_GROUPS = 6;
+const centered = (x: number, y: number, width: number, height: number) => box(x - Math.floor(width / 2), y, width, height);
+/** 0 at the middle of the screen, 1 at an edge: the city rises toward the edges so the middle stays calm. */
+const edge = (x: number, cols: number) => Math.min(1, Math.abs(x / cols - 0.5) * 2) ** 2;
 
-/** A pixel-art Tokyo skyline in grid units: a far row of towers, a near row with lit windows split into flicker groups. */
-function skyline(area: Area) {
-  const unit = Math.max(3, Math.round(area.width / 96));
-  const cols = Math.ceil(area.width / unit);
-  const rows = Math.floor(Math.min(area.height * 0.22, 200) / unit);
-  let far = '';
-  for (let x = 0, i = 0; x < cols; i++) {
-    const width = Math.round(between(i, 51, 5, 12));
-    const height = Math.round(between(i, 52, 0.45, 0.95) * rows);
-    far += box(x, rows - height, width, height);
-    // A stepped crown on some towers.
-    if (noise(i, 53) > 0.6) far += box(x + Math.floor(width / 3), rows - height - 2, Math.ceil(width / 3), 2);
-    x += width;
-  }
-  let near = '';
-  const windows: string[] = Array.from({ length: WINDOW_GROUPS }, () => '');
-  const roofs: { x: number; top: number; width: number }[] = [];
-  let slot = 0;
-  for (let x = Math.round(between(0, 54, -3, 0)), i = 0; x < cols; i++) {
-    const width = Math.round(between(i, 55, 5, 10));
-    const top = rows - Math.round(between(i, 56, 0.25, 0.62) * rows);
-    near += box(x, top, width, rows - top);
-    if (noise(i, 57) > 0.65) near += box(x + Math.floor(width / 2), top - 4, 1, 4);
-    roofs.push({ x, top, width });
-    for (let row = top + 2; row < rows - 2; row += 2) {
-      for (let col = x + 1; col < x + width - 1; col += 2, slot++) {
-        if (noise(slot, 58) > 0.62) windows[Math.floor(noise(slot, 59) * WINDOW_GROUPS)] += box(col, row, 1, 1);
-      }
-    }
-    x += width + (noise(i, 60) > 0.7 ? 1 : 0);
-  }
-  // Signs go on the two tallest roofs that sit fully on screen.
-  const [tallest, second] = roofs.filter(({ x, width }) => x >= 3 && x + width <= cols - 1).sort((a, b) => a.top - b.top);
-  return { unit, cols, rows, far, near, windows, tallest, second };
-}
+type Block = { x: number; top: number; width: number };
+type Sign = { x: number; y: number; color: string; glyphs: string };
 
-/** On for most of the turn, with a buzzing double blink and a longer dim spell somewhere along it. */
-function flicker(i: number, on: number) {
-  const at = between(i, 62, 0.15, 0.7);
-  return [
-    [0, on], [at, on], [at + 0.01, on * 0.15], [at + 0.02, on], [at + 0.035, on * 0.3], [at + 0.05, on],
-    [at + 0.2, on], [at + 0.22, on * 0.4], [at + 0.26, on * 0.4], [at + 0.28, on], [1, on],
-  ] as const;
+/** A sign's 3 × 3 glyphs stacked down a 5-wide frame, as runs of lit grid cells. */
+function glyphs(seed: number) {
+  let d = '';
+  for (let k = 0; k < GLYPHS; k++) {
+    let bits = Math.floor(noise(seed * 7 + k, 67) * 512);
+    if (bits.toString(2).split('1').length < 5) bits |= 0b010111010; // keep every glyph readable
+    for (let cell = 0; cell < 9; cell++) if (bits & (1 << cell)) d += box(1 + (cell % 3), 1 + k * 4 + Math.floor(cell / 3), 1, 1);
+  }
+  return d;
 }
 
 /**
- * Mapache Neon Tokyo: a pixel-art Tokyo skyline at night along the bottom (static), its windows flickering in
- * neon pink, cyan and violet, a buzzing pixel-heart sign and a vertical sign on the rooftops, pixel hearts
- * rising and fading, pink glow motes and an occasional comet. 26 animated elements on the shared clocks.
+ * The Tokyo night city in grid units, bottom band only: far skyline with spires, the Skytree and Tokyo Tower,
+ * mid blocks with windows split into flicker groups and vertical neon signs, the elevated track, and the near
+ * rooftops with water tanks, AC units, a ledge and power lines.
  */
-function mapache(scene: Scene) {
-  const { clocks, area, palette } = scene;
-  const city = skyline(area);
-  const { unit, cols, rows, tallest, second } = city;
-  const width = cols * unit;
-  const height = rows * unit;
-  const top = area.height - height;
-  const grid = `0 0 ${cols} ${rows}`;
-  const pole = tallest ? Math.floor(tallest.x + tallest.width / 2) : 0;
+function tokyo(area: Area) {
+  // A wide screen gets more, not bigger, buildings: the grid unit stops growing at 5 dp.
+  const unit = Math.min(5, Math.max(3, Math.round(area.width / 96)));
+  const cols = Math.ceil(area.width / unit);
+  const rows = Math.floor(Math.min(area.height * 0.22, 200) / unit);
+  const track = rows - Math.round(rows * 0.28);
+  const tips = ['', ''];
 
-  const silhouette = (
-    <View key="skyline" testID="mapache-skyline" pointerEvents="none"
-      style={{ position: 'absolute', left: 0, top, width, height }}>
-      <Svg width={width} height={height} viewBox={grid}>
-        <Path d={city.far} fill={palette.sky[2]} fillOpacity={0.5} />
-        <Path d={city.near + (tallest ? box(pole, tallest.top - 2, 1, 2) : '')}
-          fill={mix(palette.sky[0], '#000000', 0.35)} fillOpacity={0.88}
-          stroke={NEON_PINK} strokeOpacity={0.22} strokeWidth={0.25} />
-      </Svg>
-    </View>
-  );
-
-  const tints = [NEON_PINK, palette.teal, palette.accent];
-  const windows = city.windows.map((d, i) => piece(200 + i, {
-    x: 0, y: top, width, height,
-    opacity: along(clocks[[1, 2, 5, 6, 0, 7][i]], noise(i, 61), flicker(i, 0.6)),
-    transform: [],
-    children: (
-      <Svg width={width} height={height} viewBox={grid}>
-        <Path testID="mapache-windows" d={d} fill={tints[i % tints.length]} />
-      </Svg>
-    ),
-  }));
-
-  const signs = [];
-  if (tallest) {
-    const size = 5 * unit;
-    signs.push(piece(300, {
-      x: (pole + 0.5) * unit - size / 2, y: top + (tallest.top - 2) * unit - size, width: size, height: size,
-      color: NEON_PINK, glow: 10,
-      opacity: along(clocks[0], 0.3, flicker(7, 0.95)),
-      transform: [{ scale: wave(clocks[1], 0, 0.05, 1, 2) }],
-      children: (
-        <Svg width={size} height={size} viewBox="0 0 9 9">
-          <Path testID="mapache-sign" d={PIXEL_HEART} fill={NEON_PINK} />
-        </Svg>
-      ),
-    }));
+  let far = '';
+  let farRim = '';
+  const farLights = ['', ''];
+  for (let x = -2, i = 0; x < cols; i++) {
+    const width = Math.round(between(i, 21, 5, 13));
+    const height = Math.round(track * (0.3 + 0.3 * noise(i, 22) + 0.3 * edge(x + width / 2, cols)));
+    const top = track - height;
+    far += box(x, top, width, rows - top);
+    farRim += box(x, top, width, 1);
+    if (noise(i, 23) > 0.78) {
+      const spire = x + Math.floor(width / 2);
+      farRim += box(spire, top - 3, 1, 3);
+      tips[i % 2] += box(spire, top - 4, 1, 1);
+    }
+    for (let k = 0; k < 5; k++) {
+      if (noise(i, 30 + k) < 0.55) continue;
+      farLights[noise(i, 40 + k) > 0.5 ? 0 : 1] += box(x + 1 + Math.floor(noise(i, 50 + k) * (width - 2)),
+        top + 2 + Math.floor(noise(i, 60 + k) * Math.max(1, height - 3)), 1, 1);
+    }
+    x += width + (noise(i, 24) > 0.8 ? 2 : 0);
   }
-  if (second) {
-    signs.push(piece(301, {
-      x: (second.x - 2) * unit, y: top + (second.top + 2) * unit, width: 2 * unit, height: 7 * unit,
-      color: palette.teal, glow: 8,
-      opacity: along(clocks[2], 0.6, flicker(8, 0.85)),
+
+  // Skytree: needle, gallery, Tembo deck and a splayed base.
+  const skyX = Math.round(cols * 0.24);
+  const at = (part: number) => 1 + Math.round(part * (track - 1));
+  let skytree = centered(skyX, at(0), 1, at(0.2) - at(0)) + centered(skyX, at(0.2), 3, at(0.3) - at(0.2))
+    + centered(skyX, at(0.34), 3, at(0.48) - at(0.34));
+  for (let y = at(0.54); y < track; y++) skytree += centered(skyX, y, 5 + 2 * Math.round((2 * (y - at(0.54))) / (track - at(0.54))), 1);
+  const skytreeDecks = centered(skyX, at(0.3), 5, at(0.34) - at(0.3)) + centered(skyX, at(0.48), 7, at(0.54) - at(0.48));
+  tips[0] += box(skyX, 0, 1, 1);
+
+  // Tokyo Tower: aerial, two amber decks, an open lattice and two legs under an arch.
+  const towerX = Math.round(cols * 0.67);
+  const towerTop = track - Math.round(track * 0.85);
+  const part = (share: number) => towerTop + Math.round(share * (track - towerTop));
+  let tower = centered(towerX, part(0), 1, part(0.2) - part(0)) + centered(towerX, part(0.2), 3, part(0.38) - part(0.2));
+  const towerDecks = centered(towerX, part(0.38), 5, 2) + centered(towerX, part(0.68), 9, 2);
+  for (let y = part(0.38) + 2; y < part(0.68); y++) {
+    const width = 3 + 2 * Math.round((2 * (y - part(0.38) - 2)) / Math.max(1, part(0.68) - part(0.38) - 2));
+    const left = towerX - Math.floor(width / 2);
+    tower += (y - part(0.38)) % 3 === 0 ? box(left, y, width, 1) : box(left, y, 1, 1) + box(left + width - 1, y, 1, 1);
+  }
+  for (let y = part(0.68) + 2; y < track; y++) {
+    const width = 9 + 2 * Math.round((2 * (y - part(0.68) - 2)) / Math.max(1, track - part(0.68) - 2));
+    const left = towerX - Math.floor(width / 2);
+    tower += y === part(0.68) + 2 ? box(left, y, width, 1) : box(left, y, 2, 1) + box(left + width - 2, y, 2, 1);
+  }
+  tips[1] += box(towerX, towerTop - 1, 1, 1);
+
+  const shades = TOKYO.mid.map(() => '');
+  let midRim = '';
+  const windows = WINDOW_TINTS.map(() => '');
+  const blocks: Block[] = [];
+  for (let x = -1, i = 0; x < cols; i++) {
+    const width = Math.round(between(i, 61, 7, 14));
+    const top = Math.max(4, rows - Math.round(rows * (0.32 + 0.2 * noise(i, 62) + 0.42 * edge(x + width / 2, cols))));
+    shades[Math.floor(noise(i, 63) * shades.length)] += box(x, top, width, rows - top) + box(x + 1, top - 2, 3, 2);
+    midRim += box(x, top, width, 1);
+    blocks.push({ x, top, width });
+    const warm = noise(i, 64) > 0.45;
+    for (let row = top + 2; row < track; row += 2) {
+      for (let col = x + 1; col < x + width - 1; col += 2) {
+        const id = i * 1009 + col * 37 + row;
+        if (noise(id, 1) > 0.45) continue; // not every slot is a lit window
+        windows[(warm ? 0 : 3) + Math.floor(noise(id, 2) * 3)] += box(col, row, 1, 1);
+      }
+    }
+    x += width + (noise(i, 71) > 0.85 ? 2 : 0);
+  }
+
+  // Vertical neon signs hang off up to three of the tallest blocks clear of the screen edges and the first pole,
+  // always above the train: on a low block the sign rises past the roof.
+  const signs: Sign[] = blocks
+    .filter(({ x, top, width }) => x >= 10 && x + width <= cols - 6 && top <= track - 8)
+    .sort((a, b) => a.top - b.top || a.x - b.x)
+    .reduce<Block[]>((kept, block) => kept.length < 3 && kept.every(({ x }) => Math.abs(x - block.x) > 12) ? [...kept, block] : kept, [])
+    .map((block, i) => ({
+      x: noise(block.x, 68) > 0.5 ? block.x + block.width - 2 : block.x - 3, y: Math.min(block.top + 2, track - 5 - SIGN_HEIGHT),
+      color: SIGN_TINTS[Math.floor(noise(block.x, 70) * SIGN_TINTS.length)], glyphs: glyphs(block.x + i),
+    }));
+
+  let pillars = '';
+  for (let x = 2; x < cols; x += 12) pillars += box(x, track + 2, 2, rows - track - 2);
+  const deck = box(-1, track, cols + 2, 2);
+  const deckRim = box(-1, track, cols + 2, 1);
+
+  let roofs = '';
+  let roofRims = '';
+  let boxes = '';
+  let acLights = '';
+  for (let x = -1, i = 0; x < cols * 0.72; i++) {
+    const width = Math.round(between(i, 81, 9, 17));
+    const left = x < cols * 0.32;
+    const top = rows - Math.round(rows * (left ? between(i, 82, 0.13, 0.26) : between(i, 82, 0.05, 0.1)));
+    roofs += box(x, top, width, rows - top);
+    roofRims += box(x, top, width, 1);
+    if (left && noise(i, 83) > 0.4) { // a water tank on legs
+      roofs += box(x + 3, top - 3, 1, 3) + box(x + 7, top - 3, 1, 3);
+      boxes += box(x + 2, top - 8, 7, 5) + box(x + 3, top - 9, 5, 1);
+      roofRims += box(x + 2, top - 8, 7, 1);
+    }
+    if (noise(i, 84) > 0.35) { // an AC unit with a status light
+      boxes += box(x + width - 6, top - 2, 4, 2);
+      roofRims += box(x + width - 6, top - 2, 4, 1);
+      acLights += box(x + width - 3, top - 1, 1, 1);
+    }
+    x += width;
+  }
+  const ledgeX = Math.round(cols * 0.72);
+  const ledgeTop = rows - Math.round(rows * 0.24);
+  const ledge = box(ledgeX, ledgeTop, cols - ledgeX + 1, rows - ledgeTop);
+  const ledgeRim = box(ledgeX, ledgeTop, cols - ledgeX + 1, 1);
+  const trim = box(ledgeX, ledgeTop + 1, cols - ledgeX + 1, 1);
+
+  const poles = [[Math.round(cols * 0.05), track - Math.round(rows * 0.3)], [Math.round(cols * 0.36), track - Math.round(rows * 0.22)]];
+  const [[x1, y1], [x2, y2]] = poles;
+  const pole = poles.map(([x, y]) => box(x, y - 1, 1, rows - y + 1) + box(x - 2, y, 5, 1)).join('');
+  const wires = [0, 1].map((k) => `M${x1 + 0.5} ${y1 + 0.5 + k * 1.5}Q${(x1 + x2) / 2 + 0.5} ${(y1 + y2) / 2 + rows * 0.08 + k * 1.5} ${x2 + 0.5} ${y2 + 0.5 + k * 1.5}`).join('');
+
+  return {
+    unit, cols, rows, track, tips, far, farRim, farLights, skytree, skytreeDecks, tower, towerDecks, shades, midRim,
+    windows, signs, pillars, deck, deckRim, roofs, roofRims, boxes, acLights, ledge, ledgeRim, trim, pole, wires,
+  };
+}
+
+/** Lit most of the turn, then the group switches off for a while and back on with short fades. */
+function switching(i: number, on: number) {
+  const off = between(i, 62, 0.1, 0.45);
+  const back = off + between(i, 63, 0.2, 0.4);
+  return [[0, on], [off, on], [off + 0.04, on * 0.2], [back, on * 0.2], [back + 0.04, on], [1, on]] as const;
+}
+
+const PETAL_COLORS: Record<string, string> = { r: TOKYO.rose, h: TOKYO.pink, d: '#a3004f' };
+/** The desktop's neon rose petals in three depths, open face up: far, mid and near. */
+const PETAL_ART = [['.rh', 'drr'], ['..rh', '.rrh', 'rrr.', 'dr..'], ['....rh.', '..rrrhh', '.rrrrh.', 'rrrrh..', 'drr....']]
+  .map((rows) => ({ width: rows[0].length, height: rows.length, paths: canopyPaths({ width: rows[0].length, rows }).paths }));
+const SAKURA_ORDER = ['b', 's', 'p', 'l', 'h', 'c'];
+
+/** An unfolded Fold or a tablet: near-square or at least 600 dp wide. */
+const isWide = (area: Area) => area.width >= 600 || area.width / area.height > 0.75;
+
+/**
+ * The desktop's neon sakura, static: on a phone one canopy hangs from the top-left corner; a wide screen also gets
+ * the rising canopy at the bottom-right, framing the scene diagonally. Its lit blossoms glow softly.
+ * Returns the drawn layers and every on-screen blossom, where some petals break off.
+ */
+function sakura({ clocks, area }: Scene, wide: boolean) {
+  const unit = Math.min(4, Math.max(2, Math.round(Math.min(area.width, area.height) / 180)));
+  const { upper, lower } = CANOPIES;
+  const placed = [
+    { art: upper, mirror: false, x: Math.min(-unit, area.width * (wide ? 0.3 : 0.5) - upper.width * unit), y: -2 * unit },
+    ...(wide ? [{
+      art: lower, mirror: true, x: Math.max(area.width * 0.72, area.width + unit - lower.width * unit),
+      y: area.height + unit - lower.height * unit,
+    }] : []),
+  ];
+  const blossoms: { x: number; y: number }[] = [];
+  const layers = placed.flatMap(({ art, mirror, x, y }, i) => {
+    const { paths, flip } = canopyPaths(art, mirror);
+    const width = art.width * unit;
+    const height = art.height * unit;
+    const at = art.flowers.map((flower) => ({ x: x + (flip(flower.x) + 0.5) * unit, y: y + (flower.y + 0.5) * unit, lit: flower.lit }))
+      .filter(({ x: fx, y: fy }) => fx > 0 && fx < area.width && fy > 0 && fy < area.height);
+    blossoms.push(...at);
+    const lit = at.filter((flower) => flower.lit);
+    const tree = (
+      <View key={`sakura-${i}`} testID="mapache-sakura" pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width, height }}>
+        <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
+          {SAKURA_ORDER.map((letter) => <Path key={letter} d={paths[letter]} fill={SAKURA_COLORS[letter]} />)}
+        </Svg>
+      </View>
+    );
+    if (!lit.length) return [tree];
+    // A soft rose halo behind each lit blossom, breathing slowly.
+    const halo = piece(800 + i, {
+      x: 0, y: 0, width: area.width, height: area.height,
+      opacity: wave(clocks[[5, 6][i]], noise(i, 103), 0.25, 0.65),
       transform: [],
       children: (
-        <Svg width={2 * unit} height={7 * unit} viewBox="0 0 4 14">
-          <Rect testID="mapache-sign" x={0.5} y={0.5} width={3} height={13} fill={palette.sky[0]} fillOpacity={0.7}
-            stroke={palette.teal} strokeWidth={0.6} />
-          {[2, 6, 10].map((y) => <Rect key={y} x={1.5} y={y} width={1} height={2} fill={palette.teal} />)}
+        <Svg width={area.width} height={area.height}>
+          <Defs>
+            <RadialGradient id={`mapache-bloom-${i}`} cx="50%" cy="50%" rx="50%" ry="50%">
+              <Stop offset="0" stopColor={TOKYO.rose} stopOpacity={0.55} />
+              <Stop offset="1" stopColor={TOKYO.rose} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          {lit.map((flower, k) => <Circle key={k} testID="mapache-blossom-glow" cx={flower.x} cy={flower.y} r={9 * unit}
+            fill={`url(#mapache-bloom-${i})`} />)}
         </Svg>
       ),
-    }));
-  }
+    });
+    return [halo, tree];
+  });
+  return { layers, blossoms };
+}
 
-  const hearts = range(8).map((i) => {
-    const size = between(i, 71, 9, 15);
-    const rise = clocks[pick([5, 6, 7, 10] as const, i, 72)];
-    const phase = noise(i, 73);
-    const from = top + between(i, 74, 0.1, 0.5) * height;
-    return piece(400 + i, {
-      x: between(i, 75, 0.05, 0.95) * area.width, y: 0, width: size, height: size, color: NEON_PINK, glow: 6,
-      opacity: along(rise, phase, [[0, 0], [0.12, 0.65], [0.6, 0.4], [1, 0]]),
+/**
+ * Bright neon petals falling across the whole width, drifting with the breeze, swaying and turning over, each
+ * looping offscreen; a third break off a blossom and fade in there.
+ */
+function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: number; y: number }[]) {
+  const unit = Math.max(2, Math.round(Math.min(area.width, 600) / 130));
+  const drift = area.height * 0.4;
+  return range(wide ? 20 : 16).map((i) => {
+    const depth = noise(i, 91);
+    const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
+    const art = PETAL_ART[tier];
+    const width = art.width * unit;
+    const height = art.height * unit;
+    const source = i % 3 === 0 && blossoms.length ? blossoms[Math.floor(noise(i, 96) * blossoms.length)] : undefined;
+    const clock = clocks[pick([[3, 4], [9, 11, 8], [7, 10, 8]][tier], i, 92)];
+    const phase = noise(i, 93);
+    const alpha = [0.55, 0.8, 0.95][tier];
+    const from = source ? source.y : -2 * height;
+    const to = area.height + height;
+    return piece(700 + i, {
+      // Centered on the drift, so each petal's diagonal crosses the screen.
+      x: source ? source.x : between(i, 94, -drift * 0.7, area.width - drift * 0.3), y: 0, width, height,
+      color: TOKYO.rose, glow: [3, 6, 10][tier],
+      opacity: source ? along(clock, phase, [[0, 0], [0.06, alpha], [1, alpha]]) : alpha,
       transform: [
-        { translateY: along(rise, phase, [[0, from], [1, from - area.height * between(i, 76, 0.3, 0.5)]]) },
-        { translateX: wave(clocks[pick([1, 2] as const, i, 77)], noise(i, 78), between(i, 79, 5, 14)) },
-        { scale: along(rise, phase, [[0, 0.5], [0.3, 1], [1, 0.8]]) },
+        { translateY: travel(clock, phase, 1, from, to) },
+        { translateX: travel(clock, phase, 1, 0, (drift * (to - from)) / area.height) },
+        { translateX: wave(clocks[pick([1, 2] as const, i, 95)], noise(i, 97), between(i, 98, 6, 18)) },
+        { rotate: swing(clocks[2], noise(i, 99), between(i, 100, 25, 60)) },
+        { scaleX: wave(clocks[pick([0, 1] as const, i, 101)], noise(i, 102), 1) },
       ],
       children: (
-        <Svg width={size} height={size} viewBox="0 0 9 9">
-          <Path testID="mapache-heart" d={PIXEL_HEART} fill={i % 3 === 2 ? palette.magenta : NEON_PINK} />
+        <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
+          {Object.entries(art.paths).map(([letter, d]) => (
+            <Path key={letter} testID={letter === 'r' ? 'mapache-petal' : undefined} d={d} fill={PETAL_COLORS[letter]} />
+          ))}
         </Svg>
       ),
     });
   });
+}
 
-  const motes = sparks(8, (p) => [NEON_PINK, NEON_ROSE, p.magenta])(scene);
+const CARS = 3;
+const CAR = 14;
+
+/**
+ * Mapache Neon Tokyo: the desktop's Tokyo night city along the bottom (static layers), its windows switching in
+ * warm and cool groups, humming vertical neon signs, blinking aircraft lights on the Skytree, Tokyo Tower and
+ * spires, a train crossing the elevated track; the desktop's neon sakura with glowing blossoms, bright neon petals
+ * falling, and an occasional comet. Nothing rises: the theme's generic particles stay in place (`stillParticles`).
+ * Re-composed, not stretched, on wide screens. Phone 33 / wide 38 animated elements at most, on the shared clocks.
+ */
+function mapache(scene: Scene) {
+  const { clocks, area, palette } = scene;
+  const city = tokyo(area);
+  const { unit, cols, rows, track } = city;
+  const width = cols * unit;
+  const height = rows * unit;
+  const top = area.height - height;
+  const grid = `0 0 ${cols} ${rows}`;
+  const layer = (name: string, children: ReactNode) => (
+    <View key={name} testID={`mapache-${name}`} pointerEvents="none" style={{ position: 'absolute', left: 0, top, width, height }}>
+      <Svg width={width} height={height} viewBox={grid}>{children}</Svg>
+    </View>
+  );
+  const overlay = (index: number, testID: string, d: string, fill: string, opacity: Piece['opacity'], glow?: number) =>
+    piece(index, {
+      x: 0, y: top, width, height, color: fill, glow, opacity, transform: [],
+      children: <Svg width={width} height={height} viewBox={grid}><Path testID={testID} d={d} fill={fill} /></Svg>,
+    });
+
+  const back = layer('city', <>
+    <Defs>
+      {/* The city's own glow, rising from the street like the desktop's city haze. */}
+      <RadialGradient id="mapache-haze" cx="50%" cy="100%" rx="75%" ry="100%">
+        <Stop offset="0" stopColor={TOKYO.haze} stopOpacity={0.32} />
+        <Stop offset="1" stopColor={TOKYO.haze} stopOpacity={0} />
+      </RadialGradient>
+    </Defs>
+    <Rect x={0} y={0} width={cols} height={rows} fill="url(#mapache-haze)" />
+    <Path d={city.far} fill={TOKYO.far} fillOpacity={0.75} />
+    <Path d={city.farRim} fill={TOKYO.farRim} />
+    <Path d={city.farLights[0]} fill={WINDOW_TINTS[0]} fillOpacity={0.35} />
+    <Path d={city.farLights[1]} fill={TOKYO.blue} fillOpacity={0.35} />
+    <Path d={city.skytree} fill={TOKYO.blue} fillOpacity={0.55} />
+    <Path d={city.skytreeDecks} fill={TOKYO.cyan} fillOpacity={0.75} />
+    <Path d={city.tower} fill={TOKYO.vermilion} fillOpacity={0.6} />
+    <Path d={city.towerDecks} fill={TOKYO.yellow} fillOpacity={0.7} />
+    {city.shades.map((d, i) => <Path key={i} d={d} fill={TOKYO.mid[i]} />)}
+    <Path testID="mapache-blocks" d={city.midRim} fill={TOKYO.midRim} />
+  </>);
+
+  const tips = city.tips.map((d, i) => overlay(300 + i, 'mapache-tip', d, TOKYO.red, wave(clocks[i], noise(i, 64), 0.38, 0.6), 4));
+
+  const windows = city.windows.map((d, i) =>
+    overlay(200 + i, 'mapache-windows', d, WINDOW_TINTS[i], along(clocks[[5, 6, 7, 10, 11, 8][i]], noise(i, 61), switching(i, 0.7))));
+
+  // Steady neon with an occasional slow dip, no strobe.
+  const signs = city.signs.map((sign, i) => piece(310 + i, {
+    x: sign.x * unit, y: top + sign.y * unit, width: 5 * unit, height: SIGN_HEIGHT * unit, color: sign.color, glow: 8,
+    opacity: along(clocks[[5, 6, 7][i]], noise(i, 65), [[0, 0.9], [0.45, 0.9], [0.52, 0.3], [0.6, 0.35], [0.68, 0.9], [1, 0.9]]),
+    transform: [],
+    children: (
+      <Svg width={5 * unit} height={SIGN_HEIGHT * unit} viewBox={`0 0 5 ${SIGN_HEIGHT}`}>
+        <Rect width={5} height={SIGN_HEIGHT} fill={TOKYO.backing} fillOpacity={0.85} />
+        <Path testID="mapache-sign" d={box(0, 0, 5, 1) + box(0, SIGN_HEIGHT - 1, 5, 1) + box(0, 1, 1, SIGN_HEIGHT - 2) + box(4, 1, 1, SIGN_HEIGHT - 2)}
+          fill={sign.color} />
+        <Path d={sign.glyphs} fill={TOKYO.fg} fillOpacity={0.9} />
+      </Svg>
+    ),
+  }));
+
+  // A train crosses the elevated track in about a third of its 26 s clock, then waits offscreen.
+  const length = CARS * (CAR + 1) - 1;
+  const cars = range(CARS).map((c) => c * (CAR + 1));
+  const train = piece(400, {
+    x: 0, y: top + (track - 5) * unit, width: length * unit, height: 5 * unit, opacity: 0.9,
+    transform: [{ translateX: along(clocks[10], noise(0, 66), [[0, -length * unit], [0.35, area.width], [1, area.width]]) }],
+    children: (
+      <Svg width={length * unit} height={5 * unit} viewBox={`0 0 ${length} 5`}>
+        <Path testID="mapache-train" d={cars.map((x) => box(x, 0, CAR, 5)).join('')} fill={TOKYO.car} />
+        <Path d={cars.map((x) => box(x, 0, CAR, 1)).join('')} fill={TOKYO.carRim} />
+        <Path d={cars.map((x) => range(4).map((w) => box(x + 1 + w * 3.5, 1.5, 2, 1.5)).join('')).join('')} fill={TOKYO.glass} fillOpacity={0.8} />
+        <Path d={cars.map((x) => box(x, 3.6, CAR, 0.6)).join('')} fill={TOKYO.cyan} fillOpacity={0.85} />
+        <Rect x={length - 1} y={2} width={1} height={1} fill={TOKYO.glass} />
+      </Svg>
+    ),
+  });
+
+  const front = layer('street', <>
+    <Path d={city.pillars} fill={TOKYO.pillar} />
+    <Path d={city.deck} fill={TOKYO.mid[0]} />
+    <Path d={city.deckRim} fill={TOKYO.midRim} />
+    <Path d={city.roofs} fill={TOKYO.near} />
+    <Path d={city.boxes} fill={TOKYO.nearBox} />
+    <Path d={city.roofRims} fill={TOKYO.nearRim} />
+    <Path d={city.ledge} fill={TOKYO.ledge} />
+    <Path d={city.ledgeRim} fill={TOKYO.ledgeRim} />
+    <Path d={city.pole} fill={TOKYO.pole} />
+    <Path d={city.wires} stroke={TOKYO.wire} strokeOpacity={0.9} strokeWidth={0.5} fill="none" />
+  </>);
+
+  const street = [
+    overlay(600, 'mapache-ac', city.acLights, TOKYO.green, wave(clocks[2], 0.3, 0.3, 0.6)),
+    overlay(601, 'mapache-trim', city.trim, NEON_PINK, wave(clocks[1], 0.5, 0.15, 0.45), 6),
+  ];
 
   // Each comet crosses once per turn of its slow clock, in about 7.5 % of it.
   const comets = range(2).map((i) => {
@@ -473,10 +719,14 @@ function mapache(scene: Scene) {
     });
   });
 
-  return [silhouette, ...windows, ...signs, ...hearts, ...motes, ...comets];
+  const wide = isWide(area);
+  const tree = sakura(scene, wide);
+  return [back, ...tips, ...windows, ...signs, train, front, ...street, ...tree.layers,
+    ...fallingPetals(scene, wide, tree.blossoms), ...comets];
 }
 
-type Motif = { id: string; draw: (scene: Scene) => ReactNode[] };
+/** `stillParticles`: this theme keeps that many generic particles, twinkling and swaying in place, never drifting up. */
+type Motif = { id: string; draw: (scene: Scene) => ReactNode[]; stillParticles?: number };
 
 /** Themed elements per scene theme; any other theme keeps only the generic particles. */
 export const motifs: Record<string, Motif> = {
@@ -494,7 +744,7 @@ export const motifs: Record<string, Motif> = {
   'Aurora': { id: 'aurora', draw: aurora },
   'Cloud Drift': { id: 'clouds', draw: clouds },
   'Leasing Atlántida': { id: 'sparks', draw: sparks(26, (p) => [p.accent, p.danger, p.amber]) },
-  'Mapache Neon Tokyo': { id: 'mapache', draw: mapache },
+  'Mapache Neon Tokyo': { id: 'mapache', draw: mapache, stillParticles: 28 },
 };
 
 export function Motif({ name, ...scene }: Scene & { name: string }) {

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Animated, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { Motif } from './backdrop/motifs';
+import { Motif, motifs } from './backdrop/motifs';
 import { between, noise, wave } from './backdrop/motion';
 import { backgroundMotion, motionSpeed, subscribeBackgroundMotion } from './motionPreference';
 import { useSceneMotion } from './scene/useSceneMotion';
@@ -41,7 +41,7 @@ function LiveSky({ layout, speed }: { layout?: LayoutRectangle; speed: number })
   const theme = currentTheme();
   return (
     <>
-      <SkyParticles clocks={clocks} />
+      <SkyParticles clocks={clocks} still={motifs[theme.name]?.stillParticles} />
       {layout && <Motif name={theme.name} clocks={clocks} area={layout} palette={theme.palette} />}
     </>
   );
@@ -51,11 +51,14 @@ const PARTICLES = 40;
 const particleColors = () =>
   [colors.accent, colors.teal, colors.magenta, colors.wordmarkOsdy, colors.amber, colors.ok, colors.danger];
 
-/** Faint energy motes drifting and twinkling; deterministic positions, sizes and phases. */
-function SkyParticles({ clocks }: { clocks: readonly Animated.Value[] }) {
+/**
+ * Faint energy motes drifting and twinkling; deterministic positions, sizes and phases. With `still` (a count),
+ * that many motes twinkle and sway sideways in place instead of drifting up and down.
+ */
+function SkyParticles({ clocks, still }: { clocks: readonly Animated.Value[]; still?: number }) {
   // Read at render time so the motes follow the active theme.
   const palette = particleColors();
-  return Array.from({ length: PARTICLES }, (_, index) => {
+  return Array.from({ length: still ?? PARTICLES }, (_, index) => {
     const color = palette[index % palette.length];
     const size = between(index, 1, 1.5, 4.5);
     return (
@@ -65,7 +68,9 @@ function SkyParticles({ clocks }: { clocks: readonly Animated.Value[] }) {
         backgroundColor: color, shadowColor: color,
         opacity: wave(clocks[index % 3], noise(index, 4), 0.25, 0.35, 1 + (index % 2)),
         transform: [
-          { translateY: wave(clocks[[5, 6, 7, 10][index % 4]], noise(index, 5), between(index, 6, 10, 26)) },
+          still === undefined
+            ? { translateY: wave(clocks[[5, 6, 7, 10][index % 4]], noise(index, 5), between(index, 6, 10, 26)) }
+            : { scale: wave(clocks[index % 3], noise(index, 5), 0.3, 1, 1 + (index % 2)) },
           { translateX: wave(clocks[[6, 8, 9, 11][index % 4]], noise(index, 7), between(index, 8, 6, 16)) },
         ],
       }]} />

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'test-renderer';
 import { Backdrop } from '../Backdrop';
 import { PairingSky } from '../brand/PairingArt';
 import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
-import { colors } from '../theme';
+import { colors, DEFAULT_THEME, setTheme } from '../theme';
 
 const mockMotion = { reduced: false, appState: 'active', listener: undefined as undefined | ((state: string) => void) };
 let mockPhase = 0;
@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
+  setTheme(DEFAULT_THEME);
 });
 
 const particles = () => root.container.queryAll((node) => node.props.testID === 'sky-particle');
@@ -56,12 +57,34 @@ const flat = (style: unknown): Record<string, unknown> =>
   Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as Record<string, unknown>) ?? {};
 
 test('drifts many motes in several theme colors behind every screen', () => {
+  setTheme('Dracula');
   act(() => root.render(<Backdrop />));
   expect(particles().length).toBeGreaterThanOrEqual(40);
   const palette = new Set(Object.values(colors).flat());
   const used = particles().map((particle) => flat(particle.props.style).backgroundColor);
   expect(new Set(used).size).toBeGreaterThan(3);
   for (const color of used) expect(palette).toContain(color);
+});
+
+test('a theme without its own scene drifts its motes up and down as well as sideways', () => {
+  setTheme('Dracula');
+  act(() => root.render(<Backdrop />));
+  expect(particles()).toHaveLength(40);
+  for (const particle of particles()) {
+    expect(flat(particle.props.style).transform).toEqual([
+      { translateY: expect.any(Object) }, { translateX: expect.any(Object) },
+    ]);
+  }
+});
+
+test('Mapache Neon Tokyo keeps fewer motes that twinkle and sway in place, never drifting up', () => {
+  setTheme('Mapache Neon Tokyo');
+  act(() => root.render(<Backdrop />));
+  expect(particles()).toHaveLength(28);
+  for (const particle of particles()) {
+    const { transform } = flat(particle.props.style) as { transform: Record<string, unknown>[] };
+    expect(transform.map((step) => Object.keys(step)[0])).toEqual(['scale', 'translateX']);
+  }
 });
 
 test('leaves the motes to the global backdrop so PairingSky does not draw them twice', () => {
