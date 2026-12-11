@@ -36,6 +36,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S29** (user, L25): "no me termina de gustar el giro que hacen, podrias imitar el mismo petalo de la version desktop" — Mapache petals move (turn/flutter/sway) like the desktop Mapache scene's petals, keeping S28 (7/9 petals, reach the bottom).
 - **S30** (user, L27): "los petalos en la pantalla extendida solo caen en una mitad de la pantalla y reducime a la mitad los petalos actuales" — Mapache: half the petals (4 phone, 5 wide), spread over the whole width on the unfolded screen.
 - **S31** (user, L28): "tira los petalos mas espaciados de modo qeu no se vean como que caen todos de un solo" — Mapache petals are spaced out in time (staggered starts) so they never fall all at once.
+- **S32** (user, L29): "no me termina de gustar el cerezo a la derecha pasalo a la izquierda y y hacele una sombra a los titulos que se puedan dificultar leer" — the top sakura goes back to the top-left (wide: the second canopy mirrors to the bottom-right, behind the street); petals drift away from it (toward the right); titles that sit over the scene get a shadow strong enough to stay readable over the sakura.
 
 ## Tasks
 
@@ -60,6 +61,7 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T17 | S23 S24 S26 S27 (S25 cancelled) | worker — petals direction, higher city, raccoon nod | 1a278bd |
 | T18 | S27 | inline — Inicio section titles on a glass pill | 5d6ce1e |
 | T19 | S29 | worker — petal motion like the desktop | 5db354d |
+| T20 | S32 | worker — sakura back to the left, petals drift right, stronger title shadow | 7e9596e |
 
 ## Log
 
@@ -91,3 +93,5 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L26** (parent): T19 committed (5db354d): no rotation; stepped 3-frame tumble with mirror like desktop drawPetals; depth speeds 1:1.8:3.1; opacity 0.45/0.7/0.95, only near petals glow. 504/504 tests.
 - **L27** (user): "los petalos en la pantalla extendida solo caen en una mitad de la pantalla y reducime a la mitad los petalos actuales"
 - **L28** (user): "tira los petalos mas espaciados de modo qeu no se vean como que caen todos de un solo"
+- **L29** (user): "no me termina de gustar el cerezo a la derecha pasalo a la izquierda y y hacele una sombra a los titulos que se puedan dificultar leer"
+- **L30** (parent): T20 committed (7e9596e); onBackdrop shadow radius 10, offset 1; 506/506 tests.
