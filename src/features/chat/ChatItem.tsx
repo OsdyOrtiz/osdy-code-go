@@ -8,6 +8,7 @@ import { assistantParts } from './assistant';
 import { chatCopy } from './copy';
 import { clipLines, type DiffLine } from './diff';
 import { ChatIcon } from './icons';
+import { ImageTiles, imageRefs, ToolImages } from './images/ChatImage';
 import { Markdown } from './Markdown';
 import { noticeLook, type Severity } from './notice';
 import { commandLanguage, toolCard, type ToolCard, type ToolIcon } from './tools';
@@ -29,13 +30,7 @@ export const ChatItem = memo(function ChatItem({ item }: { item: Item }) {
 function ItemBody({ item }: { item: Item }) {
   switch (item.kind) {
     case 'user':
-      return (
-        <View style={styles.userRow}>
-          <View style={styles.userBubble}>
-            <Text selectable accessibilityLabel={strings.userMessage(item.text)} style={styles.prose}>{item.text}</Text>
-          </View>
-        </View>
-      );
+      return <UserBubble item={item} />;
     case 'assistant':
       return <Assistant item={item} />;
     case 'tool':
@@ -49,6 +44,20 @@ function ItemBody({ item }: { item: Item }) {
     default:
       return <Text style={styles.placeholder}>{strings.unsupportedItem}</Text>;
   }
+}
+
+/** The desktop's user bubble: its images as numbered tiles over the text. */
+function UserBubble({ item }: { item: Extract<Item, { kind: 'user' }> }) {
+  const images = useMemo(() => imageRefs(item), [item]);
+  return (
+    <View style={styles.userRow}>
+      <View style={styles.userBubble}>
+        {images.length > 0 && <ImageTiles images={images} />}
+        {(!!item.text || !images.length) &&
+          <Text selectable accessibilityLabel={strings.userMessage(item.text)} style={styles.prose}>{item.text}</Text>}
+      </View>
+    </View>
+  );
 }
 
 function Assistant({ item }: { item: Extract<Item, { kind: 'assistant' }> }) {
@@ -124,11 +133,12 @@ function StepRow({ card, status, time, quiet, open, onPress }: {
   );
 }
 
-/** A tool step: one quiet line that unfolds into its card; a failed step starts open. */
+/** A tool step: one quiet line that unfolds into its card; a failed step or one with images starts open. */
 function ToolStep({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
   const card = useMemo(() => toolCard(item.name, item.args, item.status, item.output), [item]);
+  const images = useMemo(() => imageRefs(item), [item]);
   const [toggled, setToggled] = useState(false);
-  const open = card.openByDefault !== toggled;
+  const open = (card.openByDefault || images.length > 0) !== toggled;
   const time = duration(item.durationMs);
   const row = <StepRow card={card} status={item.status} time={time} quiet={!open} open={open} onPress={() => setToggled(!toggled)} />;
   if (!open) return row;
@@ -139,6 +149,7 @@ function ToolStep({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
         {'diff' in card.input ? <DiffWell lines={card.input.diff} /> : <TextWell text={card.input.text} from="head" max={INPUT_LINES} />}
       </View>}
       {!!card.output.trim() && <View style={styles.body}><TextWell text={card.output} from="tail" max={OUTPUT_LINES} /></View>}
+      {images.length > 0 && <View style={styles.body}><ToolImages images={images} /></View>}
       <StatusFooter status={item.status} time={time} />
     </View>
   );
@@ -232,7 +243,7 @@ const styles = themedStyles(() => ({
   placeholder: { color: colors.muted, ...font.italic, fontSize: 13 },
   // The desktop's user bubble: right-aligned on the theme's raised color.
   userRow: { flexDirection: 'row', justifyContent: 'flex-end' },
-  userBubble: { maxWidth: '86%', minWidth: 0, backgroundColor: colors.raised, borderRadius: radii.pane,
+  userBubble: { maxWidth: '86%', minWidth: 0, gap: spacing.md, backgroundColor: colors.raised, borderRadius: radii.pane,
     paddingVertical: 10, paddingHorizontal: spacing.xl },
   assistant: { gap: spacing.lg },
   thinking: { gap: spacing.xs },

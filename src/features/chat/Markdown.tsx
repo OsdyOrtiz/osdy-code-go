@@ -3,7 +3,7 @@ import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { mix } from '../../ui/palette';
 import { colors, currentTheme, font, radii, spacing, themedStyles } from '../../ui/theme';
 import { chatCopy } from './copy';
-import { ChatIcon } from './icons';
+import { MarkdownPicture } from './images/ChatImage';
 import { parseMarkdown, type Block, type Inline } from './markdownSyntax';
 
 /** An answer's Markdown as the desktop's prose: unboxed on the background, code in cards. */
@@ -14,20 +14,6 @@ export const Markdown = memo(function Markdown({ text, size = 14 }: { text: stri
 });
 
 type Base = { fontSize: number; lineHeight: number };
-
-/**
- * A Markdown image. For now its alt text in a placeholder tile; images in answers come with S6 (T7), which renders
- * the picture here from the source it is given.
- */
-export function MarkdownImage({ alt }: { src: string; alt: string }) {
-  const label = chatCopy().image(alt);
-  return (
-    <View accessible accessibilityRole="image" accessibilityLabel={label} style={styles.image}>
-      <ChatIcon name="file" size={14} color={colors.faint} />
-      <Text style={styles.imageText}>{label}</Text>
-    </View>
-  );
-}
 
 function BlockView({ block, base }: { block: Block; base: Base }): ReactNode {
   switch (block.type) {
@@ -41,7 +27,7 @@ function BlockView({ block, base }: { block: Block; base: Base }): ReactNode {
       const images = block.content.filter((node) => node.type === 'image');
       // A paragraph of only images shows them as blocks.
       if (images.length && block.content.every((node) => node.type === 'image' || (node.type === 'text' && !node.text.trim()))) {
-        return <>{images.map((image, index) => <MarkdownImage key={index} src={image.src} alt={image.alt} />)}</>;
+        return <>{images.map((image, index) => <MarkdownPicture key={index} src={image.src} alt={image.alt} />)}</>;
       }
       return <Text selectable style={[styles.text, base]}>{inlines(block.content)}</Text>;
     }
@@ -152,8 +138,5 @@ const styles = themedStyles(() => ({
   well: { backgroundColor: colors.well, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: radii.well },
   wellContent: { padding: spacing.lg },
   code: { color: colors.fg, ...font.mono, fontSize: 12.5, lineHeight: 21 },
-  image: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', minHeight: 44,
-    paddingHorizontal: spacing.lg, borderRadius: radii.well, backgroundColor: colors.well,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   imageText: { color: colors.muted, ...font.italic, fontSize: 13 },
 }));

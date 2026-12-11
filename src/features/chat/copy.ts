@@ -12,6 +12,11 @@ const copy = {
     earlierLines: (count: number) => `Mostrar ${count} ${count === 1 ? 'línea anterior' : 'líneas anteriores'}`,
     fewerLines: 'Mostrar menos',
     image: (alt: string) => alt ? `Imagen: ${alt}` : 'Imagen',
+    imageNumber: (n: number) => `Imagen ${n}`,
+    imageLoading: 'Cargando imagen',
+    imageUnavailable: 'Imagen no disponible',
+    imageOutdated: 'Actualiza Osdy Code Desktop para ver imágenes',
+    closeImage: 'Cerrar imagen',
     diff: (added: number, removed: number) => `${added} añadidas, ${removed} quitadas`,
   },
   en: {
@@ -24,6 +29,11 @@ const copy = {
     earlierLines: (count: number) => `Show ${count} earlier ${count === 1 ? 'line' : 'lines'}`,
     fewerLines: 'Show less',
     image: (alt: string) => alt ? `Image: ${alt}` : 'Image',
+    imageNumber: (n: number) => `Image ${n}`,
+    imageLoading: 'Loading image',
+    imageUnavailable: 'Image unavailable',
+    imageOutdated: 'Update Osdy Code Desktop to see images',
+    closeImage: 'Close image',
     diff: (added: number, removed: number) => `${added} added, ${removed} removed`,
   },
 };

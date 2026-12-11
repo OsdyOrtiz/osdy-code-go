@@ -9,7 +9,7 @@ import {
   useLiveComposer,
 } from '../features/composer';
 import { inputColors } from '../features/composer/parts';
-import { answerStreaming, ChatItem } from '../features/chat';
+import { answerStreaming, ChatImagesProvider, ChatItem } from '../features/chat';
 import { EngramButton, EngramSheet } from '../features/engram';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
@@ -283,6 +283,7 @@ export function AgentScreen({
               // collapsable={false}: keep a real native parent so the floating todo island's elevation
               // stays inside the transcript and never draws above the panel or drawer scrims.
               <View collapsable={false} style={consoleStyles.transcript}>
+                <ChatImagesProvider connection={connection} generation={generation} agentId={agentId}>
                 <FlatList
                   ref={list}
                   inverted
@@ -317,6 +318,7 @@ export function AgentScreen({
                     <Text style={styles.text}>{transcript ? strings.transcriptEmpty : strings.transcriptLoading}</Text>
                   ) : undefined}
                 />
+                </ChatImagesProvider>
                 {marks.length > 0 && <View pointerEvents="box-none" style={consoleStyles.rail}>
                   {marks.map((mark, n) => {
                     const top = `${100 * (mark / Math.max(1, lastItemIndex))}%` as const;
