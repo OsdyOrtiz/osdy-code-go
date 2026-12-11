@@ -15,6 +15,15 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S8** (user, L7): "mejoraria el UX UI del menu de ajustes ya que se ve feo actualmente" — redesign Ajustes for a cleaner, more polished mobile layout (same three sections and behavior).
 - **S9** (user, L7): "yo haria mas movido el y con mas particulas los fonods" — backgrounds get more particles and livelier motion (still native-driver, paused in background, off with reduced motion).
 - **S10** (user, L7): "en casos como petals que salieran petalos en neon hacia abajo, snow cabin que caiga nieve y asi sucesivamente como elementos especificos segun el nombre del theme .. nada complejo pero detallitos. en mapache quisiera mas elemntos en rosa neon" — each scene theme adds simple themed elements to the background (Petals: neon petals falling; Snow Cabin: snow falling; and so on per theme name); Mapache Neon Tokyo gets more neon pink elements. Other themes keep the generic particles.
+- **S11** (user, L9): "en el chat si me gustaria que se viera esa animaciones, no solo en la parte de arriba si no que tambien en la de abajo" — in the chat screen the background particles and theme motifs stay visible over the whole height, including the lower part (transcript bottom and around the composer), not only at the top.
+- **S12** (user, L9): "en ajustes tener una opcion para poder controlar la velociddad de esas animaciones o apagarlas" — Ajustes gets a background-animation control: off, slow, normal, fast (normal = today's speed); saved on the phone and applied to the particles and motifs everywhere; off draws no animated elements.
+- **S13** (user, L10): "qeu salga en el chat pero no en las tarjetas de respuesta" — the background animation shows in the chat around the messages, but the response cards (agent replies, tool/reasoning rows, user bubbles) are solid enough that particles/motifs do not show through them.
+- **S14** (user, L10): "en el theme mapache metele mas amor, hagamos algo especial para ese mas que lineas y puntos, te doy libertad creativa" — Mapache Neon Tokyo gets a special background beyond lines and dots (creative freedom), still light on performance and respecting the speed/off setting and reduced motion.
+- **S15** (user, L11): "todavia no me gusta como esta esa parte de los ajustes, quiero algo mas por pasos que aparezcan las opciones de configuracion y cuando presione me lleve a la pantalla de esa configuracion" — Ajustes opens on a list of settings options (rows with icon, title, current value and chevron: Cuentas, Perfiles de modelo, Idioma, Temas); pressing a row opens that setting's own screen with a back control (and Android back returns to the list).
+- **S16** (user, L11): "en temas igual mejorame esa UX/Ui al selecionar las animaciones, que sea una barra mejor" — the background-animation choice becomes a better bar: a 4-step slider-style bar (Apagadas · Lentas · Normales · Rápidas) with a draggable/tappable thumb and the current label, instead of the segmented buttons.
+- **S17** (user, L12): "me gusta la idea de la ciudad auqn no soy tan fan de los corazones, el cielo te quedo super, auque la ciudad no se, mira el theme de mapache en osdy code desktop toma referencia de alli sin llevar tal cual" — Mapache Neon Tokyo: remove the rising hearts; keep the sky (motes, comets, glow) as is; redesign the city taking the desktop's Mapache Neon Tokyo scene (`osdy-code-desktop/crates/app/themes/examples/mapache-neon-tokyo.json` `sceneCode`) as reference, not a literal copy.
+- **S18** (user, L13): "te esta quedando hermoso el theme de mapache solo que yo quitaria las particulas hacia arriba en este caso y meteria el sakura que tenemos en osdy desktop y los petalos neones brillantes cayendo" — Mapache Neon Tokyo: no particles moving upward (rising motes / upward-drifting generic particles); add the sakura from the desktop's Mapache scene and bright neon petals falling.
+- **S19** (user, L13): "quiero que se traduzca mejor cuando el fold este con la pantalla extendida" — the Mapache scene (city, sakura, petals, sky) adapts well to the unfolded wide screen (composition re-laid for wide/near-square layouts, not just stretched or sparse).
 
 ## Tasks
 
@@ -28,6 +37,12 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T6 | S7 | worker — composer input follows the theme | 773e807 |
 | T7 | S8 | worker — Ajustes redesign (+ parent: Chip tints themed) | 6c1f89a |
 | T8 | S9 S10 | worker — livelier backdrop with per-theme motifs | cba9f7d |
+| T9 | S11 | worker — chat shows the backdrop top to bottom || 753aa1d |
+| T10 | S12 | worker — animation speed/off setting || a4e83c2 |
+| T11 | S13 | worker — solid response cards in chat || 753aa1d |
+| T12 | S14 | worker (after T10) — special Mapache Neon Tokyo scene || 7c2a3ff |
+| T13 | S15 S16 | worker — Ajustes as a list with sub-screens + animation bar || 611011b |
+| T14 | S17 S18 S19 | worker — Mapache city redesign from the desktop reference, no hearts; sakura + neon petals, no upward particles, unfolded layout || 7cababf |
 
 ## Log
 
@@ -39,3 +54,9 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L6** (user): "o sea las naimaciones" — asked what porting the desktop scene animations takes; explorer: scenes are JS (`themes/scenes/*.js` + `kit.js`, run in QuickJS), no image assets; proposed follow-up: Skia painter + reuse kit.js, POC Aurora + Mapache Neon Tokyo. Not started.
 - **L7** (user): "ya lo verifique y se ven bien, yo lo que haria seria corregir el input de texto del chat que no cambia de color y se ve mal sobre todo en los themes claros, y tambien mejoraria el UX UI del menu de ajustes ya que se ve feo actualmente, yo haria mas movido el y con mas particulas los fonods, y en casos como petals que salieran petalos en neon hacia abajo, snow cabin que caiga nieve y asi sucesivamente como elementos especificos segun el nombre del theme .. nada complejo pero detallitos. en mapache quisiera mas elemntos en rosa neon"
 - **L8** (parent): T6–T8 integrated; typecheck OK, 466/466 tests; app reloads on the phone without errors (visual review of the motifs and Ajustes pending by the user).
+- **L9** (user): "cambiare solo unas cosas en el chat si me gustaria que se viera esa animaciones,  no solo en la parte de arriba si no que tambien en la de abajo y en ajustes tener una opcion para poder controlar la velociddad de esas animaciones o apagarlas"
+- **L10** (user): "qeu salga en el chat pero no en las tarjetas de respuesta, en el theme mapache metele mas amor, hagamos algo especial para ese mas que lineas y puntos, te doy libertad creativa"
+- **L11** (user): "en temas en el menu todavia no me gusta como esta esa parte de los ajustes, quiero algo mas por pasos que aparezcan las opciones de configuracion y cuando presione me lleve a la pantalla de esa configuracion y en temas igual mejorame esa UX/Ui al selecionar las animaciones, que sea una barra mejor"
+- **L12** (user): "me gusta la idea de la ciudad auqn no soy tan fan de los corazones, el cielo te quedo super, auque la ciudad no se, mira el theme de mapache en osdy code desktop toma referencia de alli sin llevar tal cual"
+- **L13** (user): "te esta quedando hermoso el theme de mapache solo que yo quitaria las particulas hacia arriba en este caso y meteria el sakura que tenemos en osdy desktop y los petalos neones brillantes cayendo.. y quiero que se traduzca mejor cuando el fold este con la pantalla extendida"
+- **L14** (parent): T9–T14 integrated and committed; typecheck OK, 497/497 tests. Not yet seen on the Fold inner screen.
