@@ -8,7 +8,7 @@ import { SurfaceCard } from '..';
 
 jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
-  return { StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView' };
+  return { StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Platform: { OS: 'android' } };
 });
 jest.mock('../mermaidScript', () => ({ mermaidScript: () => 'window.mermaid={};' }));
 

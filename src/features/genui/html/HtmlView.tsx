@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
-import { Alert, Linking, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Alert, Linking, Platform, Text, View, type LayoutChangeEvent } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { Surface } from '../../../protocol';
 import { language } from '../../../strings';
@@ -133,6 +133,8 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
   const { text: reachText, open } = reach(host.spec);
   const { nonce } = relay;
   const onMessage = ({ nativeEvent }: WebViewMessageEvent) => {
+    // A callback queued by a WebView of an earlier load: its page is gone.
+    if (relay.load !== host.load) return;
     const message = readRelayMessage(nativeEvent.data, nonce);
     if (typeof message === 'string') host.receive(message);
     else if (message) host.revoke();
@@ -172,6 +174,8 @@ export function HtmlSurface({ surface }: { surface: Surface }) {
           allowUniversalAccessFromFileURLs={false}
           mixedContentMode="never"
           osdyLockdown
+          // iOS: a nonpersistent data store (Android's incognito would wipe the app-wide cookie jar; osdyLockdown covers it).
+          incognito={Platform.OS === 'ios'}
           sharedCookiesEnabled={false}
           thirdPartyCookiesEnabled={false}
           domStorageEnabled={false}

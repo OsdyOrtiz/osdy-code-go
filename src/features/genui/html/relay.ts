@@ -14,6 +14,8 @@ import { cspPolicy, type Csp } from './page';
 
 /** The largest message relayed from the page (UTF-16 code units of its JSON). */
 export const MAX_RELAYED = 128 * 1024;
+/** Messages per second the relay forwards to the app; the rest are dropped before the native bridge. */
+export const RELAY_RATE = 40;
 
 /**
  * The relay's own policy: the page's (a srcdoc document inherits its parent's policy, so the relay must allow what
@@ -41,6 +43,7 @@ export function relayScript(nonce: string): string {
   var NONCE = ${scriptJson(nonce)};
   var MAX = ${MAX_RELAYED};
   var loads = 0;
+  var windowStart = 0, inWindow = 0;
   var revoked = false;
   function view() {
     if (revoked) return null;
@@ -64,6 +67,9 @@ export function relayScript(nonce: string): string {
     var text;
     try { text = JSON.stringify(data); } catch (e) { return; }
     if (typeof text !== "string" || text.length > MAX) return;
+    var now = Date.now();
+    if (now - windowStart >= 1000) { windowStart = now; inWindow = 0; }
+    if (++inWindow > ${RELAY_RATE}) return;
     native({ relay: NONCE, message: text });
   });
   Object.defineProperty(window, "__gentleDeliver", {

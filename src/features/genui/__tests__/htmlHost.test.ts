@@ -366,3 +366,16 @@ test('a page that left its document is stopped: no data, no answers, until the u
   handshake();
   expect(posted.at(-1)?.params?.structuredContent).toEqual({ secret: 1 });
 });
+
+test('a late send failure cannot change the replacement page status', async () => {
+  const { host, effects, handshake, receive, settle } = setup();
+  handshake();
+  receive({ id: 7, method: 'ui/message', params: {
+    role: 'user', content: { type: 'text', text: 'hola' },
+  } });
+  expect(host.update(surface({ html: '<p>replacement</p>' }, 2))).toBe('reload');
+  effects.changed.mockClear();
+  await settle({ ok: false, error: 'stale version' });
+  expect(host.status).toEqual({ state: 'idle' });
+  expect(effects.changed).not.toHaveBeenCalled();
+});

@@ -1,6 +1,6 @@
 import * as ExpoCrypto from 'expo-crypto';
 import { act } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import type { Surface } from '../../../protocol';
 import { setLanguage } from '../../../strings';
@@ -9,7 +9,7 @@ import { SurfaceCard } from '..';
 jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
   return { StyleSheet, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
-    Alert: { alert: jest.fn() }, Linking: { openURL: jest.fn(async () => {}) } };
+    Platform: { OS: 'android' }, Alert: { alert: jest.fn() }, Linking: { openURL: jest.fn(async () => {}) } };
 });
 const mockInjectJavaScript = jest.fn();
 jest.mock('react-native-webview', () => {
@@ -176,4 +176,30 @@ test('new data reaches the running page; a new page reloads with a fresh relay',
   mockInjectJavaScript.mockClear();
   fromPage({ id: 1, method: 'ping' }, old);
   expect(mockInjectJavaScript).not.toHaveBeenCalled();
+});
+
+test('an event queued by an old WebView cannot reach its replacement', () => {
+  render();
+  const oldNonce = nonce();
+  const oldOnMessage = web().props.onMessage as (event: object) => void;
+  render({ ...page, version: 2, spec: { html: '<p>replacement</p>' } });
+  expect(nonce()).not.toBe(oldNonce);
+  mockInjectJavaScript.mockClear();
+  act(() => oldOnMessage({ nativeEvent: { data: JSON.stringify({
+    relay: oldNonce, message: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+  }) } }));
+  expect(mockInjectJavaScript).not.toHaveBeenCalled();
+});
+
+test('only iOS asks for a nonpersistent data store; Android relies on osdyLockdown and keeps the shared cookie jar', () => {
+  render();
+  expect(web().props.incognito).toBe(false);
+  const os = Platform.OS;
+  Object.assign(Platform, { OS: 'ios' });
+  try {
+    render({ ...page, version: 2 });
+    expect(web().props.incognito).toBe(true);
+  } finally {
+    Object.assign(Platform, { OS: os });
+  }
 });

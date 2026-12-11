@@ -1,6 +1,6 @@
 import * as ExpoCrypto from 'expo-crypto';
 import {
-  allowNavigation, deliverScript, MAX_RELAYED, newNonce, readRelayMessage, relayDocument, relayPolicy, relayScript,
+  allowNavigation, deliverScript, MAX_RELAYED, newNonce, RELAY_RATE, readRelayMessage, relayDocument, relayPolicy, relayScript,
 } from '../html/relay';
 import { cspPolicy, emptyCsp, parseCsp, parseHtmlSpec } from '../html/page';
 
@@ -104,6 +104,21 @@ test('trust is bound to the iframe\'s first document: a navigation or reload rev
   expect(frame.postMessage).not.toHaveBeenCalled();
   expect(readRelayMessage(JSON.stringify({ relay: 'n0nce', revoked: true }), 'n0nce')).toEqual({ revoked: true });
   expect(readRelayMessage(JSON.stringify({ relay: 'guess', revoked: true }), 'n0nce')).toBeUndefined();
+});
+
+test('the relay forwards at most RELAY_RATE messages a second to the app', () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+  try {
+    const { frame, native, dispatch, loaded } = runRelay();
+    loaded();
+    for (let i = 0; i < RELAY_RATE + 5; i++) dispatch(frame, { jsonrpc: '2.0', id: i, method: 'ping' });
+    expect(native.postMessage).toHaveBeenCalledTimes(RELAY_RATE);
+    now.mockReturnValue(11_000);
+    dispatch(frame, { jsonrpc: '2.0', id: 99, method: 'ping' });
+    expect(native.postMessage).toHaveBeenCalledTimes(RELAY_RATE + 1);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 test('a nonce is 16 bytes from expo-crypto, and there is none when it fails', () => {

@@ -46,10 +46,10 @@ index 1b5c4c9..87614f5 100644
          boolean allowMultiple = fileChooserParams.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
  
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-index 80c6803..c5b9526 100644
+index 80c6803..cbb46f5 100644
 --- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-@@ -107,6 +107,18 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+@@ -107,6 +107,32 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
          this.nestedScrollEnabled = nestedScrollEnabled;
      }
  
@@ -61,6 +61,20 @@ index 80c6803..c5b9526 100644
 +        this.osdyLockdown = osdyLockdown;
 +    }
 +
++    // Osdy lockdown: at most OSDY_MESSAGE_RATE bridge messages per second reach React Native; the rest are dropped.
++    protected static final int OSDY_MESSAGE_RATE = 60;
++    protected long osdyMessageWindowStart = 0;
++    protected int osdyMessagesInWindow = 0;
++
++    protected synchronized boolean osdyAcceptMessage() {
++        long now = android.os.SystemClock.uptimeMillis();
++        if (now - osdyMessageWindowStart >= 1000) {
++            osdyMessageWindowStart = now;
++            osdyMessagesInWindow = 0;
++        }
++        return ++osdyMessagesInWindow <= OSDY_MESSAGE_RATE;
++    }
++
 +    public boolean isOsdyLockdown() {
 +        return osdyLockdown;
 +    }
@@ -68,6 +82,23 @@ index 80c6803..c5b9526 100644
      @Override
      public void onHostResume() {
          // do nothing
+@@ -253,6 +279,8 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+             this.bridgeListener = new WebViewCompat.WebMessageListener() {
+               @Override
+               public void onPostMessage(@NonNull WebView view, @NonNull WebMessageCompat message, @NonNull Uri sourceOrigin, boolean isMainFrame, @NonNull JavaScriptReplyProxy replyProxy) {
++                // Osdy lockdown: only the top document (the relay) may talk to the app; frames inside it may not.
++                if (RNCWebView.this.osdyLockdown && !isMainFrame) return;
+                 RNCWebView.this.onMessage(message.getData(), sourceOrigin.toString());
+               }
+             };
+@@ -325,6 +353,7 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+     }
+ 
+     public void onMessage(String message, String sourceUrl) {
++        if (osdyLockdown && !osdyAcceptMessage()) return;
+         ThemedReactContext reactContext = getThemedReactContext();
+         RNCWebView mWebView = this;
+ 
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
 index 209b855..1d5758e 100644
 --- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java

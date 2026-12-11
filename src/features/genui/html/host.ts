@@ -49,7 +49,7 @@ type EventParams = Omit<GenUiEventParams, 'agentId'>;
 type PageMessage = { id?: RpcId; params: EventParams };
 /** Why the page stopped: it left its srcdoc document, or its process crashed too often. */
 export type StopReason = 'navigated' | 'crashed';
-type Sending = { kind: 'message'; message: PageMessage } | { kind: 'context' };
+type Sending = ({ kind: 'message'; message: PageMessage } | { kind: 'context' }) & { load: number };
 
 const clamp = (height: number) => Math.round(Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, height)));
 const specRecord = (spec: unknown): Json => isRecord(spec) ? spec : {};
@@ -117,6 +117,8 @@ export class HtmlHost {
   private reload() {
     this.load += 1;
     this.dropPage();
+    // A send still on its way belonged to the old page: the new one starts with nothing sent.
+    this.status = { state: 'idle' };
     this.bridge.setCapabilities(capabilities(this.spec ? cspValue(this.spec.csp) : {}));
     this.height = clamp(this.spec?.height ?? CARD_START_HEIGHT);
   }
@@ -266,7 +268,7 @@ export class HtmlHost {
   }
 
   private dispatch(message: PageMessage) {
-    const sending: Sending = { kind: 'message', message };
+    const sending: Sending = { kind: 'message', message, load: this.load };
     this.inFlight = sending;
     this.status = { state: 'sending' };
     this.effects.changed();
@@ -278,7 +280,7 @@ export class HtmlHost {
     const { content, structured } = this.context;
     this.context = undefined;
     const change: Json = { op: 'context', content, ...(structured && { structuredContent: structured }) };
-    const sending: Sending = { kind: 'context' };
+    const sending: Sending = { kind: 'context', load: this.load };
     this.inFlight = sending;
     void this.effects.send(this.event([change], ['updated what the agent should know']))
       .then((outcome) => this.settle(sending, outcome));
@@ -288,6 +290,11 @@ export class HtmlHost {
     if (this.inFlight === sending) this.inFlight = undefined;
     // The card went: its answer goes nowhere (the chat's surfaces refresh on their own).
     if (this.disposed) return;
+    // A send from a page that has since reloaded: its outcome belongs to that page, not to the replacement.
+    if (sending.load !== this.load) {
+      if (this.context && !this.cancelContext && !this.inFlight) this.sendContext();
+      return;
+    }
     if (outcome.ok) {
       // A message is a new version of the page's surface (same spec).
       if (outcome.current.version > this.surface.version) this.surface = { ...this.surface, version: outcome.current.version };
