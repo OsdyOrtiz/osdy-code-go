@@ -26,6 +26,12 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **S19** (user, L13): "quiero que se traduzca mejor cuando el fold este con la pantalla extendida" — the Mapache scene (city, sakura, petals, sky) adapts well to the unfolded wide screen (composition re-laid for wide/near-square layouts, not just stretched or sparse).
 - **S20** (user, L15): "cuando abro el celular pierdo detalle de la ciudad y la animacion del tren, en lugar de hacerle ese zoom podriamos extender la ciudad" — on the unfolded screen the Mapache city keeps the phone's pixel detail and the train animation; the city extends across the extra width (more buildings, same scale) instead of zooming.
 - **S21** (user, L15): "me gusta el cerezo pero hay pantallas donde dificulta la lectura de los titulos, y hay pantallas como en las de sesiones donde el fondo dificulta tambien la lectura del contenido de la pantalla , quisiera econtrar un punto donde sin sacrificar lo bonito que esta tambien sea funcional" — keep the sakura and the scene, but titles and content stay readable on every screen (e.g. Sesiones/Historial content, screen titles): balance decoration vs legibility.
+- **S22** (user, L17): "en la pantalla de inicio mejoremosla en cueanto al nuevo diseno que llevamos actualmente en las demas pantallas que te quedo chulo haciendo que el fondo se vea mejor" — Inicio adopts the new design of the other screens and lets the global background (scene) show: no opaque own sky over it, solid cards, readable text on the scene.
+- **S23** (user, L17): "cambia la direccion en la que cae los petalos en mapache ya que el cerezo paso a la derecha" — Mapache petals drift away from the right-side sakura (wind from the right, falling toward the left).
+- **S24** (user, L17): "subi un poco la ciudad para que se logre ver la animacion del tren pasando" — raise the Mapache city a bit so the passing train is visible above the bottom bars (tab bar / composer).
+- **S25** (user, L17): "sera que ponemos un guino del mapache que tenemos en el theme original del desktop?" — add a small nod to the raccoon from the desktop Mapache scene (parent decision: yes, a small subtle raccoon detail in the city).
+- **S26** (user, L18): "reduci un poco la cantidad de petalos que caen y la frecuencia del cometa" — Mapache: somewhat fewer falling petals and comets appear less often.
+- **S27** (user, L19/L20): "en el incio tambien hay titulos que se pueden confundir debido al fodno" + "quita la referencia del mapache, y baja un piquito la ciudad" — Inicio section titles stay readable over the scene (glass pill); the raccoon nod (S25) is removed; the city keeps the S24 height (lowering cancelled by the user in L21).
 
 ## Tasks
 
@@ -46,6 +52,9 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 | T13 | S15 S16 | worker — Ajustes as a list with sub-screens + animation bar || 611011b |
 | T14 | S17 S18 S19 | worker — Mapache city redesign from the desktop reference, no hearts; sakura + neon petals, no upward particles, unfolded layout || 7cababf |
 | T15 | S20 S21 | worker — wide city keeps detail + train; readability balance | 1e94aaa |
+| T16 | S22 | worker — Inicio in the new design over the scene | 06d37c7 |
+| T17 | S23 S24 S26 S27 (S25 cancelled) | worker — petals direction, higher city, raccoon nod | 1a278bd |
+| T18 | S27 | inline — Inicio section titles on a glass pill | 5d6ce1e |
 
 ## Log
 
@@ -65,3 +74,9 @@ Branch: `feat/settings-themes-home` (from `main` 6daec60).
 - **L14** (parent): T9–T14 integrated and committed; typecheck OK, 497/497 tests. Not yet seen on the Fold inner screen.
 - **L15** (user): "solo tengo una qyeja cuando abro el celular pierdo detalle de la  ciudad y la animacion del tren, en lugar de hacerle ese zoom podriamos extender la ciudad , me gusta el cerezo pero hay pantallas donde dificulta la lectura de los titulos, y hay pantallas como en las de sesiones donde el fondo dificulta tambien la lectura del contenido de la pantalla , quisiera econtrar un punto donde sin sacrificar lo bonito que esta tambien sea funcional"
 - **L16** (parent): T15 committed; 500/500 tests. Approach: top sakura to the top-right (titles are left), wide bottom canopy behind the street so the train crosses the full width, city pixel capped at 4, solid Sesiones rows, shared text halo for text on the scene. Inicio still draws its own opaque PairingSky over the global scene.
+- **L17** (user): "en la pantalla de inicio mejoremosla en cueanto al nuevo diseno que llevamos actualmente en las demas pantallas que te quedo chulo haciendo que el fondo se vea mejor, cambia la direccion en la que cae los petalos en mapache ya que el cerezo paso a la derecha, y subi un poco la ciudad para que se logre ver la animacion del tren pasando ..sera que ponemos un guino del mapache que tenemos en el theme original del desktop?"
+- **L18** (user): "reduci un poco la cantidad de petalos que caen y la frecuencia del cometa"
+- **L19** (user): "en el incio tambien hay titulos que se pueden confundir debido al fodno"
+- **L20** (user): "quita la referencia del mapache, y baja un piquito la ciudad"
+- **L21** (user): "no, sabes que disculpame pero si deja como tenias la ciudad"
+- **L22** (parent): T17 committed (1a278bd); raccoon removed, city at the S24 height; typecheck OK, 506/506 tests.
