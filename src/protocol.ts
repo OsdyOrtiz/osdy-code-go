@@ -59,7 +59,9 @@ export type Request =
   /** `id`: a positive integer, a `Memory.id`. */
   | { id: string; method: 'engram_memory'; params: { agentId: string; id: number } }
   | { id: string; method: 'engram_sync'; params: { agentId: string } }
-  | { id: string; method: 'engram_unignore'; params: { agentId: string } };
+  | { id: string; method: 'engram_unignore'; params: { agentId: string } }
+  | { id: string; method: 'list_previews'; params: { agentId: string } }
+  | { id: string; method: 'open_preview'; params: { agentId: string; previewId: string } };
 
 export type Method = Request['method'];
 
@@ -130,6 +132,10 @@ export type Results = {
   engram_memory: Memory;
   engram_sync: SyncDone;
   engram_unignore: SyncDone;
+  /** Newest first, at most 16; `[]` when the agent printed no dev-server URL. */
+  list_previews: { previews: Preview[] };
+  /** A one-time login URL to the desktop's proxy (2 minutes): open it at once, never keep or reuse it. */
+  open_preview: { url: string };
 };
 
 // Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
@@ -465,6 +471,11 @@ export type Memory = {
  * Stop ignoring); after `engram_unignore`, the rule that still ignores it.
  */
 export type SyncDone = { ok: boolean; message: string; ignored?: string };
+
+// Previews: osdy-code-desktop/docs/remote-protocol.md#previews. A desktop without them answers `unknown_method`;
+// `not_found` for an unknown agent or preview, `not_ready` ("The dev server is not running") when it doesn't answer.
+/** A loopback `http` URL the agent's tool output printed; `id` is opaque and stable per origin. */
+export type Preview = { id: string; url: string };
 
 // Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal). Read-only; a desktop without it never sends
 // `pal` and answers `pal_sprite` with `unknown_method`.
