@@ -30,8 +30,8 @@ Branches: phone `feat/remote-preview-chat-engram`, desktop `feat/remote-preview-
 | T7 | S6 S9 | worker (phone) — images in the chat | 4019cdd, 19e6cde |
 | T8 | S3 | verify — independent check of the preview proxy | verdict: S1 implemented (runtime unverified), S3 unmet → T9 |
 | T10 | S10 S11 S9 | inline (desktop) — `message` `type`/`details` on the wire + `cancel_job` method, doc first | desktop 33bc47c4, 33b9dafb; phone protocol 8027bfb |
-| T11 | S10 S9 | worker (phone) — extension messages as the desktop's custom cards | |
-| T12 | S11 S9 | worker (phone) — running jobs with Detener in the previews sheet | |
+| T11 | S10 S9 | worker (phone) — extension messages as the desktop's custom cards | 65cd61c |
+| T12 | S11 S9 | worker (phone) — running jobs with Detener in the previews sheet | 829bc8a |
 | T9 | S1 S3 S9 | worker (desktop) — fix T8 findings (revocation, framing, admission limits, Origin, referrer). Risk: item 2 | desktop 8e37e938, da3bb7d0, ea3281cd; parent review L16 (no blockers) |
 
 Order: lane desktop T1 → T3 → T4 → T9; lane phone T2 → T5 → T6 → T7 (each phone task after its desktop task). T8 after T3.
@@ -57,3 +57,4 @@ Order: lane desktop T1 → T3 → T4 → T9; lane phone T2 → T5 → T6 → T7 
 - **L17** (user): "listo ya lo probe y va super solo tengo unas observaciones :  tengo esos cuadros de texto los cuales no me salen en desktop, y me gustaria la opcion de cerrar esos servidores de desarrollo 🫣 tener esa funcionalidad" — screenshot: a `gentle-jobs.notice` message drawn as a large Markdown card; answer to "cerrar": "detener el proceso, de .net o de react o lo que sea pero detenerlo".
 - **L18** (user, choice): "En la hoja de vistas previas (el globo)".
 - **L19** (evidence, T10): wire `message` gains `type` (customType) and, for `gentle-jobs.notice` and `gentle-agents.*`, `details` with only the card fields (RED test `extension_messages_carry_their_type_and_only_the_card_details` first); `cancel_job {agentId, jobId}` → `{}` once sent through the session's `cancel_running_job` (unsupported when Gentle Shell lacks `cancel_job`, not_ready when not ready; RED parse test first; server test `cancel_job_needs_authentication_and_reaches_the_agent_without_subscribing`). fmt, clippy, full cargo test pass (core 1008, app 1348). Disk filled again (281 MB) during linking; removed `target/debug/incremental` (7.3 GB). Unrelated uncommitted edits in desktop `crates/app/src/features/osdy_gentle/package/` left untouched.
+- **L20** (evidence, T11/T12): 65cd61c custom cards (icon tinted only for danger/warning as the desktop's quiet step; badge in tone; tail/head/markdown bodies, 6 lines + show more); 829bc8a running jobs with Detener in the globe sheet (busy until the job leaves running; unsupported/unknown_method/other errors per row). typecheck + 604 tests pass; lint 31/13 baseline.
