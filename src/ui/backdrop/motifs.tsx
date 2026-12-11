@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Animated, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import type { Palette } from '../palette';
+import { mix, type Palette } from '../palette';
 import { along, between, noise, stepped, swing, travel, wave } from './motion';
+import { raccoon } from './raccoon';
 import { CANOPIES, SAKURA_COLORS, canopyPaths } from './sakura';
 
 type Clocks = readonly Animated.Value[];
@@ -470,7 +471,7 @@ function tokyo(area: Area) {
 
   return {
     unit, cols, floor, track, tips, far, farRim, farLights, skytree, skytreeDecks, tower, towerDecks, shades, midRim,
-    windows, signs, pillars, deck, deckRim, roofs, roofRims, boxes, acLights, ledge, ledgeRim, trim, pole, wires,
+    windows, signs, pillars, deck, deckRim, roofs, roofRims, boxes, acLights, ledgeTop, ledge, ledgeRim, trim, pole, wires,
   };
 }
 
@@ -488,7 +489,7 @@ const PETAL_ART = [
   [['..rh', '.rrh', 'rrr.', 'dr..'], ['.rrh', 'drr.'], ['rrh']],
   [['....rh.', '..rrrhh', '.rrrrh.', 'rrrrh..', 'drr....'], ['...rrh.', '.rrrrhh', 'ddrrr..'], ['..rrh', 'ddrr.']],
 ].map((frames) => frames.map((rows) => ({
-  width: rows[0].length, height: rows.length, paths: canopyPaths({ width: rows[0].length, rows }).paths,
+  width: rows[0].length, height: rows.length, paths: canopyPaths({ rows }).paths,
 })));
 /** The desktop's tumble: the open face while |sin| > 0.66, half above 0.33, else edge-on; mirrored while sin < 0. */
 const TUMBLE_EDGES = [0, 0.33, -0.33, 0.66, -0.66];
@@ -499,59 +500,47 @@ const SAKURA_ORDER = ['b', 's', 'p', 'l', 'h', 'c'];
 const isWide = (area: Area) => area.width >= 600 || area.width / area.height > 0.75;
 
 /**
- * The desktop's neon sakura, static: one canopy hangs from the top-left corner; a wide screen also gets the rising
- * canopy at the bottom-right, framing the scene diagonally, behind the street so the train passes in front of it.
- * Its lit blossoms glow softly.
- * Returns the drawn layers (`upper`, `lower`) and the top canopy's on-screen blossoms, where some petals break off.
+ * The desktop's neon sakura, static: one canopy hangs from the top-left corner. Its lit blossoms glow softly.
+ * Returns the drawn layers and the canopy's on-screen blossoms, where some petals break off.
  */
 function sakura({ clocks, area }: Scene, wide: boolean) {
   const unit = Math.min(4, Math.max(2, Math.round(Math.min(area.width, area.height) / 180)));
-  const { upper, lower } = CANOPIES;
-  const placed = [
-    { art: upper, mirror: false, x: Math.min(-unit, area.width * (wide ? 0.3 : 0.5) - upper.width * unit), y: -2 * unit },
-    ...(wide ? [{
-      art: lower, mirror: true, x: Math.max(area.width * 0.72, area.width + unit - lower.width * unit),
-      y: area.height + unit - lower.height * unit,
-    }] : []),
-  ];
-  const blossoms: { x: number; y: number }[] = [];
-  const [upperLayers, lowerLayers = []] = placed.map(({ art, mirror, x, y }, i) => {
-    const { paths, flip } = canopyPaths(art, mirror);
-    const width = art.width * unit;
-    const height = art.height * unit;
-    const at = art.flowers.map((flower) => ({ x: x + (flip(flower.x) + 0.5) * unit, y: y + (flower.y + 0.5) * unit, lit: flower.lit }))
-      .filter(({ x: fx, y: fy }) => fx > 0 && fx < area.width && fy > 0 && fy < area.height);
-    if (i === 0) blossoms.push(...at);
-    const lit = at.filter((flower) => flower.lit);
-    const tree = (
-      <View key={`sakura-${i}`} testID="mapache-sakura" pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width, height }}>
-        <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
-          {SAKURA_ORDER.map((letter) => <Path key={letter} d={paths[letter]} fill={SAKURA_COLORS[letter]} />)}
-        </Svg>
-      </View>
-    );
-    if (!lit.length) return [tree];
-    // A soft rose halo behind each lit blossom, breathing slowly.
-    const halo = piece(800 + i, {
-      x: 0, y: 0, width: area.width, height: area.height,
-      opacity: wave(clocks[[5, 6][i]], noise(i, 103), 0.25, 0.65),
-      transform: [],
-      children: (
-        <Svg width={area.width} height={area.height}>
-          <Defs>
-            <RadialGradient id={`mapache-bloom-${i}`} cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset="0" stopColor={TOKYO.rose} stopOpacity={0.55} />
-              <Stop offset="1" stopColor={TOKYO.rose} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          {lit.map((flower, k) => <Circle key={k} testID="mapache-blossom-glow" cx={flower.x} cy={flower.y} r={9 * unit}
-            fill={`url(#mapache-bloom-${i})`} />)}
-        </Svg>
-      ),
-    });
-    return [halo, tree];
+  const art = CANOPIES.upper;
+  const x = Math.min(-unit, area.width * (wide ? 0.3 : 0.5) - art.width * unit);
+  const y = -2 * unit;
+  const { paths } = canopyPaths(art);
+  const width = art.width * unit;
+  const height = art.height * unit;
+  const blossoms = art.flowers.map((flower) => ({ x: x + (flower.x + 0.5) * unit, y: y + (flower.y + 0.5) * unit, lit: flower.lit }))
+    .filter(({ x: fx, y: fy }) => fx > 0 && fx < area.width && fy > 0 && fy < area.height);
+  const lit = blossoms.filter((flower) => flower.lit);
+  const tree = (
+    <View key="sakura" testID="mapache-sakura" pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width, height }}>
+      <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
+        {SAKURA_ORDER.map((letter) => <Path key={letter} d={paths[letter]} fill={SAKURA_COLORS[letter]} />)}
+      </Svg>
+    </View>
+  );
+  if (!lit.length) return { layers: [tree], blossoms };
+  // A soft rose halo behind each lit blossom, breathing slowly.
+  const halo = piece(800, {
+    x: 0, y: 0, width: area.width, height: area.height,
+    opacity: wave(clocks[5], noise(0, 103), 0.25, 0.65),
+    transform: [],
+    children: (
+      <Svg width={area.width} height={area.height}>
+        <Defs>
+          <RadialGradient id="mapache-bloom-0" cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0" stopColor={TOKYO.rose} stopOpacity={0.55} />
+            <Stop offset="1" stopColor={TOKYO.rose} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        {lit.map((flower, k) => <Circle key={k} testID="mapache-blossom-glow" cx={flower.x} cy={flower.y} r={9 * unit}
+          fill="url(#mapache-bloom-0)" />)}
+      </Svg>
+    ),
   });
-  return { upper: upperLayers, lower: lowerLayers, blossoms };
+  return { layers: [halo, tree], blossoms };
 }
 
 /**
@@ -599,20 +588,62 @@ function fallingPetals({ clocks, area }: Scene, wide: boolean, blossoms: { x: nu
         { translateX: wave(clocks[pick([5, 6, 10] as const, i, 97)], noise(i, 100), sway) },
         { scaleX: stepped(spin, turn, TUMBLE_EDGES, (sine) => (sine < 0 ? -1 : 1)) },
       ],
-      children: frames.map((art, frame) => (
-        // Centered on the open frame, so the tumble never shifts the petal sideways.
-        <Animated.View key={frame} testID="mapache-petal-frame" style={{
-          position: 'absolute', left: ((open.width - art.width) / 2) * unit, top: ((open.height - art.height) / 2) * unit,
-          opacity: stepped(spin, turn, TUMBLE_EDGES, (sine) => (tumbleFrame(sine) === frame ? 1 : 0)),
-        }}>
-          <Svg width={art.width * unit} height={art.height * unit} viewBox={`0 0 ${art.width} ${art.height}`}>
-            {Object.entries(art.paths).map(([letter, d]) => (
-              <Path key={letter} testID={frame === 0 && letter === 'r' ? 'mapache-petal' : undefined} d={d}
-                fill={PETAL_COLORS[letter]} />
-            ))}
-          </Svg>
-        </Animated.View>
-      )),
+      children: tumbling(frames, unit, spin, turn, PETAL_COLORS, 'mapache-petal'),
+    });
+  });
+}
+
+/** The desktop tumble's open, half and edge-on frames, one shown at a time; the open frame's rose carries `testID`. */
+function tumbling(frames: (typeof PETAL_ART)[number], unit: number, spin: Animated.Value, turn: number,
+  colors: Record<string, string>, testID: string) {
+  const [open] = frames;
+  return frames.map((art, frame) => (
+    // Centered on the open frame, so the tumble never shifts the petal sideways.
+    <Animated.View key={frame} testID="mapache-petal-frame" style={{
+      position: 'absolute', left: ((open.width - art.width) / 2) * unit, top: ((open.height - art.height) / 2) * unit,
+      opacity: stepped(spin, turn, TUMBLE_EDGES, (sine) => (tumbleFrame(sine) === frame ? 1 : 0)),
+    }}>
+      <Svg width={art.width * unit} height={art.height * unit} viewBox={`0 0 ${art.width} ${art.height}`}>
+        {Object.entries(art.paths).map(([letter, d]) => (
+          <Path key={letter} testID={frame === 0 && letter === 'r' ? testID : undefined} d={d} fill={colors[letter]} />
+        ))}
+      </Svg>
+    </Animated.View>
+  ));
+}
+
+/** Far petals take on the violet of the night haze. */
+const DISTANT_COLORS = Object.fromEntries(Object.entries(PETAL_COLORS).map(([letter, color]) => [letter, mix(color, TOKYO.violet, 0.5)]));
+
+/**
+ * Two petals far behind the city, for depth: the smallest art at a fraction of the near petals' size, dim, violet
+ * tinted, unlit, on the slowest clocks with a shorter drift and breeze. Drawn before the city, they sink behind the
+ * skyline at `horizon` instead of reaching the street.
+ */
+function distantPetals({ clocks, area }: Scene, horizon: number) {
+  const unit = 0.75 * Math.max(2, Math.round(Math.min(area.width, 600) / 130));
+  const frames = PETAL_ART[0];
+  const [open] = frames;
+  const width = open.width * unit;
+  const height = open.height * unit;
+  const drift = 0.4 * Math.min(area.height * 0.25, area.width * 0.45);
+  return range(2).map((k) => {
+    const i = 10 + k;
+    const clock = clocks[[3, 4][k]];
+    const phase = (0.5 + k * 0.618 + 0.1 * noise(i, 93)) % 1;
+    const sway = between(i, 98, 2, 4) * unit;
+    const spin = clocks[pick([0, 1, 2] as const, i, 95)];
+    const turn = noise(i, 99);
+    return piece(720 + k, {
+      x: sway + (area.width - width - drift - 2 * sway) * ((k + 0.25 + 0.5 * noise(i, 94)) / 2),
+      y: 0, width, height, color: DISTANT_COLORS.r, opacity: 0.3,
+      transform: [
+        { translateY: travel(clock, phase, 1, -2 * height, horizon) },
+        { translateX: travel(clock, phase, 1, 0, (drift * horizon) / area.height) },
+        { translateX: wave(clocks[pick([5, 6, 10] as const, i, 97)], noise(i, 100), sway) },
+        { scaleX: stepped(spin, turn, TUMBLE_EDGES, (sine) => (sine < 0 ? -1 : 1)) },
+      ],
+      children: tumbling(frames, unit, spin, turn, DISTANT_COLORS, 'mapache-far-petal'),
     });
   });
 }
@@ -624,9 +655,10 @@ const CAR = 14;
  * Mapache Neon Tokyo: the desktop's Tokyo night city along the bottom (static layers), its windows switching in
  * warm and cool groups, humming vertical neon signs, blinking aircraft lights on the Skytree, Tokyo Tower and
  * spires, a train crossing the elevated track; the desktop's neon sakura with glowing blossoms, bright neon petals
- * falling with the wind from the left and an occasional comet. The street line stands above the bottom bars
+ * falling with the wind from the left (two far ones sinking behind the city) and an occasional comet; on wide
+ * screens, the Mapache's silhouette on the ledge. The street line stands above the bottom bars
  * so the train stays in view. Nothing rises: the theme's generic particles stay in place (`stillParticles`).
- * Re-composed, not stretched, on wide screens. Phone 28 / wide 33 animated elements at most, on the shared clocks.
+ * Re-composed, not stretched, on wide screens. Within the shared animated element budget, on the shared clocks.
  */
 function mapache(scene: Scene) {
   const { clocks, area, palette } = scene;
@@ -756,8 +788,31 @@ function mapache(scene: Scene) {
 
   const wide = isWide(area);
   const tree = sakura(scene, wide);
-  return [back, ...tips, ...windows, ...signs, ...tree.lower, train, front, ...street, ...tree.upper,
-    ...fallingPetals(scene, wide, tree.blossoms), ...comets];
+  // Far petals sink behind the city, a quarter of its band above the bottom, below the lowest mid block.
+  return [...distantPetals(scene, area.height - height * 0.25), back, ...tips, ...windows, ...signs, train, front, ...street, ...(wide ? [mapacheOnLedge(scene, city)] : []),
+    ...tree.layers, ...fallingPetals(scene, wide, tree.blossoms), ...comets];
+}
+
+/**
+ * Wide screens: the desktop's Mapache sits on the ledge in the bottom-right corner, its left edge some 78% across, seen
+ * from behind and looking out over the city, as a static near-black silhouette some 12% of the screen tall at the
+ * city's pixel size, with a faint neon rim where the city glow catches its top and left edges. It stands in front of
+ * the street, so the train passes briefly behind it.
+ */
+function mapacheOnLedge({ area, palette }: Scene, { unit, cols, floor, ledgeTop }: ReturnType<typeof tokyo>) {
+  const art = raccoon(Math.min(44, Math.max(20, Math.round((area.height * 0.12) / unit))));
+  const width = art.width * unit;
+  const height = art.height * unit;
+  const left = (Math.round(cols * 0.83) - Math.floor(art.width / 2)) * unit;
+  const top = area.height - (floor - ledgeTop) * unit - height;
+  return (
+    <View key="raccoon" testID="mapache-raccoon" pointerEvents="none" style={{ position: 'absolute', left, top, width, height }}>
+      <Svg width={width} height={height} viewBox={`0 0 ${art.width} ${art.height}`}>
+        <Path testID="mapache-raccoon-body" d={art.body} fill={mix(palette.bg, '#000000', 0.5)} />
+        <Path testID="mapache-raccoon-rim" d={art.rim} fill={TOKYO.pink} fillOpacity={0.3} />
+      </Svg>
+    </View>
+  );
 }
 
 /** `stillParticles`: this theme keeps that many generic particles, twinkling and swaying in place, never drifting up. */

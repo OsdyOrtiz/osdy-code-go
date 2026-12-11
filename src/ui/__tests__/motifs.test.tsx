@@ -261,6 +261,39 @@ test('Mapache Neon Tokyo drops neon petals that fall the whole height, tumbling 
     .toBeGreaterThanOrEqual(1);
 });
 
+test.each([[390, 850], [880, 1000]])('Mapache Neon Tokyo sends some petals far back, behind the city, on %ix%i', (width, height) => {
+  show('Mapache Neon Tokyo', width, height);
+  const near = holding('mapache-petal');
+  const far = holding('mapache-far-petal');
+  expect(near).toHaveLength(width > 600 ? 5 : 4);
+  expect(far).toHaveLength(2);
+  // Drawn before the city layers, so the skyline hides them.
+  const order = root.container.queryAll((node) => node.props.testID === 'mapache-city' || far.includes(node));
+  expect(order.slice(0, 2)).toEqual(far);
+  expect(order[2].props.testID).toBe('mapache-city');
+  const opacity = (style: { opacity: number | Interpolation }) =>
+    typeof style.opacity === 'number' ? style.opacity : Math.max(...outputs(style.opacity));
+  const city = layer('city').props.style;
+  for (const { props: { style } } of far) {
+    // Smaller, dimmer and unlit next to every near petal, tinted off the near rose.
+    expect(style.width).toBeLessThan(Math.min(...near.map(({ props }) => props.style.width)));
+    expect(opacity(style)).toBeLessThan(Math.min(...near.map(({ props }) => opacity(props.style))));
+    expect(style.shadowColor).toBeUndefined();
+    expect(style.backgroundColor).not.toBe('#ff007c');
+    // Slower: the slowest clocks.
+    expect(period(style.transform[0].translateY)).toBeGreaterThanOrEqual(55000);
+    // They fall into the skyline and sink behind it, drifting right like the near ones, never up.
+    const fall: Interpolation = style.transform[0].translateY;
+    expect(rises(fall)).toBe(false);
+    expect(Math.max(...fall.outputRange)).toBeGreaterThan(city.top);
+    expect(Math.max(...fall.outputRange)).toBeLessThan(height);
+    const drift: Interpolation = style.transform[1].translateX;
+    expect(Math.min(...drift.outputRange)).toBeGreaterThanOrEqual(0);
+    expect(style.left).toBeGreaterThanOrEqual(0);
+    expect(style.left + Math.max(...drift.outputRange) + style.width).toBeLessThanOrEqual(width);
+  }
+});
+
 const composition = (width: number, height: number) => {
   act(() => root.unmount());
   root = createRoot();
@@ -273,7 +306,7 @@ const composition = (width: number, height: number) => {
   const particles = root.container.queryAll((node) => node.props.testID === 'sky-particle').length;
   const [train] = holding('mapache-train');
   // Top-level scene layers in drawing order, back to front.
-  const order = root.container.queryAll((node) => node.props.testID === 'mapache-sakura' || node.props.testID === 'mapache-street'
+  const order = root.container.queryAll((node) => ['mapache-sakura', 'mapache-street', 'mapache-raccoon'].includes(node.props.testID)
     || node === train).map((node) => node === train ? 'train' : node.props.testID);
   return { unit: city.props.style.width / cols, blocks, trees, petalsX, budget: particles + elements().length,
     city: city.props.style, train: train?.props.style, order };
@@ -287,15 +320,13 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   expect(wide.blocks).toBeGreaterThan(phone.blocks * 1.5);
   expect(wide.city.top + wide.city.height).toBe(1000);
   expect(wide.city.height).toBeLessThanOrEqual(1000 * 0.22);
-  // A second canopy rises from the bottom-right corner, framing the scene diagonally with the top-left one.
+  // Only the top-left canopy: the bottom-right corner belongs to the Mapache.
   expect(phone.trees).toHaveLength(1);
-  expect(wide.trees).toHaveLength(2);
-  const [upper, lower] = [...wide.trees].sort((a, b) => a.top - b.top);
+  expect(wide.trees).toHaveLength(1);
+  const [upper] = wide.trees;
   expect(upper.left).toBeLessThanOrEqual(0);
   expect(upper.left + upper.width).toBeLessThan(880 / 2);
-  expect(lower.left).toBeGreaterThan(880 / 2);
-  expect(lower.left + lower.width).toBeGreaterThanOrEqual(880);
-  expect(lower.top + lower.height).toBeGreaterThanOrEqual(1000);
+  expect(upper.top).toBeLessThanOrEqual(0);
   // Petals spread across the whole width, and a few more of them.
   expect(wide.petalsX.length).toBeGreaterThan(phone.petalsX.length);
   expect(wide.petalsX).toHaveLength(5);
@@ -308,7 +339,50 @@ test('Mapache Neon Tokyo re-composes for an unfolded wide screen instead of stre
   for (const { budget } of [phone, wide]) expect(budget).toBeLessThanOrEqual(70);
 });
 
-test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the whole width in front of the low canopy', () => {
+test('Mapache Neon Tokyo seats the Mapache\'s dark silhouette on the ledge at the bottom-right of an unfolded screen only', () => {
+  show('Mapache Neon Tokyo', 390, 850);
+  expect(layer('raccoon')).toBeUndefined();
+  act(() => root.unmount());
+  root = createRoot();
+  show('Mapache Neon Tokyo', 880, 1000);
+  const raccoons = root.container.queryAll((node) => node.props.testID === 'mapache-raccoon');
+  expect(raccoons).toHaveLength(1);
+  const [raccoon] = raccoons;
+  // Static: a plain view, no animated values.
+  expect(raccoon.type).toBe('View');
+  expect(raccoon.queryAll((node) => node.type === 'AnimatedView')).toHaveLength(0);
+  const { left, top, width, height } = raccoon.props.style;
+  // In the bottom-right corner, some 10–14% of the screen tall, sitting on the ledge of the city band.
+  expect(left).toBeGreaterThanOrEqual(880 * 0.76);
+  expect(left).toBeLessThanOrEqual(880 * 0.8);
+  expect(left + width).toBeLessThanOrEqual(880);
+  // Still on the ledge, which starts 72% across.
+  expect(left).toBeGreaterThanOrEqual(880 * 0.72);
+  expect(height).toBeGreaterThanOrEqual(100);
+  expect(height).toBeLessThanOrEqual(140);
+  const city = layer('city').props.style;
+  expect(top).toBeGreaterThan(city.top);
+  expect(top + height).toBeLessThan(1000);
+  expect(top + height).toBeGreaterThan(1000 - city.height * 0.3);
+  // At the city's pixel size.
+  const [, , cols, rows] = raccoon.queryAll((node) => node.type === 'Svg')[0].props.viewBox.split(' ').map(Number);
+  const [, , cityCols] = layer('city').queryAll((node) => node.type === 'Svg')[0].props.viewBox.split(' ').map(Number);
+  expect(width / cols).toBe(city.width / cityCols);
+  expect(height / rows).toBe(city.width / cityCols);
+  // A near-black body with a faint pink rim, nothing else.
+  const [body] = raccoon.queryAll((node) => node.props.testID === 'mapache-raccoon-body');
+  const [r, g, b] = [1, 3, 5].map((k) => parseInt(body.props.fill.slice(k, k + 2), 16));
+  expect(Math.max(r, g, b)).toBeLessThan(0x20);
+  const [rim] = raccoon.queryAll((node) => node.props.testID === 'mapache-raccoon-rim');
+  expect(rim.props.fill).toBe('#ff86e5');
+  expect(rim.props.fillOpacity).toBeLessThanOrEqual(0.35);
+  expect(raccoon.queryAll((node) => node.type === 'Path')).toHaveLength(2);
+  // The train still crosses the whole width; it only passes behind the Mapache at the far right.
+  const [train] = holding('mapache-train');
+  expect(train.props.style.left + Math.max(...outputs(train.props.style.transform[0].translateX))).toBeGreaterThanOrEqual(880);
+});
+
+test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the whole width', () => {
   const phone = composition(390, 850);
   const wide = composition(880, 1000);
   expect(wide.unit).toBe(4);
@@ -320,8 +394,8 @@ test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the who
   const across = outputs(wide.train.transform[0].translateX);
   expect(wide.train.left + Math.min(...across) + wide.train.width).toBeLessThanOrEqual(0);
   expect(wide.train.left + Math.max(...across)).toBeGreaterThanOrEqual(880);
-  // The low canopy grows behind the train and the street; the top canopy hangs in front of the sky.
-  expect(wide.order).toEqual(['mapache-sakura', 'train', 'mapache-street', 'mapache-sakura']);
+  // The Mapache sits in front of the train and the street; the top canopy hangs in front of the sky.
+  expect(wide.order).toEqual(['train', 'mapache-street', 'mapache-raccoon', 'mapache-sakura']);
   expect(phone.order).toEqual(['train', 'mapache-street', 'mapache-sakura']);
 });
 
