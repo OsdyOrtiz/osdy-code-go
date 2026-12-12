@@ -330,7 +330,7 @@ test('the panel shows one section at a time, without session history', async () 
 
   press(strings.openAgentPanel);
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas']);
   expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
   expect(texts()).not.toContain('Tareas · 1');
   expect(texts()).not.toContain(strings.projectFolders);
@@ -372,7 +372,8 @@ test('the agent header only offers the workspace drawer and panel, but keeps rea
   renderAgent();
   const labels = nodes('Pressable').map((node) => node.props.accessibilityLabel);
   expect(labels).toEqual(expect.arrayContaining([strings.switchWorkspace, strings.openAgentPanel]));
-  for (const label of [strings.back, 'Primera', 'Segunda', strings.newSession, strings.currentMode(strings.mode.normal)]) {
+  for (const label of [strings.back, 'Primera', 'Segunda', strings.newSession, strings.currentMode(strings.mode.normal),
+    'Memoria', 'Vistas previas']) {
     expect(labels).not.toContain(label);
   }
   expect(nodes('ScrollView').some((node) => node.props.accessibilityRole === 'tablist')).toBe(false);
@@ -1330,7 +1331,7 @@ test('the chat shows the global backdrop top to bottom and the editor card is bo
 test.each([
   ['es', 'Rama: feat/desktop-parity-ui'],
   ['en', 'Branch: feat/desktop-parity-ui'],
-] as const)('the cover-width chat shows the %s live branch only in the panel footer', (lang, label) => {
+] as const)('the cover-width chat shows the %s live branch only in the panel footer', async (lang, label) => {
   mockWidth = 330;
   setLanguage(lang);
   renderAgent();
@@ -1340,9 +1341,9 @@ test.each([
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
   const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs).toHaveLength(4);
+  expect(tabs).toHaveLength(6);
   for (const tab of tabs) {
-    act(() => tab.props.onPress());
+    await act(async () => tab.props.onPress());
     const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);
     expect(nodes('View').filter(({ props }) => props.accessibilityLabel === label)).toEqual([pill]);
     expect(pill?.props.accessible).toBe(true);
@@ -1520,6 +1521,22 @@ test('unfolded, the agent panel docks beside the transcript without a scrim and 
   expect(panel.parent?.queryAll(({ type }) => type === 'FlatList')).toHaveLength(1);
   expect(nodes('Pressable').find(({ props }) => props.accessibilityLabel === strings.openAgentPanel)?.props
     .accessibilityState).toEqual({ expanded: true });
+
+  request.mockResolvedValueOnce({ project: 'osdy', items: [] });
+  press('Memoria', panel);
+  await act(async () => {});
+  const panelTexts = () => docked('docked-agent-panel')[0].queryAll(({ type }) => type === 'Text')
+    .map((node) => node.children.join(''));
+  expect(panelTexts()).toEqual(expect.arrayContaining(['Memoria', 'Engram · osdy']));
+  expect(request).toHaveBeenCalledWith('engram_memories', { agentId: other.id, scope: 'project', limit: 60 }, { generation });
+
+  request.mockResolvedValueOnce({ previews: [{ id: 'vite', url: 'http://localhost:5173/' }] });
+  press('Vistas previas', docked('docked-agent-panel')[0]);
+  await act(async () => {});
+  expect(panelTexts()).toEqual(expect.arrayContaining(['Vistas previas', 'localhost:5173']));
+  expect(panelTexts()).not.toContain('Engram · osdy');
+  expect(request).toHaveBeenCalledWith('list_previews', { agentId: other.id }, { generation });
+  expect(nodes('Modal')).toHaveLength(0);
 
   typePrompt('sigue');
   press(strings.send);

@@ -1,8 +1,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
+import { openBrowserAsync } from 'expo-web-browser';
 import { Connection } from '../../connection';
 import type { Activity } from '../../protocol';
-import { setLanguage } from '../../strings';
+import { setLanguage, strings } from '../../strings';
 import { alpha } from '../../ui/palette';
 import { colors, currentTheme, DEFAULT_THEME, setTheme } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
@@ -83,6 +84,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, WebSocket: Socket });
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   jest.mocked(useReducedMotion).mockReturnValue(true);
+  jest.mocked(openBrowserAsync).mockClear();
   setLanguage('es');
   root = createRoot({ textComponentTypes: ['Text'] });
   const listeners = new Set<(frame: RemoteFrame) => void>();
@@ -411,50 +413,86 @@ test('the usage button opens the usage sheet and leaves the context meter alone'
   expect(meter()?.props.accessibilityLabel).toBe('Contexto: 26%');
 });
 
-test('the previews button beside the agent panel button opens the dev-server previews sheet', () => {
+const panelTexts = () => nodeTexts(all((node) => node.type === 'View' && node.props.accessibilityViewIsModal)[0]);
+
+test('the previews tab lists and refreshes dev servers, and opens their URLs without a sheet', async () => {
   snapshot({ composer: realComposer });
+  press(strings.openAgentPanel);
+  expect(sentAfterSubscribe()).toEqual([]);
   press('Vistas previas');
-  expect(sentAfterSubscribe()).toEqual([expect.objectContaining({ method: 'list_previews', params: { agentId } })]);
+  const list = expect.objectContaining({ method: 'list_previews', params: { agentId } });
+  expect(sentAfterSubscribe()).toEqual([list]);
+  await reply(sentAfterSubscribe()[0].id, { result: { previews: [] } });
+  press('Actualizar');
+  expect(sentAfterSubscribe()).toEqual([list, list]);
+  await reply(sentAfterSubscribe()[1].id, { result: { previews: [{ id: 'vite', url: 'http://localhost:5173/' }] } });
+  expect(panelTexts()).toEqual(expect.arrayContaining(['Vistas previas', 'Servidores de desarrollo', 'localhost:5173']));
+  expect(all((node) => node.type === 'Modal')).toHaveLength(0);
+  press('Abrir localhost:5173 en el navegador');
+  expect(sentAfterSubscribe()).toEqual([list, list,
+    expect.objectContaining({ method: 'open_preview', params: { agentId, previewId: 'vite' } })]);
+  const url = 'http://desktop.test:1234/__osdy_preview?token=preview';
+  await reply(sentAfterSubscribe()[2].id, { result: { url } });
+  expect(openBrowserAsync).toHaveBeenCalledTimes(1);
+  expect(openBrowserAsync).toHaveBeenCalledWith(url);
 });
 
-test('the previews sheet lists the agent\'s running background jobs from activity and stops one', async () => {
+test('the previews tab lists the agent\'s running background jobs from activity and stops one', async () => {
   const activity: Activity = { subagents: [], todos: [], jobs: [
     { id: 'job-1', label: 'API backend :5092', status: 'running', startedAt: NOW - 65_000 },
     { id: 'job-2', label: 'old build', status: 'exited', exitCode: 0 },
   ] };
   snapshot({ composer: realComposer, activity });
+  press(strings.openAgentPanel);
   press('Vistas previas');
-  expect(sheetTexts()).toEqual(expect.arrayContaining(['Trabajos en segundo plano', 'API backend :5092', '1:05', 'Detener']));
-  expect(sheetTexts()).not.toContain('old build');
+  expect(panelTexts()).toEqual(expect.arrayContaining(['Trabajos en segundo plano', 'API backend :5092', '1:05', 'Detener']));
+  expect(panelTexts()).not.toContain('old build');
   press('Detener API backend :5092');
   expect(sentAfterSubscribe()).toEqual([
     expect.objectContaining({ method: 'list_previews', params: { agentId } }),
     expect.objectContaining({ method: 'cancel_job', params: { agentId, jobId: 'job-1' } }),
   ]);
   await reply(sentAfterSubscribe()[1].id, { result: {} });
-  expect(sheetTexts()).toContain('Deteniendo…');
+  expect(panelTexts()).toContain('Deteniendo…');
   patch({ activity: { ...activity, jobs: [{ ...activity.jobs[0], status: 'exited', exitCode: 137 }] } });
-  expect(sheetTexts()).not.toContain('API backend :5092');
-  expect(sheetTexts()).toContain('Sin trabajos corriendo.');
+  expect(panelTexts()).not.toContain('API backend :5092');
+  expect(panelTexts()).toContain('Sin trabajos corriendo.');
 });
 
-test('the Memory button right of the workspace button opens the agent\'s Engram sheet; closing it keeps the chat', async () => {
+test('the Memory tab searches, opens details and syncs Engram; closing the panel keeps the chat', async () => {
   snapshot({ composer: realComposer });
   expect(barButtons().slice(-2)).toEqual(['Consumo: 42%', 'Enviar']);
-  const inputRow = all((node) => node.props.testID === 'composer-input-row')[0];
-  expect(inputRow.queryAll((node) => node.props.accessibilityLabel === 'Memoria')).toHaveLength(0);
-  // In the header, right after the workspace drawer button.
-  const header = all((node) => node.props.accessibilityRole === 'button' && typeof node.type === 'string')
-    .map((node) => node.props.accessibilityLabel);
-  expect(header).toEqual(expect.arrayContaining(['Memoria', 'Cambiar de espacio de trabajo o sesión']));
-  expect(header.indexOf('Memoria')).toBe(header.indexOf('Cambiar de espacio de trabajo o sesión') + 1);
+  press(strings.openAgentPanel);
+  expect(sentAfterSubscribe()).toEqual([]);
   press('Memoria');
   expect(sentAfterSubscribe()).toEqual([expect.objectContaining({ method: 'engram_memories',
     params: { agentId, scope: 'project', limit: 60 } })]);
   await reply(sentAfterSubscribe()[0].id, { result: { project: 'osdy', items: [] } });
-  expect(sheetTexts()).toEqual(expect.arrayContaining(['Memoria', 'Engram · osdy', 'Sincronizar']));
-  closeSheet();
-  expect(all((node) => node.type === 'Modal')).toEqual([]);
+  expect(panelTexts()).toEqual(expect.arrayContaining(['Memoria', 'Engram · osdy', 'Sincronizar']));
+  const [search] = all((node) => node.type === 'TextInput' && node.props.accessibilityLabel === 'Buscar en la memoria');
+  act(() => search.props.onChangeText('  panel  '));
+  act(() => search.props.onSubmitEditing());
+  const [, query] = sentAfterSubscribe();
+  expect(query).toMatchObject({ method: 'engram_memories', params: { agentId, scope: 'project', query: 'panel' } });
+  const memory = { id: 7, title: 'Panel tabs', type: 'decision', project: 'osdy', scope: 'project', revisionCount: 0,
+    createdAt: '2026-01-01 10:00:00', updatedAt: '2026-01-02 10:05:00' };
+  await reply(query.id, { result: { project: 'osdy', items: [memory] } });
+  press('Abrir recuerdo: Panel tabs');
+  const detail = sentAfterSubscribe()[2];
+  expect(detail).toMatchObject({ method: 'engram_memory', params: { agentId, id: 7 } });
+  await reply(detail.id, { result: { ...memory, content: 'Chose icons.' } });
+  expect(panelTexts()).toEqual(expect.arrayContaining(['Memoria', 'Chose icons.']));
+  press('Volver a los recuerdos');
+  expect(panelTexts()).not.toContain('Chose icons.');
+  press('Sincronizar');
+  const sync = sentAfterSubscribe()[3];
+  expect(sync).toMatchObject({ method: 'engram_sync', params: { agentId } });
+  await reply(sync.id, { result: { ok: true, message: 'Exported 1 memory' } });
+  expect(panelTexts()).toContain('Exported 1 memory');
+  expect(all((node) => node.type === 'Modal')).toHaveLength(0);
+  const [, close] = all((node) => node.type === 'Pressable' && node.props.accessibilityLabel === strings.closeAgentPanel);
+  act(() => close.props.onPress());
+  expect(all((node) => node.type === 'View' && node.props.accessibilityViewIsModal)).toHaveLength(0);
   expect(bar()).toBeDefined();
 });
 

@@ -10,11 +10,7 @@ import {
 } from '../features/composer';
 import { inputColors } from '../features/composer/parts';
 import { answerStreaming, ChatImagesProvider, ChatItem } from '../features/chat';
-import { EngramSheet, engramCopy } from '../features/engram';
 import { GenUiProvider } from '../features/genui';
-import { previewsCopy } from '../features/previews';
-import { PreviewsSheet } from '../features/previews/PreviewsSheet';
-import { ChatIcon } from '../features/chat/icons';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -88,8 +84,6 @@ export function AgentScreen({
   const [panelOpen, setPanelOpen] = useState(false);
   const reducedMotion = useReducedMotion();
   const [attachMenu, setAttachMenu] = useState(false);
-  const [memoryOpen, setMemoryOpen] = useState(false);
-  const [previewsOpen, setPreviewsOpen] = useState(false);
   const inFlight = useRef({ prompt: false, stop: false });
   const list = useRef<FlatList<Item>>(null);
   const generation = connection.generation;
@@ -251,8 +245,8 @@ export function AgentScreen({
     onModelPress: () => composer.setSheet('model'),
     onEffortPress: () => composer.setSheet('effort'),
     onUsagePress: () => composer.setSheet('usage'), usagePercent: planPercent(composerState?.plan),
-    // The bar's slot after the usage ring holds the Engram Memory button.
   };
+  const panelProps = { agentId, connection, generation, activity, git, listDir, loadJobOutput, reducedMotion };
 
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
@@ -262,17 +256,11 @@ export function AgentScreen({
         <View style={consoleStyles.chat}>
           <View style={consoleStyles.header}>
             <View style={consoleStyles.headerRow}>
-              <View style={consoleStyles.headerActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
-                  disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
-                  onPress={onOpenDrawer} style={consoleStyles.headerButton}>
-                  <Icon name="menu" size={24} />
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={engramCopy().title}
-                  onPress={() => setMemoryOpen(true)} style={consoleStyles.headerButton}>
-                  <Icon name="brain" size={24} />
-                </Pressable>
-              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace}
+                disabled={!onOpenDrawer} accessibilityState={{ disabled: !onOpenDrawer }}
+                onPress={onOpenDrawer} style={consoleStyles.headerButton}>
+                <Icon name="menu" size={24} />
+              </Pressable>
               {/* The desktop's Pal sits centered; without one, the raccoon with its idle bob and blinks (intro badge). */}
               <PalLogo pal={pal} connection={connection} size={40} style={consoleStyles.headerBadge} fallback={
                 <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
@@ -280,17 +268,11 @@ export function AgentScreen({
                   <AnimatedLogo size={40} />
                 </View>
               } />
-              <View style={consoleStyles.headerActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={previewsCopy().button}
-                  onPress={() => setPreviewsOpen(true)} style={consoleStyles.headerButton}>
-                  <ChatIcon name="globe" size={24} color={colors.fg} />
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
-                  accessibilityState={{ expanded: panelOpen || dockedPanel === 'agent' }}
-                  onPress={onToggleAgentPanel ?? (() => setPanelOpen(true))} style={consoleStyles.headerButton}>
-                  <Icon name="grid" size={24} />
-                </Pressable>
-              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={strings.openAgentPanel}
+                accessibilityState={{ expanded: panelOpen || dockedPanel === 'agent' }}
+                onPress={onToggleAgentPanel ?? (() => setPanelOpen(true))} style={consoleStyles.headerButton}>
+                <Icon name="grid" size={24} />
+              </Pressable>
             </View>
             {notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
           </View>
@@ -385,8 +367,7 @@ export function AgentScreen({
             )}
           </View>
         </View>
-        {dockedPanel === 'agent' && onToggleAgentPanel && <AgentPanel docked activity={activity} git={git} listDir={listDir}
-          loadJobOutput={loadJobOutput} reducedMotion={reducedMotion} onClose={onToggleAgentPanel} />}
+        {dockedPanel === 'agent' && onToggleAgentPanel && <AgentPanel {...panelProps} docked onClose={onToggleAgentPanel} />}
       </View>
       <ModelSheet visible={composer.sheet === 'model'} composer={composerState}
         modelPending={composer.modelPending} error={composer.errorFor('model')}
@@ -407,12 +388,7 @@ export function AgentScreen({
         onCompact={() => void composer.compact()} onClose={() => composer.setSheet(null)} />}
       <UsageSheet visible={composer.sheet === 'usage'} connection={connection} generation={generation}
         onClose={() => composer.setSheet(null)} />
-      {memoryOpen && <EngramSheet key={`${agentId}:${generation}`} agentId={agentId} connection={connection}
-        generation={generation} onClose={() => setMemoryOpen(false)} />}
-      {previewsOpen && <PreviewsSheet key={`${agentId}:${generation}`} agentId={agentId} connection={connection}
-        generation={generation} activity={activity} onClose={() => setPreviewsOpen(false)} />}
-      {panelOpen && <AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={loadJobOutput}
-        reducedMotion={reducedMotion} onClose={() => setPanelOpen(false)} />}
+      {panelOpen && <AgentPanel {...panelProps} onClose={() => setPanelOpen(false)} />}
     </KeyboardAvoidingView>
   );
 }
@@ -530,5 +506,4 @@ const consoleStyles = themedStyles(() => ({
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.xs },
   pulsing: { alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 }));

@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { Activity, Job } from '../../../protocol';
 import { setLanguage } from '../../../strings';
-import { PreviewsSheet } from '../PreviewsSheet';
+import { PreviewsTab } from '..';
 import { useJobCancel } from '../useJobCancel';
 
 jest.mock('react-native', () => {
@@ -113,7 +113,7 @@ describe('useJobCancel', () => {
   });
 });
 
-describe('the previews sheet', () => {
+describe('the previews tab', () => {
   const all = (match: (node: Root['container']) => boolean) => root.container.queryAll(match);
   const texts = () => all((node) => node.type === 'Text').map((node) => node.children.join(''));
   const control = (label: string) => {
@@ -124,8 +124,7 @@ describe('the previews sheet', () => {
   const press = (label: string) => act(async () => { control(label).props.onPress(); });
   const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
   const mount = (activity: Activity | null | undefined) => act(async () => {
-    root.render(<PreviewsSheet agentId={agentId} connection={connection} generation={generation} activity={activity}
-      onClose={jest.fn()} />);
+    root.render(<PreviewsTab agentId={agentId} connection={connection} generation={generation} activity={activity} />);
   });
 
   test('lists the running jobs below the previews with a 44 dp Detener each; exited jobs are hidden', async () => {
