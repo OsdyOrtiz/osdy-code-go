@@ -42,6 +42,22 @@ const bootstrap = `(() => {
   term.loadAddon(fit);
   term.open(host);
   const post = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
+  // The desktop answers the program's queries itself; the phone's emulator stays silent so only
+  // what the user types or pastes reaches the shell.
+  const silent = () => true;
+  const parser = term.parser;
+  parser.registerCsiHandler({ final: 'n' }, silent);
+  parser.registerCsiHandler({ prefix: '?', final: 'n' }, silent);
+  parser.registerCsiHandler({ final: 'c' }, silent);
+  parser.registerCsiHandler({ prefix: '>', final: 'c' }, silent);
+  parser.registerCsiHandler({ prefix: '=', final: 'c' }, silent);
+  parser.registerCsiHandler({ intermediates: '$', final: 'p' }, silent);
+  parser.registerCsiHandler({ prefix: '?', intermediates: '$', final: 'p' }, silent);
+  parser.registerCsiHandler({ prefix: '>', final: 'q' }, silent);
+  parser.registerCsiHandler({ final: 't' }, silent);
+  parser.registerDcsHandler({ intermediates: '$', final: 'q' }, silent);
+  parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => params.length === 1 && params[0] === 1004);
+  for (const osc of [4, 10, 11, 12]) parser.registerOscHandler(osc, (data) => data.split(';').includes('?'));
   term.onData((data) => post({ kind: 'data', data }));
 
   // xterm parses writes asynchronously. Apply a resize or reset only after earlier bytes have parsed.

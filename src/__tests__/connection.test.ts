@@ -350,7 +350,7 @@ describe('TerminalSession', () => {
     await authenticate();
     const open = connection.request('term_open', { workspaceId: 'w1', ...size });
     expect(latest().last).toEqual(request('term_open', { workspaceId: 'w1', ...size }));
-    const terminal: Terminal = { id: terminalId, title: 'zsh', cwd: '/project', ...size };
+    const terminal: Terminal = { id: terminalId, title: 'zsh', cwd: '/project', cols: 640, rows: 360 };
     latest().receive({ id: latest().last.id, result: { terminal } });
     await expect(open).resolves.toEqual({ terminal });
     const tab: Tab = { id: 'tab', title: 'zsh', started: true, agents: [], terminals: [terminal] };
@@ -405,9 +405,10 @@ describe('TerminalSession', () => {
   it('applies desktop size without echoing it and sends phone resize and UTF-8 input', async () => {
     const { emulator, session } = await start();
     await snapshot(0, '');
-    frame('term_size', { cols: 500, rows: 1 });
+    const desktopSizes = [{ cols: 500, rows: 1 }, { cols: 640, rows: 360 }, { cols: 1, rows: 1 }];
+    for (const desktopSize of desktopSizes) frame('term_size', desktopSize);
     await flush();
-    expect(emulator.resize.mock.calls).toEqual([[{ cols: 500, rows: 1 }]]);
+    expect(emulator.resize.mock.calls).toEqual(desktopSizes.map((desktopSize) => [desktopSize]));
     expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
     session.input('é\x1b[A');
     session.resize({ cols: 2, rows: 300 });
@@ -439,12 +440,16 @@ describe('TerminalSession', () => {
     frame('term_output', { offset: -1, data: 'eA==' });
     frame('term_output', { offset: 10, data: '??==' });
     frame('term_output', { offset: 10, data: 'AAAA'.repeat(10_923) });
-    frame('term_size', { cols: 501, rows: 30 });
+    frame('term_size', { cols: 0, rows: 30 });
     frame('term_size', { cols: 48, rows: 0 });
+    frame('term_size', { cols: 48.5, rows: 30 });
+    frame('term_size', { cols: 48, rows: -1 });
+    frame('term_size', { cols: 48, rows: '30' });
     frame('term_exit', { code: '1' });
     frame('term_output', { offset: 10, data: 'YQ==' });
     session.input('é'.repeat(32_769));
     session.resize({ cols: 1, rows: 30 });
+    session.resize({ cols: 501, rows: 30 });
     session.resize({ cols: 48, rows: 301 });
     await flush();
     expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);

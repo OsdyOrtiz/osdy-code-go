@@ -27,7 +27,7 @@ let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   setLanguage('en');
-  mockInjectJavaScript.mockClear();
+  mockInjectJavaScript.mockReset();
   root = createRoot();
 });
 afterEach(() => {
@@ -198,6 +198,62 @@ test('shows the localized update instruction when the desktop does not support t
   expect(terminal.calls()).toEqual([attach]);
 });
 
+test('only sends user input from the bundled xterm, not its automatic reports', async () => {
+  const terminal = render();
+  const [bundle, , bootstrap] = [...source().html.matchAll(/<script>(.*?)<\/script>/gs)].map(([, script]) => script);
+  const { Terminal: Xterm } = new Function('module', 'exports', bundle + ';return module.exports;')(
+    { exports: {} }, {}) as typeof import('@xterm/xterm');
+  let emulator!: InstanceType<typeof Xterm>;
+  const Terminal = class extends Xterm {
+    constructor(options: ConstructorParameters<typeof Xterm>[0]) {
+      super(options);
+      emulator = this;
+    }
+    override open() {
+      // Keep the bundled parser and clipboard logic, but stand in for the browser renderer.
+      const { _core: core } = this as unknown as { _core: { textarea: object; _themeService: object } };
+      core.textarea = { value: '' };
+      core._themeService = { colors: { foreground: 0x112233ff } };
+    }
+  };
+  const FitAddon = { FitAddon: class { activate() {} dispose() {} proposeDimensions() { return size; } } };
+  const ResizeObserver = class { observe() {} };
+  const document = { getElementById: () => ({ clientWidth: 360, clientHeight: 320, style: {} }) };
+  const onMessage = web().props.onMessage as (event: object) => void;
+  const window = { ReactNativeWebView: { postMessage: (data: string) => onMessage({ nativeEvent: { data } }) } };
+  mockInjectJavaScript.mockImplementation((script) => { new Function('window', script)(window); });
+  await act(async () => {
+    new Function('Terminal', 'FitAddon', 'ResizeObserver', 'document', 'window', bootstrap)(
+      Terminal, FitAddon, ResizeObserver, document, window);
+  });
+  const nextParsed = () => new Promise<void>((resolve) => {
+    const subscription = emulator.onWriteParsed(() => { subscription.dispose(); resolve(); });
+  });
+  try {
+    const snapshotParsed = nextParsed();
+    await terminal.attachReply();
+    await snapshotParsed;
+    const emitted = jest.fn();
+    emulator.onData(emitted);
+    const queries = ['\x1b[6n', '\x1b[c', '\x1b[>c', '\x1b[?1$p', '\x1b[5n', '\x1b]10;?\x07', '\x1b[?1004h'];
+    const outputParsed = nextParsed();
+    await terminal.event('term_output', { offset: 0, data: btoa(queries.join('')) });
+    await outputParsed;
+    const cursorReport = '\x1b[1;1R';
+    expect(emitted).not.toHaveBeenCalled();
+    expect(terminal.calls()).toEqual([attach]);
+    act(() => {
+      emulator.input('z');
+      emulator.paste('echo café');
+      emulator.paste(cursorReport);
+    });
+    expect(terminal.calls()).toEqual([attach, ...['z', 'echo café', cursorReport].map((data) =>
+      ['term_input', { terminalId, data }])]);
+  } finally {
+    emulator.dispose();
+  }
+});
+
 test('the page serializes xterm writes, reset and resize, and only reports layout-driven size', async () => {
   render();
   const code = [...source().html.matchAll(/<script>(.*?)<\/script>/gs)].at(-1)![1];
@@ -213,6 +269,7 @@ test('the page serializes xterm writes, reset and resize, and only reports layou
   const window = { ReactNativeWebView: { postMessage: (data: string) => native.push(JSON.parse(data)) },
     __osdyTerminal: (_message: object) => {} };
   const Terminal = class {
+    parser = { registerCsiHandler() {}, registerDcsHandler() {}, registerOscHandler() {} };
     open() {}
     loadAddon() {}
     onData(callback: typeof typed) { typed = callback; }

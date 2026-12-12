@@ -25,6 +25,9 @@ export const terminalSizeLimits = { minCols: 2, maxCols: 500, minRows: 1, maxRow
 export const isTerminalSize = (value: Record<string, unknown>): value is TerminalSize =>
   inRange(value.cols, terminalSizeLimits.minCols, terminalSizeLimits.maxCols) &&
   inRange(value.rows, terminalSizeLimits.minRows, terminalSizeLimits.maxRows);
+/** What the desktop reports: its pane may be larger than the phone may ask for; refuse only absurd sizes. */
+const isDesktopSize = (value: Record<string, unknown>): value is TerminalSize =>
+  inRange(value.cols, 1, 10_000) && inRange(value.rows, 1, 10_000);
 const sameSize = (a: TerminalSize, b: TerminalSize) => a.cols === b.cols && a.rows === b.rows;
 
 // Decode without a text round trip: a UTF-8 character may span PTY frames.
@@ -145,7 +148,7 @@ export class TerminalSession {
         this.attach();
         break;
       case 'term_size':
-        if (isTerminalSize(data)) this.emulator.resize({ cols: data.cols, rows: data.rows });
+        if (isDesktopSize(data)) this.emulator.resize({ cols: data.cols, rows: data.rows });
         break;
       case 'term_output': {
         if (!isOffset(data.offset)) return;
