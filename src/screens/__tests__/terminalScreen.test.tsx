@@ -235,12 +235,14 @@ test('only sends user input from the bundled xterm, not its automatic reports', 
     await snapshotParsed;
     const emitted = jest.fn();
     emulator.onData(emitted);
-    const queries = ['\x1b[6n', '\x1b[c', '\x1b[>c', '\x1b[?1$p', '\x1b[5n', '\x1b]10;?\x07', '\x1b[?1004h'];
+    const queries = ['\x1b[6n', '\x1b[c', '\x1b[>c', '\x1b[?1$p', '\x1b[5n', '\x1b]10;?\x07', '\x1b[?1004h', '\x1b[?1;1004h'];
     const outputParsed = nextParsed();
     await terminal.event('term_output', { offset: 0, data: btoa(queries.join('')) });
     await outputParsed;
     const cursorReport = '\x1b[1;1R';
-    expect(emitted).not.toHaveBeenCalled();
+    // The combined set still applies its other modes; only the focus report is held back.
+    expect(emitted.mock.calls.flat().filter((data) => data !== '\x1b[I' && data !== '\x1b[O')).toEqual([]);
+    expect(emulator.modes.applicationCursorKeysMode).toBe(true);
     expect(terminal.calls()).toEqual([attach]);
     act(() => {
       emulator.input('z');

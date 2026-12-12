@@ -56,9 +56,9 @@ const bootstrap = `(() => {
   parser.registerCsiHandler({ prefix: '>', final: 'q' }, silent);
   parser.registerCsiHandler({ final: 't' }, silent);
   parser.registerDcsHandler({ intermediates: '$', final: 'q' }, silent);
-  parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => params.length === 1 && params[0] === 1004);
   for (const osc of [4, 10, 11, 12]) parser.registerOscHandler(osc, (data) => data.split(';').includes('?'));
-  term.onData((data) => post({ kind: 'data', data }));
+  // Focus reports come from the emulator (focus mode, even inside a combined mode set), never from typing.
+  term.onData((data) => { if (data !== '\x1b[I' && data !== '\x1b[O') post({ kind: 'data', data }); });
 
   // xterm parses writes asynchronously. Apply a resize or reset only after earlier bytes have parsed.
   let pending = Promise.resolve();

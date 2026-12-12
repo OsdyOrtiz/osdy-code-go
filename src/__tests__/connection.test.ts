@@ -479,7 +479,7 @@ describe('TerminalSession', () => {
     expect(onState.mock.lastCall).toEqual([{ kind: 'exited', code }]);
   });
 
-  it('re-attaches with the local size only after a new generation authenticates', async () => {
+  it('re-attaches at the terminal current size, without taking it over, only after a new generation authenticates', async () => {
     const { connection, emulator, onState, session } = await start();
     await snapshot(0, 'old snapshot');
     frame('term_size', { cols: 100, rows: 40 });
@@ -491,15 +491,34 @@ describe('TerminalSession', () => {
     connection.retryNow();
     expect(latest().sent).toEqual([]);
     await authenticate();
-    expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
+    const desktop = { cols: 100, rows: 40 };
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', desktop)]);
     frame('term_output', { offset: 123, data: 'WA==' }, old);
     await snapshot(123, 'new snapshot');
     frame('term_output', { offset: 123, data: 'WQ==' });
     await flush();
     expect(old.sent.slice(1)).toEqual([command('term_attach', size)]);
-    expect(emulator.reset.mock.calls).toEqual([['old snapshot', size], ['new snapshot', size]]);
+    expect(emulator.reset.mock.calls).toEqual([['old snapshot', size], ['new snapshot', desktop]]);
+    // No term_resize follows: the desktop keeps the size it had.
+    expect(latest().sent.slice(1).map(({ method }: { method: string }) => method)).toEqual(['term_attach']);
     expect(emulator.write.mock.calls).toEqual([[Uint8Array.of(89)]]);
     expect(onState.mock.lastCall).toEqual([{ kind: 'attached' }]);
+    session.dispose();
+  });
+
+  it('re-attaches after term_resync at the terminal current size, then follows the phone again when it resizes', async () => {
+    const { emulator, session } = await start();
+    await snapshot(0, 'first');
+    frame('term_size', { cols: 100, rows: 40 });
+    frame('term_resync', {});
+    await flush();
+    const desktop = { cols: 100, rows: 40 };
+    expect(latest().sent.slice(-1)).toEqual([command('term_attach', desktop)]);
+    await snapshot(9, 'again');
+    expect(emulator.reset.mock.lastCall).toEqual(['again', desktop]);
+    session.resize({ cols: 50, rows: 30 });
+    await flush();
+    expect(latest().sent.slice(-1)).toEqual([command('term_resize', { cols: 50, rows: 30 })]);
     session.dispose();
   });
 

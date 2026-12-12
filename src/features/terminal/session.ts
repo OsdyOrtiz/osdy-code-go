@@ -56,6 +56,8 @@ export class TerminalSession {
   private attachment?: Attachment;
   /** Kept independently of the desktop's size so input and re-attach can reclaim the phone's size. */
   private phoneSize?: TerminalSize;
+  /** The terminal's size as last attached, sent or reported, for re-attaching without taking it over. */
+  private terminalSize?: TerminalSize;
   private state: TerminalState = { kind: 'connecting' };
 
   constructor(
@@ -69,7 +71,7 @@ export class TerminalSession {
       onStatus: (status) => {
         if (this.ended) return;
         this.connected = status === 'connected';
-        if (this.connected) this.attach();
+        if (this.connected) this.attach(true);
         else {
           this.attachment = undefined;
           this.setState({ kind: 'connecting' });
@@ -108,8 +110,14 @@ export class TerminalSession {
     if (attachment) void this.connection.request('term_detach', { terminalId: this.terminalId }, attachment).catch(() => {});
   }
 
-  private attach(): void {
-    const size = this.phoneSize;
+  /**
+   * `passive`: a re-attach the user didn't ask for (reconnect, gap, resync). It keeps the terminal's
+   * current size so it doesn't take the size over from the desktop.
+   */
+  private attach(passive = false): void {
+    const current = this.terminalSize;
+    const keep = passive && current !== undefined && isTerminalSize(current);
+    const size = keep ? current : this.phoneSize;
     if (!this.connected || !size || this.ended) return;
     const attachment: Attachment = { generation: this.connection.generation };
     this.attachment = attachment;
@@ -119,7 +127,8 @@ export class TerminalSession {
         typeof result.snapshot !== 'string') return;
       this.emulator.reset(result.snapshot, size);
       attachment.offset = result.offset;
-      if (this.phoneSize && !sameSize(this.phoneSize, size)) {
+      this.terminalSize = size;
+      if (!keep && this.phoneSize && !sameSize(this.phoneSize, size)) {
         this.emulator.resize(this.phoneSize);
         this.sendSize(this.phoneSize, attachment);
       }
@@ -134,6 +143,7 @@ export class TerminalSession {
   }
 
   private sendSize(size: TerminalSize, attachment: Attachment): void {
+    this.terminalSize = size;
     void this.connection.request('term_resize', { terminalId: this.terminalId, ...size }, attachment).catch(() => {});
   }
 
@@ -145,16 +155,19 @@ export class TerminalSession {
     if (attachment.offset === undefined) return;
     switch (event) {
       case 'term_resync':
-        this.attach();
+        this.attach(true);
         break;
       case 'term_size':
-        if (isDesktopSize(data)) this.emulator.resize({ cols: data.cols, rows: data.rows });
+        if (isDesktopSize(data)) {
+          this.terminalSize = { cols: data.cols, rows: data.rows };
+          this.emulator.resize(this.terminalSize);
+        }
         break;
       case 'term_output': {
         if (!isOffset(data.offset)) return;
         const bytes = decodeOutput(data.data);
         if (!bytes || !isOffset(data.offset + bytes.length)) return;
-        if (data.offset !== attachment.offset) this.attach();
+        if (data.offset !== attachment.offset) this.attach(true);
         else {
           attachment.offset += bytes.length;
           this.emulator.write(bytes);
