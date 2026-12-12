@@ -58,6 +58,8 @@ export class TerminalSession {
   private phoneSize?: TerminalSize;
   /** The terminal's size as last attached, sent or reported, for re-attaching without taking it over. */
   private terminalSize?: TerminalSize;
+  /** The size the phone last claimed on the desktop; a passive re-attach leaves the phone's size unclaimed. */
+  private claimedSize?: TerminalSize;
   private state: TerminalState = { kind: 'connecting' };
 
   constructor(
@@ -92,6 +94,12 @@ export class TerminalSession {
   input(data: string): void {
     const attachment = this.attachment;
     if (attachment?.offset === undefined || !data || !fitsUtf8(data, 64 * 1024)) return;
+    // Typing is using the terminal here: after a passive re-attach, take the phone's size back first.
+    const phone = this.phoneSize;
+    if (phone && !(this.claimedSize && sameSize(this.claimedSize, phone))) {
+      this.emulator.resize(phone);
+      this.sendSize(phone, attachment);
+    }
     void this.connection.request('term_input', { terminalId: this.terminalId, data }, attachment).catch(() => {});
   }
 
@@ -118,7 +126,8 @@ export class TerminalSession {
     const current = this.terminalSize;
     const keep = passive && current !== undefined && isTerminalSize(current);
     const size = keep ? current : this.phoneSize;
-    if (!this.connected || !size || this.ended) return;
+    const phoneAtAttach = this.phoneSize;
+    if (!this.connected || !size || this.ended || !phoneAtAttach) return;
     const attachment: Attachment = { generation: this.connection.generation };
     this.attachment = attachment;
     this.setState({ kind: 'connecting' });
@@ -128,7 +137,10 @@ export class TerminalSession {
       this.emulator.reset(result.snapshot, size);
       attachment.offset = result.offset;
       this.terminalSize = size;
-      if (!keep && this.phoneSize && !sameSize(this.phoneSize, size)) {
+      this.claimedSize = keep ? undefined : size;
+      // A phone resize while attaching is the user's: apply it even after a passive attach.
+      const resizedMeanwhile = keep && this.phoneSize && !sameSize(this.phoneSize, phoneAtAttach);
+      if ((!keep || resizedMeanwhile) && this.phoneSize && !sameSize(this.phoneSize, size)) {
         this.emulator.resize(this.phoneSize);
         this.sendSize(this.phoneSize, attachment);
       }
@@ -144,6 +156,7 @@ export class TerminalSession {
 
   private sendSize(size: TerminalSize, attachment: Attachment): void {
     this.terminalSize = size;
+    this.claimedSize = size;
     void this.connection.request('term_resize', { terminalId: this.terminalId, ...size }, attachment).catch(() => {});
   }
 

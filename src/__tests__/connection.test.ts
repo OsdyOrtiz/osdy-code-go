@@ -522,6 +522,43 @@ describe('TerminalSession', () => {
     session.dispose();
   });
 
+  it('applies a phone resize made during a passive re-attach once it lands', async () => {
+    const { emulator, session } = await start();
+    await snapshot(0, 'first');
+    frame('term_size', { cols: 100, rows: 40 });
+    frame('term_resync', {});
+    await flush();
+    session.resize({ cols: 50, rows: 31 });
+    await snapshot(9, 'again');
+    await flush();
+    expect(latest().sent.slice(-2)).toEqual([
+      command('term_attach', { cols: 100, rows: 40 }),
+      command('term_resize', { cols: 50, rows: 31 }),
+    ]);
+    expect(emulator.resize.mock.lastCall).toEqual([{ cols: 50, rows: 31 }]);
+    session.dispose();
+  });
+
+  it('takes the phone size back before the first keystroke after a passive re-attach', async () => {
+    const { emulator, session } = await start();
+    await snapshot(0, 'first');
+    frame('term_size', { cols: 100, rows: 40 });
+    frame('term_resync', {});
+    await flush();
+    await snapshot(9, 'again');
+    session.input('l');
+    session.input('s');
+    await flush();
+    expect(latest().sent.slice(-4)).toEqual([
+      command('term_attach', { cols: 100, rows: 40 }),
+      command('term_resize', size),
+      command('term_input', { data: 'l' }),
+      command('term_input', { data: 's' }),
+    ]);
+    expect(emulator.resize.mock.lastCall).toEqual([size]);
+    session.dispose();
+  });
+
   it('detaches when leaving, including during attach, without replacing the existing event callback', async () => {
     const { emulator, events, session } = await start();
     const attach = latest().last;

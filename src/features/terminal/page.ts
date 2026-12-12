@@ -56,6 +56,10 @@ const bootstrap = `(() => {
   parser.registerCsiHandler({ prefix: '>', final: 'q' }, silent);
   parser.registerCsiHandler({ final: 't' }, silent);
   parser.registerDcsHandler({ intermediates: '$', final: 'q' }, silent);
+  // The desktop's terminal ignores the old alternate-screen modes 47 and 1047; so does the phone, or the screens drift.
+  const legacyAlternate = (params) => params.length === 1 && (params[0] === 47 || params[0] === 1047);
+  parser.registerCsiHandler({ prefix: '?', final: 'h' }, legacyAlternate);
+  parser.registerCsiHandler({ prefix: '?', final: 'l' }, legacyAlternate);
   for (const osc of [4, 10, 11, 12]) parser.registerOscHandler(osc, (data) => data.split(';').includes('?'));
   // Focus reports come from the emulator (focus mode, even inside a combined mode set), never from typing.
   term.onData((data) => { if (data !== '\x1b[I' && data !== '\x1b[O') post({ kind: 'data', data }); });
