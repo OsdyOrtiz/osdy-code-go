@@ -52,36 +52,42 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
   const card = (
     <ScrollView style={[island.frame, session && island.session, modal && island.floating]}
       accessibilityViewIsModal={modal} contentContainerStyle={island.content} keyboardShouldPersistTaps="handled">
-      <Text style={island.label}>{strings.light.needs_you}</Text>
-      {session ? <View style={island.titleRow}>
+      <View style={island.header}>
         <View style={island.tile}>
-          <Icon name={dialog.kind === 'confirm' ? 'term' : 'shield'} size={16} color={colors.amber} />
+          <Icon name={dialog.kind === 'confirm' ? 'shield' : 'pen'} size={18} color={colors.amber} />
         </View>
-        <Text accessibilityRole="header" style={[styles.title, island.title]}>{dialog.title || strings.dialog}</Text>
-      </View> : <Text accessibilityRole="header" style={styles.title}>{dialog.title || strings.dialog}</Text>}
+        <View style={island.heading}>
+          <Text style={island.label}>{strings.light.needs_you}</Text>
+          <Text accessibilityRole="header" style={island.title}>{dialog.title || strings.dialog}</Text>
+        </View>
+      </View>
       {dialog.kind === 'confirm' && (
         <>
-          <Text selectable style={[styles.code, island.well, island.message]}>{dialog.message}</Text>
-          <View style={styles.badges}>
-            <Button variant="primary" style={session && island.primary} title={strings.yes}
-              disabled={busy} onPress={() => void answer({ confirmed: true })} />
-            <Button variant={session ? 'ghost' : 'secondary'} title={strings.no}
+          {!!dialog.message && <Text selectable style={island.message}>{dialog.message}</Text>}
+          <View style={island.actions}>
+            <Button variant="secondary" style={island.action} title={strings.no}
               disabled={busy} onPress={() => void answer({ confirmed: false })} />
+            <Button variant="primary" style={island.action} title={strings.yes}
+              disabled={busy} onPress={() => void answer({ confirmed: true })} />
           </View>
         </>
       )}
-      {dialog.kind === 'select' && dialog.options.map((option, index) => (
-        <Pressable key={index} accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy}
-          style={styles.option} onPress={() => void answer({ value: option })}>
-          <Text style={styles.text}>{option || strings.emptyOption}</Text>
-        </Pressable>
-      ))}
+      {dialog.kind === 'select' && <View style={island.options}>
+        {dialog.options.map((option, index) => (
+          <Pressable key={index} accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy}
+            style={({ pressed }) => [island.option, pressed && island.optionPressed, busy && island.disabled]}
+            onPress={() => void answer({ value: option })}>
+            <Text style={island.optionText}>{option || strings.emptyOption}</Text>
+            <Icon name="right" size={16} color={colors.muted} />
+          </Pressable>
+        ))}
+      </View>}
       {truncatedEditor ? <Text style={styles.notice}>{strings.truncatedEditor}</Text> :
         (dialog.kind === 'input' || dialog.kind === 'editor') && (
           <>
             <TextInput
               accessibilityLabel={strings.dialogInput}
-              style={[styles.input, island.well]} placeholderTextColor={colors.muted}
+              style={[styles.input, dialog.kind === 'editor' && island.editor]} placeholderTextColor={colors.muted}
               placeholder={dialog.kind === 'input' ? dialog.placeholder : undefined}
               multiline={dialog.kind === 'editor'} editable={!busy} value={value} onChangeText={setValue}
             />
@@ -89,8 +95,9 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
           </>
         )}
       {dialog.truncated && !truncatedEditor && <Text style={styles.notice}>{strings.cut}</Text>}
-      <Button variant="ghost" title={strings.cancel} disabled={busy} onPress={() => void answer({ cancelled: true })} />
       {problem && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[problem]}</Text>}
+      <Button variant="ghost" style={island.cancel} title={strings.cancel} disabled={busy}
+        onPress={() => void answer({ cancelled: true })} />
     </ScrollView>
   );
   if (!modal) return card;
@@ -107,18 +114,29 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
 const island = themedStyles(() => ({
   frame: {
     maxHeight: '45%', flexGrow: 0, borderRadius: radii.island, backgroundColor: colors.popover,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(229,192,123,0.28)',
   },
-  session: { marginHorizontal: 12, borderColor: 'rgba(229,192,123,0.35)' },
-  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.44)' },
-  floating: { width: '100%', maxWidth: 480, maxHeight: '100%' },
-  content: { padding: spacing.lg, gap: spacing.md },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  tile: { width: 30, height: 30, borderRadius: radii.well, alignItems: 'center', justifyContent: 'center',
+  session: { marginHorizontal: 12 },
+  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  floating: { width: '100%', maxWidth: 440, maxHeight: '100%' },
+  content: { padding: spacing.xxl, paddingBottom: spacing.md, gap: spacing.xl },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  tile: { width: 40, height: 40, borderRadius: radii.card, alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(224,175,104,0.14)' },
-  title: { flexShrink: 1 },
-  primary: { flexGrow: 1 },
-  label: { color: colors.warn, fontSize: typeSize.caption, ...font.bold, textTransform: 'uppercase' },
-  well: { borderRadius: radii.well },
-  message: { padding: spacing.md, color: colors.fg, backgroundColor: colors.well },
+  heading: { flex: 1, gap: 2 },
+  label: { color: colors.warn, fontSize: typeSize.caption, ...font.semibold, letterSpacing: 0.6, textTransform: 'uppercase' },
+  title: { color: colors.fg, fontSize: typeSize.title, ...font.bold },
+  message: { color: colors.fg, fontSize: typeSize.body, lineHeight: 23, opacity: 0.88 },
+  actions: { flexDirection: 'row', gap: spacing.lg },
+  action: { flex: 1, minHeight: 48 },
+  options: { gap: spacing.sm },
+  option: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48, paddingHorizontal: spacing.md,
+    borderRadius: radii.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  optionPressed: { backgroundColor: colors.raised },
+  optionText: { flex: 1, color: colors.fg, fontSize: typeSize.body },
+  disabled: { opacity: 0.5 },
+  editor: { minHeight: 120, maxHeight: 240 },
+  cancel: { alignSelf: 'stretch' },
 }));
