@@ -68,10 +68,7 @@ export default function App() {
   const underlying = screen.kind === 'terminal' ? stack[stack.length - 2] : screen;
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
-  const [terminalUnsupported, setTerminalUnsupported] = useState<ReadonlySet<Connection>>();
-  const markTerminalUnsupported = useCallback((source: Connection) => {
-    setTerminalUnsupported((current) => current?.has(source) ? current : new Set(current).add(source));
-  }, []);
+  const [terminalUnsupported, setTerminalUnsupported] = useState<ReadonlyMap<Connection, number>>();
   const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -85,6 +82,11 @@ export default function App() {
   const refreshPushRegistrations = useRef<() => void>(undefined);
   const connections = useRef(new Map<string, Connection>());
   const connected = useRef(new Map<Connection, number>());
+  const markTerminalUnsupported = useCallback((source: Connection, generation: number) => {
+    if (connected.current.get(source) !== generation) return;
+    setTerminalUnsupported((current) => current?.get(source) === generation
+      ? current : new Map(current).set(source, generation));
+  }, []);
   const onPushConnected = useRef<(connection: Connection, generation: number) => void>(undefined);
   const forgetting = useRef<Connection>(undefined);
   const pairing = useRef<Connection | null>(null);
@@ -305,7 +307,7 @@ export default function App() {
     connection?.close();
     if (connection) setTerminalUnsupported((current) => {
       if (!current?.has(connection)) return current;
-      const next = new Set(current);
+      const next = new Map(current);
       next.delete(connection);
       return next;
     });
@@ -523,7 +525,7 @@ export default function App() {
                 selectedAgent={underlying?.kind === 'agent' ? underlying.agent : undefined}
                 terminals={{
                   selected: screen.kind === 'terminal' ? screen.terminal : undefined,
-                  unsupported: terminalUnsupported?.has(connection) ?? false,
+                  unsupported: terminalUnsupported?.get(connection) === connection.generation,
                   onUnsupported: markTerminalUnsupported,
                   onOpen: (terminal, generation) => setStack((current) => {
                     if (current[current.length - 1] !== screen || generation !== connection.generation ||

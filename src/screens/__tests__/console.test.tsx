@@ -1404,7 +1404,7 @@ function fitTerminal() {
 }
 
 async function withTerminalDesktops(
-  run: (desktops: [TerminalDesktopSocket, TerminalDesktopSocket]) => Promise<void>,
+  run: (desktops: [TerminalDesktopSocket, TerminalDesktopSocket], sockets: TerminalDesktopSocket[]) => Promise<void>,
   currentWorkspace = terminalWorkspace,
 ) {
   await jest.isolateModulesAsync(async () => {
@@ -1429,7 +1429,7 @@ async function withTerminalDesktops(
       expect(sockets).toHaveLength(2);
       await act(async () => sockets.forEach((socket) => socket.onopen!()));
       await act(async () => press(desks[0].name));
-      await run([sockets[0], sockets[1]]);
+      await run([sockets[0], sockets[1]], sockets);
     } finally {
       globalThis.WebSocket = originalWebSocket;
     }
@@ -1438,9 +1438,11 @@ async function withTerminalDesktops(
 
 class TerminalDesktopSocket {
   onopen?: () => void;
+  onclose?: (event: { code: number }) => void;
   onmessage?: (event: { data: string }) => void;
   terminalCalls: unknown[][] = [];
   unknown?: 'term_open' | 'term_attach';
+  afterUnknown?: () => void;
 
   constructor(private readonly workspace: Workspace) {}
 
@@ -1449,6 +1451,7 @@ class TerminalDesktopSocket {
     if (method.startsWith('term_')) this.terminalCalls.push([method, params]);
     if (method === this.unknown) {
       this.onmessage?.({ data: JSON.stringify({ id, error: { code: 'unknown_method', message: 'unknown method' } }) });
+      this.afterUnknown?.();
       return;
     }
     const result =
@@ -1574,6 +1577,72 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
     expect(texts()).toContain(newTerminalLabel);
     expect(otherDesktop.terminalCalls).toEqual([]);
   }, method === 'term_open' ? workspace : terminalWorkspace);
+});
+
+test('Android Back invalidates terminal entry before the close render commits', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    let approve!: () => void;
+    terminalAuth.mockImplementationOnce(() => new Promise((resolve) => {
+      approve = () => resolve({ success: true });
+    }));
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(newTerminalLabel));
+    await act(async () => { hardwareBack(); approve(); });
+    expect(desktop.terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+    expect(texts()).not.toContain(newTerminalLabel);
+  });
+});
+
+test('terminal actions return when an older desktop reconnects with support', async () => {
+  await withTerminalDesktops(async ([desktop], sockets) => {
+    desktop.unknown = 'term_open';
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(newTerminalLabel));
+    expect(texts()).not.toContain(newTerminalLabel);
+    expect(texts()).toContain(strings.terminal.desktopTooOld);
+    act(() => desktop.onclose!({ code: 1006 }));
+    act(() => jest.advanceTimersByTime(1000));
+    await act(async () => sockets[2].onopen!());
+    expect(texts()).toContain(newTerminalLabel);
+    expect(texts()).toContain(existingTerminal.title);
+    expect(texts()).not.toContain(strings.terminal.desktopTooOld);
+  });
+});
+
+test.each(['term_open', 'term_attach'] as const)('a late %s failure does not hide actions after reconnect', async (method) => {
+  // Advancing the reconnect timer must not flush React's act bookkeeping microtasks.
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+  await withTerminalDesktops(async ([desktop], sockets) => {
+    const reconnect = () => {
+      desktop.onclose!({ code: 1006 });
+      jest.advanceTimersByTime(1000);
+      sockets[2].onopen!();
+    };
+    desktop.unknown = method;
+    await act(async () => press(strings.switchWorkspace));
+    if (method === 'term_open') {
+      desktop.afterUnknown = reconnect;
+      await act(async () => press(newTerminalLabel));
+    } else {
+      await act(async () => press(existingTerminal.title));
+      await act(async () => {
+        fitTerminal();
+        // Deliver the rejection before the new handshake, but wait to render the error.
+        await Promise.resolve();
+        reconnect();
+      });
+      expect(texts()).toContain(strings.terminal.desktopTooOld);
+      await act(async () => hardwareBack());
+      await act(async () => press(strings.switchWorkspace));
+    }
+    expect(desktop.terminalCalls.map(([name]) => name)).toEqual([method]);
+    expect(sockets[2].terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+    expect(texts()).toContain(newTerminalLabel);
+    expect(texts()).toContain(existingTerminal.title);
+    expect(texts()).not.toContain(strings.terminal.desktopTooOld);
+  });
 });
 
 const panelCloses = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeAgentPanel);

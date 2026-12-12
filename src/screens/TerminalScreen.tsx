@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { Connection } from '../connection';
@@ -15,7 +15,7 @@ type Props = {
   terminalId: string;
   title: string;
   onBack?: () => void;
-  onUnsupported?: (connection: Connection) => void;
+  onUnsupported?: (connection: Connection, generation: number) => void;
 };
 const extraKeys = [
   ['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', null],
@@ -65,6 +65,8 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
       write: (bytes) => send({ kind: 'write', data: toBase64(bytes) }),
       resize: (size) => send({ kind: 'resize', ...size }),
     }, (next) => {
+      // Report the attach rejection before a reconnect can advance the generation.
+      if (next.kind === 'desktop-too-old') onUnsupported?.(connection, connection.generation);
       setState(next);
       if (next.kind !== 'attached') setCtrl(false);
     });
@@ -74,7 +76,7 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
       active.current = null;
       session.dispose();
     };
-  }, [connection, terminalId, page, send, setCtrl]);
+  }, [connection, terminalId, page, send, setCtrl, onUnsupported]);
 
   function sendInput(data: string) {
     const input = ctrl.current ? control(data) : data;
@@ -94,10 +96,6 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
       current.session.resize(page.size);
     } else if (page.ready && message?.kind === 'data') sendInput(message.data);
   }
-
-  useEffect(() => {
-    if (state.kind === 'desktop-too-old') onUnsupported?.(connection);
-  }, [connection, onUnsupported, state.kind]);
 
   const attached = state.kind === 'attached';
   const t = strings.terminal;

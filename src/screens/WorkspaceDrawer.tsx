@@ -17,7 +17,7 @@ export type DrawerOpener = { onOpenDrawer?: () => void };
 export type OpenTerminal = Pick<Terminal, 'id' | 'title'>;
 export type TerminalNavigation = {
   onOpen: (terminal: OpenTerminal, generation: number) => void;
-  onUnsupported: (connection: Connection) => void;
+  onUnsupported: (connection: Connection, generation: number) => void;
 };
 
 function isTerminalEntry(value: unknown): value is OpenTerminal & Pick<Terminal, 'cwd'> {
@@ -119,6 +119,7 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
   return {
     closing,
     requestClose,
+    hasCloseStarted: () => pendingClose.current !== undefined,
     opacity: reducedMotion ? 1 : progress,
     translateX: reducedMotion ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }),
   };
@@ -142,7 +143,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
     });
   };
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const { closing, requestClose, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion || docked);
+  const { closing, requestClose, hasCloseStarted, opacity, translateX } = useOverlayTransition(-width, onClose, reducedMotion || docked);
   // Docked, opening another agent or session keeps the drawer beside the chat.
   const navigate = (open: () => void) => docked ? open() : requestClose(open);
   const { bottom } = useSafeAreaInsets();
@@ -164,7 +165,8 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
     if (!terminals || terminalPending.current) return;
     const { connection, onOpen: open, onUnsupported } = terminals;
     const generation = connection.generation;
-    const isActive = () => terminalContext.current === connection && connection.generation === generation;
+    const isActive = () => !hasCloseStarted() && terminalContext.current === connection &&
+      connection.generation === generation;
     if (!isActive()) return;
     terminalPending.current = true;
     setTerminalBusy(true);
@@ -191,7 +193,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       if (isActive() && code !== 'disconnected') {
         setTerminalProblem({ workspaceId, kind: code === 'unknown_method' ? 'desktopTooOld' : 'openFailed' });
       }
-      if (code === 'unknown_method') onUnsupported(connection);
+      if (code === 'unknown_method') onUnsupported(connection, generation);
     } finally {
       terminalPending.current = false;
       if (terminalContext.current) setTerminalBusy(false);
@@ -270,9 +272,10 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
               </Text>}
               {terminals && <Button variant="ghost" title={strings.terminal.newTerminal}
                 style={styles.newTerminal} disabled={terminalBusy} onPress={() => void enterTerminal(workspace.id)} />}
-              {terminalProblem?.workspaceId === workspace.id && <Text accessibilityLiveRegion="polite" style={styles.notice}>
-                {strings.terminal[terminalProblem.kind]}
-              </Text>}
+              {terminalProblem?.workspaceId === workspace.id && (terminalProblem.kind !== 'desktopTooOld' || !terminals) &&
+                <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                  {strings.terminal[terminalProblem.kind]}
+                </Text>}
               {open && tabs.map((tab) => {
                 const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
                 const next = currentAgent ?? tab.agents[0];
