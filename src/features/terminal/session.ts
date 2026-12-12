@@ -21,8 +21,10 @@ const isOffset = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const inRange = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
-const isSize = (value: Record<string, unknown>): value is TerminalSize =>
-  inRange(value.cols, 2, 500) && inRange(value.rows, 1, 300);
+export const terminalSizeLimits = { minCols: 2, maxCols: 500, minRows: 1, maxRows: 300 } as const;
+export const isTerminalSize = (value: Record<string, unknown>): value is TerminalSize =>
+  inRange(value.cols, terminalSizeLimits.minCols, terminalSizeLimits.maxCols) &&
+  inRange(value.rows, terminalSizeLimits.minRows, terminalSizeLimits.maxRows);
 const sameSize = (a: TerminalSize, b: TerminalSize) => a.cols === b.cols && a.rows === b.rows;
 
 // Decode without a text round trip: a UTF-8 character may span PTY frames.
@@ -89,7 +91,7 @@ export class TerminalSession {
   }
 
   resize(size: TerminalSize): void {
-    if (this.ended || !isSize(size) || (this.phoneSize && sameSize(this.phoneSize, size))) return;
+    if (this.ended || !isTerminalSize(size) || (this.phoneSize && sameSize(this.phoneSize, size))) return;
     this.phoneSize = size;
     if (!this.attachment) this.attach();
     else if (this.attachment.offset !== undefined) this.sendSize(size, this.attachment);
@@ -143,7 +145,7 @@ export class TerminalSession {
         this.attach();
         break;
       case 'term_size':
-        if (isSize(data)) this.emulator.resize({ cols: data.cols, rows: data.rows });
+        if (isTerminalSize(data)) this.emulator.resize({ cols: data.cols, rows: data.rows });
         break;
       case 'term_output': {
         if (!isOffset(data.offset)) return;

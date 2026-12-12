@@ -40,6 +40,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "gen:xterm": "node scripts/gen-xterm-assets.js",
     "typecheck": "tsc --noEmit",
     "test": "jest"
   },
