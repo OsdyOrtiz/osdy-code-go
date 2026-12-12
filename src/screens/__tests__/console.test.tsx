@@ -330,7 +330,9 @@ test('the panel shows one section at a time, without session history', async () 
 
   press(strings.openAgentPanel);
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas']);
+    .map((node) => node.props.accessibilityLabel)).toEqual([
+      'Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
+    ]);
   expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
   expect(texts()).not.toContain('Tareas · 1');
   expect(texts()).not.toContain(strings.projectFolders);
@@ -636,7 +638,7 @@ test('the model sheet holds the real permission modes and the desktop RDD switch
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('Ajustes without an opened chat asks to open one and returns to the same inventory', async () => {
+test('Ajustes shows only language, themes and About and returns to the same inventory', async () => {
   function Shell() {
     const [showAccount, setShowAccount] = useState(false);
     const account = { showAccount, onAccount: () => setShowAccount(true) };
@@ -653,15 +655,12 @@ test('Ajustes without an opened chat asks to open one and returns to the same in
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
   // Ajustes opens on its list of settings; each one has its own screen.
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityValue)
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas', 'Acerca de']);
-  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Acerca de']);
+  expect(texts()).not.toContain('Cargando cuentas…');
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
   expect(texts()).not.toContain(workspace.name);
   expect(nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Ajustes')?.props.accessibilityState.selected).toBe(true);
-  press('Cuentas');
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Abrí un chat para ver tus cuentas.']));
-  press('Volver a Ajustes');
   // The language selector is its own screen, not a sheet.
   press('Idioma');
   expect(nodes('Modal')).toHaveLength(0);
@@ -669,66 +668,49 @@ test('Ajustes without an opened chat asks to open one and returns to the same in
   expect(texts()).not.toContain('Abrí un chat para ver tus cuentas.');
   press('Inicio');
   expect(texts()).toContain(workspace.name);
-  // Inicio follows its working agent, lets it go for Cuenta and follows it again on return.
+  // Inicio follows its working agent, lets it go for Ajustes and follows it again on return.
   expect(inventoryCalls()).toEqual([['list_agents', undefined, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }], ['unsubscribe', { agentId: agent.id }, { generation }],
     ['subscribe', { agentId: agent.id }, { generation }]]);
 });
 
-test('Cuenta reads the accounts of the last opened chat, shows its dialog, and forgets a closed chat', async () => {
-  let show!: (next: { agent?: boolean; account?: boolean }) => void;
+test.each(['Sí', 'Android back'])('account switching keeps its dialog over the panel and handles %s', async (answer) => {
   const confirm = { id: 'req-1', kind: 'confirm' as const, title: '¿Cambiar a Personal?', message: 'Osdy Gentle' };
-  function Shell() {
-    const [state, setState] = useState<{ agent?: boolean; account?: boolean }>({ agent: true });
-    show = setState;
-    return <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen}
-      dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
-      selectedAgent={state.agent ? agent : undefined} showAccount={state.account}
-      onBack={onBack} onOpen={onOpen} />;
-  }
-  await act(async () => root.render(<Shell />));
-  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }], ['list_agents', undefined, { generation }]]);
-  await act(async () => show({ account: true }));
-  // The chat unsubscribes and Cuenta subscribes to the same agent for its feed.
-  expect(request.mock.calls.slice(2)).toEqual([['unsubscribe', { agentId: agent.id }, { generation }],
-    ['subscribe', { agentId: agent.id }, { generation }]]);
-  expect(texts()).toContain('Cargando cuentas…');
-  press('Cuentas');
+  const render = (dialogOpen: boolean) => act(async () => root.render(
+    <DesktopScreen name="Desktop" status="connected" connection={connection} listen={listen}
+      selectedAgent={agent} dialogs={dialogOpen ? new Map([[agent.id, [confirm]]]) : new Map()}
+      dialogGeneration={generation} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} />,
+  ));
+  await render(false);
   emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
     accounts: { active: 'Work', accounts: [{ name: 'Work', active: true, usage: '5h 68% left' }, { name: 'Personal', active: false }] } } });
-  expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal', '¿Cambiar a Personal?']));
-  // The dialog floats in a modal over Cuenta instead of sitting at the top of the list.
+  press(strings.openAgentPanel);
+  press('Cuentas');
+  expect(texts()).toEqual(expect.arrayContaining(['Work', 'Activa', '5h 68% left', 'Personal']));
+  expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }], ['list_agents', undefined, { generation }]]);
+  press('Usar esta cuenta: Personal');
+  expect(request.mock.calls.at(-1)).toEqual(['switch_account', { agentId: agent.id, name: 'Personal' }, { generation }]);
+  // Switching tabs while waiting must not hide the account confirmation behind the drawer.
+  press('Git');
+  await render(true);
   const modals = nodes('Modal');
   expect(modals).toHaveLength(1);
-  expect(modals[0].props).toEqual(expect.objectContaining({ transparent: true, animationType: 'fade',
-    supportedOrientations: ['portrait', 'landscape'] }));
-  expect(modals[0].queryAll((node) => node.type === 'Text' && node.children.join('') === '¿Cambiar a Personal?')).toHaveLength(1);
-  press('Sí');
-  await act(async () => {});
-  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id, confirmed: true }, { generation }]);
-  // Once the inventory no longer has that chat, Cuenta asks to open one.
-  act(() => {
-    for (const [, receive] of listen.mock.calls) {
-      receive({ event: 'agents_changed', data: { workspaces: [{ ...workspace, tabs: [workspace.tabs[1]] }] } });
-    }
-  });
-  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
-  expect(texts()).not.toContain('Work');
-});
-
-test('Android back on the Cuenta dialog cancels it, as its Cancelar button', async () => {
-  const confirm = { id: 'req-2', kind: 'confirm' as const, title: '¿Cambiar a Personal?', message: 'Osdy Gentle' };
-  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
-    listen={listen} dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
-    selectedAgent={agent} onBack={onBack} onOpen={onOpen} />));
-  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
-    listen={listen} dialogs={new Map([[agent.id, [confirm]]])} dialogGeneration={generation} onDropDialog={onDropDialog}
-    showAccount onBack={onBack} onOpen={onOpen} />));
-  emitTranscript({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0, items: [],
-    accounts: { active: 'Work', accounts: [{ name: 'Work', active: true }, { name: 'Personal', active: false }] } } });
-  const [modal] = nodes('Modal');
-  await act(async () => modal.props.onRequestClose());
-  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id, cancelled: true }, { generation }]);
+  const [modal] = modals;
+  expect(modal.props).toMatchObject({ transparent: true, animationType: 'fade',
+    supportedOrientations: ['portrait', 'landscape'] });
+  expect(texts().filter((text) => text === confirm.title)).toHaveLength(1);
+  if (answer === 'Sí') press('Sí');
+  else await act(async () => modal.props.onRequestClose());
+  expect(request.mock.calls.at(-1)).toEqual(['answer', { agentId: agent.id, requestId: confirm.id,
+    ...(answer === 'Sí' ? { confirmed: true } : { cancelled: true }) }, { generation }]);
+  if (answer === 'Sí') {
+    emitTranscript({ event: 'patch', data: { agentId: agent.id, epoch: 1, from: 0, items: [], running: false,
+      accounts: { active: 'Personal', accounts: [{ name: 'Work', active: false }, { name: 'Personal', active: true }] } } });
+    expect(nodes('Modal')).toHaveLength(1);
+  }
+  await render(false);
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(texts()).toContain(strings.agentPanel);
 });
 
 test('the chat shows its dialog inline, not in a modal', () => {
@@ -1341,14 +1323,14 @@ test.each([
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
   const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs).toHaveLength(6);
+  expect(tabs).toHaveLength(8);
   for (const tab of tabs) {
     await act(async () => tab.props.onPress());
     const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);
     expect(nodes('View').filter(({ props }) => props.accessibilityLabel === label)).toEqual([pill]);
     expect(pill?.props.accessible).toBe(true);
     expect(inputRow.parent?.queryAll(({ props }) => props.accessibilityLabel === label)).toHaveLength(0);
-    const [content] = panel.queryAll(({ type }) => type === 'ScrollView');
+    const [content] = panel.queryAll(({ type, props }) => type === 'ScrollView' && !props.horizontal);
     expect(content.parent?.children.indexOf(content)).toBeLessThan(content.parent!.children.indexOf(pill.parent!));
     const [branchName, ...rest] = pill.queryAll(({ type }) => type === 'Text');
     expect(branchName.children.join('')).toBe('feat/desktop-parity-ui');

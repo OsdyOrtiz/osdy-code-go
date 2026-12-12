@@ -1,8 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
-import type { Listen } from '../../screens/remoteEvents';
-import type { Account, DesktopInfo } from '../../protocol';
+import type { ConnectionStatus } from '../../connection';
+import type { Account, Accounts, DesktopInfo } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
@@ -16,14 +15,10 @@ import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, t
 import { themeCatalog } from '../../ui/themeCatalog';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
-import { ProfilesSection } from '../profiles';
 import { About } from './About';
 import { accountCopy } from './copy';
 import { MotionBar } from './MotionBar';
-import { useLiveAccounts } from './useLiveAccounts';
-
-/** The `not_ready` message that means the extension is missing (docs/remote-protocol.md); others are generic. */
-const EXTENSION_MISSING = 'The Osdy Gentle extension is not available';
+import type { useAccountActions } from './useLiveAccounts';
 
 type AppSettings = { language: Language; onLanguageChange: (language: Language) => void };
 const AppSettingsContext = createContext<AppSettings | null>(null);
@@ -34,30 +29,14 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: Ap
 }
 
 /** A setting's own screen; `null` is the list of settings. */
-type Setting = 'accounts' | 'profiles' | 'language' | 'themes' | 'about';
+type Setting = 'language' | 'themes' | 'about';
 // A theme change remounts every screen: reopen the screen that was showing under the previous theme.
 let remembered: { setting: Setting | null; theme: string } | undefined;
 
-export type AccountScreenProps = {
-  /** The chat the accounts are read from: the open one, else the last one opened. */
-  agentId?: string;
-  status: ConnectionStatus;
-  desktop?: DesktopInfo;
-  connection: Connection;
-  listen: Listen;
-  /** The agent's pending dialog (the extension's switch confirmation arrives as one). */
-  dialog?: ReactNode;
-};
+export type AccountScreenProps = { status: ConnectionStatus; desktop?: DesktopInfo };
 
-type Switching = { name: string; sawDialog: boolean };
-
-export function AccountScreen({ agentId, status, desktop, connection, listen, dialog }: AccountScreenProps) {
+export function AccountScreen({ status, desktop }: AccountScreenProps) {
   const t = accountCopy();
-  const { accounts, failed } = useLiveAccounts({ agentId, status, connection, listen });
-  const generation = connection.generation;
-  const [switching, setSwitching] = useState<Switching>();
-  const [refreshing, setRefreshing] = useState<string | null>();
-  const [error, setError] = useState<string>();
   const [setting, setSetting] = useState<Setting | null>(() =>
     remembered && remembered.theme !== currentTheme().name ? remembered.setting : null);
   useEffect(() => { remembered = { setting, theme: currentTheme().name }; }, [setting]);
@@ -77,56 +56,9 @@ export function AccountScreen({ agentId, status, desktop, connection, listen, di
     });
     return () => { active = false; subscription?.remove(); };
   }, [setting]);
-  // Pending until a patch shows the account active, or until the extension's dialog closes without it.
-  const claudeRows = accounts?.claudeAccounts ?? [];
-  const rows = [...accounts?.accounts ?? [], ...claudeRows];
-  // The row itself, not the Codex-only `active`: a Claude switch shows on its own row.
-  if (switching && rows.some((account) => account.active && account.name === switching.name)) setSwitching(undefined);
-  else if (switching && dialog && !switching.sawDialog) setSwitching({ ...switching, sawDialog: true });
-  else if (switching?.sawDialog && !dialog) setSwitching(undefined);
-  const dialogOpen = useRef(false);
-  useEffect(() => { dialogOpen.current = !!dialog; }, [dialog]);
 
-  function problem(cause: unknown, fallback: string) {
-    const code = cause instanceof RemoteError ? cause.code : undefined;
-    return code === 'bad_request' ? t.unknownAccount :
-      code === 'not_ready' && (cause as RemoteError).message === EXTENSION_MISSING ? t.extensionMissing : fallback;
-  }
-
-  async function use(name: string) {
-    if (!agentId || switching) return;
-    setSwitching({ name, sawDialog: false });
-    setError(undefined);
-    try {
-      await connection.request('switch_account', { agentId, name }, { generation });
-    } catch (cause) {
-      // The extension's confirmation is open, so the switch is in its hands: its outcome ends the wait.
-      if (dialogOpen.current) return;
-      setSwitching(undefined);
-      setError(problem(cause, t.switchFailed));
-    }
-  }
-
-  async function refresh(name?: string) {
-    if (!agentId || refreshing !== undefined) return;
-    setRefreshing(name ?? null);
-    setError(undefined);
-    try {
-      await connection.request('account_usage', { agentId, ...(name !== undefined && { name }) }, { generation });
-    } catch (cause) {
-      setError(problem(cause, t.refreshFailed));
-    } finally {
-      setRefreshing(undefined);
-    }
-  }
-
-  const notice = agentId === undefined ? t.noAgent : status !== 'connected' ? strings.status[status] :
-    failed ? t.loadFailed : accounts === undefined ? t.loading : accounts === null ? t.unavailable :
-    rows.length ? undefined : t.empty;
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      {/* A modal over the screen (DialogCard `modal`), not a card at the top of the list. */}
-      {accounts && dialog}
       <Enter key={setting ?? 'list'} from={setting ? 24 : -24} reduced={reduced}>
         {setting ? <>
           <View style={styles.title}>
@@ -138,41 +70,46 @@ export function AccountScreen({ agentId, status, desktop, connection, listen, di
             <Text accessibilityRole="header" style={styles.heading}>{t.screens[setting]}</Text>
           </View>
           {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
-            : setting === 'profiles' ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
-            : setting === 'about' ? <About desktop={status === 'connected' ? desktop : undefined} />
-            : accountsSection()}
+            : <About desktop={status === 'connected' ? desktop : undefined} />}
         </> : <>
           <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
-          <SettingsList account={accounts?.active ?? claudeRows.find((account) => account.active)?.name ?? notice ?? t.noActive}
-            onOpen={setSetting} />
+          <SettingsList onOpen={setSetting} />
         </>}
       </Enter>
     </ScrollView>
   );
+}
 
-  // A plain render helper, not a component: it reads this render's state.
-  function accountsSection() {
-    return <View style={styles.list}>
-      <View style={styles.sectionRow}>
-        <SectionTitle title={t.accounts} />
-        {!!accounts?.accounts.length && <Button title={t.refresh} variant="ghost"
-          disabled={refreshing !== undefined} onPress={() => { void refresh(); }} />}
-      </View>
-      {notice && <Text accessibilityLiveRegion="polite" style={[styles.note, styles.onBackdrop]}>{notice}</Text>}
-      {accounts && switching && <View style={styles.status}>
-        <Spinner />
-        <Text accessibilityLiveRegion="polite" style={[styles.note, styles.onBackdrop]}>{t.switching(switching.name)}</Text>
-      </View>}
-      {accounts && error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
-        style={[styles.note, styles.error, styles.onBackdrop]}>{error}</Text>}
-      {/* Provider headers only once a Claude account exists, as in the desktop picker. */}
-      {claudeRows.length > 0 && !!accounts?.accounts.length && <SectionTitle title={t.codex} />}
-      {!!accounts?.accounts.length && accountRows(accounts.accounts, true)}
-      {claudeRows.length > 0 && <SectionTitle title={t.claude} />}
-      {claudeRows.length > 0 && accountRows(claudeRows, false)}
-      {accounts?.truncated && <Text style={[styles.note, styles.onBackdrop]}>{t.truncated}</Text>}
-    </View>;
-  }
+/** The agent's account feed and actions, embedded in the chat panel. */
+export function AccountsSection({ accounts, notice: problem, actions }: {
+  accounts: Accounts | null | undefined; notice?: string; actions: ReturnType<typeof useAccountActions>;
+}) {
+  const t = accountCopy();
+  const { switching, refreshing, error, switchTo, refresh } = actions;
+  const claudeRows = accounts?.claudeAccounts ?? [];
+  const notice = problem ?? (accounts === undefined ? t.loading : accounts === null ? t.unavailable :
+    accounts.accounts.length || claudeRows.length ? undefined : t.empty);
+
+  return <View style={styles.list}>
+    <View style={styles.sectionRow}>
+      <SectionTitle title={t.accounts} />
+      {!!accounts?.accounts.length && <Button title={t.refresh} variant="ghost"
+        disabled={refreshing} onPress={() => { void refresh(); }} />}
+    </View>
+    {notice && <Text accessibilityLiveRegion="polite" style={[styles.note, styles.onBackdrop]}>{notice}</Text>}
+    {accounts && switching && <View style={styles.status}>
+      <Spinner />
+      <Text accessibilityLiveRegion="polite" style={[styles.note, styles.onBackdrop]}>{t.switching(switching)}</Text>
+    </View>}
+    {accounts && error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+      style={[styles.note, styles.error, styles.onBackdrop]}>{error}</Text>}
+    {/* Provider headers only once a Claude account exists, as in the desktop picker. */}
+    {claudeRows.length > 0 && !!accounts?.accounts.length && <SectionTitle title={t.codex} />}
+    {!!accounts?.accounts.length && accountRows(accounts.accounts, true)}
+    {claudeRows.length > 0 && <SectionTitle title={t.claude} />}
+    {claudeRows.length > 0 && accountRows(claudeRows, false)}
+    {accounts?.truncated && <Text style={[styles.note, styles.onBackdrop]}>{t.truncated}</Text>}
+  </View>;
 
   /** One provider's rows. Only Codex has usage: the desktop has no usage lookup for Claude accounts. */
   function accountRows(list: Account[], usage: boolean) {
@@ -193,10 +130,10 @@ export function AccountScreen({ agentId, status, desktop, connection, listen, di
           {usage && <Text style={[styles.indent, account.usage !== undefined ? styles.usage : styles.note]}>
             {account.usage ?? t.noUsage}</Text>}
           {(usage || !account.active) && <View style={[styles.indent, styles.actions]}>
-            {usage && <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing !== undefined}
+            {usage && <ActionLink title={t.refresh} label={t.refreshOne(account.name)} disabled={refreshing}
               onPress={() => { void refresh(account.name); }} />}
             {!account.active && <ActionLink title={t.use} label={t.useOne(account.name)} disabled={!!switching}
-              onPress={() => { void use(account.name); }} />}
+              onPress={() => { void switchTo(account.name); }} />}
           </View>}
         </View>
       ))}
@@ -205,10 +142,9 @@ export function AccountScreen({ agentId, status, desktop, connection, listen, di
 }
 
 const settingIcons: Record<Setting, IconName> = {
-  accounts: 'user', profiles: 'brain', language: 'feather', themes: 'sparkles', about: 'info',
+  language: 'feather', themes: 'sparkles', about: 'info',
 };
-const settingGroups: { group: 'accounts' | 'preferences'; settings: Setting[] }[] = [
-  { group: 'accounts', settings: ['accounts', 'profiles'] }, { group: 'preferences', settings: ['language', 'themes', 'about'] }];
+const settings = ['language', 'themes', 'about'] as const;
 
 /** Each screen slides and fades in from its side; with reduced motion it simply appears. */
 function Enter({ from, reduced, children }: { from: number; reduced: boolean; children: ReactNode }) {
@@ -227,22 +163,20 @@ function Enter({ from, reduced, children }: { from: number; reduced: boolean; ch
   }]}>{children}</Animated.View>;
 }
 
-/** The settings as grouped rows: icon, title, the current value and a chevron to its own screen. */
-function SettingsList({ account, onOpen }: { account: string; onOpen: (setting: Setting) => void }) {
+/** The preference rows: icon, title, the current value and a chevron to its own screen. */
+function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
   const t = accountCopy();
   const language = useContext(AppSettingsContext)?.language ?? currentLanguage;
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
   const values: Record<Setting, string> = {
-    accounts: account,
-    profiles: t.profilesValue,
     language: strings.languageName[language],
     themes: `${theme.name} · ${t.motionValues[motion]}`,
     about: t.aboutValue,
   };
-  return <>{settingGroups.map(({ group, settings }) => (
-    <View key={group} style={styles.list}>
-      <SectionTitle title={t.groups[group]} />
+  return (
+    <View style={styles.list}>
+      <SectionTitle title={t.preferences} />
       <View style={styles.group}>
         {settings.map((setting, index) => (
           <Pressable key={setting} accessibilityRole="button" accessibilityLabel={t.screens[setting]}
@@ -260,7 +194,7 @@ function SettingsList({ account, onOpen }: { account: string; onOpen: (setting: 
         ))}
       </View>
     </View>
-  ))}</>;
+  );
 }
 
 function SectionTitle({ title }: { title: string }) {

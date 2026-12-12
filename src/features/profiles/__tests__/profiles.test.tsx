@@ -3,12 +3,13 @@ import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { Profiles } from '../../../protocol';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
-import { setLanguage } from '../../../strings';
-import { AccountScreen } from '../../account';
+import { setLanguage, strings } from '../../../strings';
+import { AgentScreen } from '../../../screens/AgentScreen';
 import { pickProfileText, shareProfileExport } from '../files';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
+  FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }),
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1, absoluteFill: {} },
   BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
@@ -18,7 +19,13 @@ jest.mock('react-native', () => ({
   Easing: { cubic: jest.fn(), out: (value: unknown) => value, linear: jest.fn() },
 }));
 jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
-jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) }));
+jest.mock('../../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
+jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
+jest.mock('../../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseRing: 'PulseRing' }));
+jest.mock('expo-file-system', () => ({}));
+jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../files', () => ({ pickProfileText: jest.fn(), shareProfileExport: jest.fn() }));
 
@@ -85,38 +92,28 @@ const press = (label: string) => act(async () => { control(label).props.onPress(
 const type = (label: string, text: string) => act(() => {
   find('TextInput').find((node) => node.props.accessibilityLabel === label)!.props.onChangeText(text);
 });
-const render = (id: string | null = agentId) => act(() => root.render(
-  <AccountScreen agentId={id ?? undefined} status="connected" connection={connection} listen={listen} />));
+const render = () => act(() => root.render(
+  <AgentScreen agentId={agentId} gone={false} status="connected" connection={connection} listen={listen}
+    onDropDialog={jest.fn()} />));
 const actions = () => request.mock.calls.filter(([method]) => method === 'profile_action');
 const reads = () => request.mock.calls.filter(([method]) => method === 'get_profiles');
-const openProfiles = async () => {
+const openProfiles = async (label = 'Perfiles de modelo') => {
   render();
-  await press('Perfiles de modelo');
+  await press(strings.openAgentPanel);
+  await press(label);
 };
 
-test('Ajustes lists Cuentas and Perfiles de modelo as their own screens; profiles load only when opened', async () => {
+test('the profiles panel only loads profiles when its tab is selected', async () => {
   render();
-  const rows = () => find('Pressable').filter(({ props }) => props.accessibilityRole === 'button')
-    .map(({ props }) => props.accessibilityLabel);
-  const accountsHeader = () => find('Text').some(({ props, children }) =>
-    props.accessibilityRole === 'header' && children.join('') === 'Cuentas Osdy');
-  expect(rows()).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas', 'Acerca de']);
-  expect(accountsHeader()).toBe(false);
+  expect(reads()).toEqual([]);
+  await press('Abrir panel del agente');
   expect(reads()).toEqual([]);
   await press('Perfiles de modelo');
   expect(reads()).toEqual([['get_profiles', { agentId }, { generation }]]);
-  expect(accountsHeader()).toBe(false);
-  await press('Volver a Ajustes');
+  expect(texts()).not.toContain('Cuentas Osdy');
   await press('Cuentas');
-  expect(accountsHeader()).toBe(true);
+  expect(texts()).toContain('Cuentas Osdy');
   expect(reads()).toHaveLength(1);
-});
-
-test('without an open chat the profiles ask to open one and request nothing', async () => {
-  render(null);
-  await press('Perfiles de modelo');
-  expect(texts()).toContain('Abrí un chat para ver sus perfiles de modelo.');
-  expect(reads()).toEqual([]);
 });
 
 test('the list shows each profile with its roles and badges, the global default and the repository pin', async () => {
@@ -343,8 +340,7 @@ test('a malformed answer is not shown as profiles', async () => {
 
 test('English copy', async () => {
   setLanguage('en');
-  render();
-  await press('Model profiles');
+  await openProfiles('Model profiles');
   expect(texts()).toEqual(expect.arrayContaining(['Default', 'Session', 'Pinned', 'Global default: balanced',
     'Repository: local cheap · declared —']));
 });

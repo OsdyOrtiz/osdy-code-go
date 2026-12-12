@@ -3,6 +3,8 @@ import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import { accountCopy } from '../features/account/copy';
+import { useAccountActions } from '../features/account/useLiveAccounts';
 import { activityCopy } from '../features/activity/copy';
 import {
   AttachmentTray, AttachSheet, ComposerBar, ContextMeter, ContextSheet, EffortSheet, ModelSheet, planPercent, useAttachments,
@@ -129,6 +131,9 @@ export function AgentScreen({
   const activity = live ? live.activity ?? null : undefined;
   const git = live ? live.git ?? null : undefined;
   const composerState = live ? live.composer ?? null : undefined;
+  const pendingDialog = available && dialogGeneration === generation ? dialog : undefined;
+  const accountActions = useAccountActions({ agentId, connection, generation, accounts: live?.accounts,
+    confirmation: pendingDialog?.kind === 'confirm' ? pendingDialog.id : undefined });
   // Absent while the desktop (or its Gentle Shell) has no review switch: RDD stays hidden.
   const review = live?.review;
   const composer = useLiveComposer({ composer: composerState, agentId, connection, generation });
@@ -246,7 +251,16 @@ export function AgentScreen({
     onEffortPress: () => composer.setSheet('effort'),
     onUsagePress: () => composer.setSheet('usage'), usagePercent: planPercent(composerState?.plan),
   };
-  const panelProps = { agentId, connection, generation, activity, git, listDir, loadJobOutput, reducedMotion };
+  const account = { accounts: live ? live.accounts ?? null : undefined, actions: accountActions,
+    notice: !available ? notice : problem === 'subscribeFailed' ? accountCopy().loadFailed : undefined };
+  const panelProps = { agentId, connection, generation, status, account, activity, git, listDir, loadJobOutput, reducedMotion };
+  const chatDialog = pendingDialog && <DialogCard
+    key={JSON.stringify([generation, pendingDialog.id, pendingDialog.kind,
+      pendingDialog.kind === 'editor' && pendingDialog.prefill, pendingDialog.truncated])}
+    agentId={agentId} dialog={pendingDialog} connection={connection} generation={generation}
+    session={!accountActions.switchDialog} modal={accountActions.switchDialog}
+    onStale={(requestId) => onDropDialog(requestId, generation)}
+  />;
 
   return (
     <KeyboardAvoidingView style={[styles.app, consoleStyles.screen]}
@@ -344,11 +358,7 @@ export function AgentScreen({
                 )}
               </View>
             )}
-            {available && dialog && dialogGeneration === generation && <DialogCard
-              key={JSON.stringify([dialogGeneration, dialog.id, dialog.kind, dialog.kind === 'editor' && dialog.prefill, dialog.truncated])}
-              agentId={agentId} dialog={dialog} connection={connection} generation={dialogGeneration} session
-              onStale={(requestId) => onDropDialog(requestId, dialogGeneration)}
-            />}
+            {!accountActions.switchDialog && chatDialog}
             {showConversation && <View accessible={false}
               style={[consoleStyles.statusRow, composerState?.context && consoleStyles.statusRowWithContext]}>
               <ContextMeter context={composerState?.context} onPress={() => composer.setSheet('context')} />
@@ -389,6 +399,7 @@ export function AgentScreen({
       <UsageSheet visible={composer.sheet === 'usage'} connection={connection} generation={generation}
         onClose={() => composer.setSheet(null)} />
       {panelOpen && <AgentPanel {...panelProps} onClose={() => setPanelOpen(false)} />}
+      {accountActions.switchDialog && chatDialog}
     </KeyboardAvoidingView>
   );
 }

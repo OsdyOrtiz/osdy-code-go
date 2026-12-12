@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RemoteError, type Connection } from '../connection';
+import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import { AccountsSection } from '../features/account';
+import { accountCopy } from '../features/account/copy';
 import { ActivityPanel, type LoadJobOutput } from '../features/activity';
 import { EngramTab, engramCopy } from '../features/engram';
 import { PreviewsTab, previewsCopy } from '../features/previews';
+import { ProfilesSection, profilesCopy } from '../features/profiles';
 import type { Activity, Entry, Git, GitChange, Results } from '../protocol';
 import { strings } from '../strings';
 import { Icon, type IconName } from '../ui/Icon';
@@ -24,19 +27,23 @@ const statusBadges: Record<GitChange['status'], { letter: string; color: string 
   renamed: { letter: 'R', color: colors.accent },
   untracked: { letter: '?', color: colors.muted },
 };
+const tabSize = 44;
+const tabGap = 1;
+const tabPadding = 1;
 const tabs = [
   ['subagents', 'users'], ['jobs', 'activity'], ['folders', 'folder'], ['git', 'branch'],
-  ['engram', 'brain'], ['previews', 'monitor'],
+  ['engram', 'brain'], ['previews', 'monitor'], ['accounts', 'user'], ['profiles', 'brain-circuit'],
 ] as const satisfies ReadonlyArray<readonly [string, IconName]>;
 
 /**
- * Right-side drawer for the agent's live activity, project folders, Git, Engram and previews.
+ * Right-side drawer for the chat's activity and agent tools.
  * `docked`: a column beside the chat, without scrim or slide, that keeps Android Back.
  */
 export function AgentPanel({
-  agentId, connection, generation, activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false,
+  agentId, connection, generation, status, account, activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false,
 }: {
-  agentId: string; connection: Connection; generation: number;
+  agentId: string; connection: Connection; generation: number; status: ConnectionStatus;
+  account: ComponentProps<typeof AccountsSection>;
   activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
   loadJobOutput: LoadJobOutput;
   onClose: () => void; reducedMotion: boolean; docked?: boolean;
@@ -44,10 +51,23 @@ export function AgentPanel({
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
   const [tab, setTab] = useState<(typeof tabs)[number][0]>('subagents');
   const { subagents, jobs } = strings.light;
-  const tabLabels = { subagents, jobs, ...strings.agentPanelTabs, engram: engramCopy().title, previews: previewsCopy().button };
+  const tabLabels = { subagents, jobs, ...strings.agentPanelTabs, engram: engramCopy().title, previews: previewsCopy().button,
+    accounts: accountCopy().tab, profiles: profilesCopy().title };
   const session = { agentId, connection, generation };
   const sessionKey = `${agentId}:${generation}`;
   const { bottom } = useSafeAreaInsets();
+  const tabStrip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const tabViewport = useRef(0);
+  const tabOffset = useRef(0);
+
+  function revealTab(index: number) {
+    if (!tabViewport.current) return;
+    const left = tabPadding + index * (tabSize + tabGap);
+    const right = left + tabSize;
+    const offset = tabOffset.current;
+    const x = left < offset ? left : Math.max(offset, right - tabViewport.current);
+    if (x !== offset) tabStrip.current?.scrollTo({ x, animated: !reducedMotion });
+  }
 
   const panel = (
     <>
@@ -61,17 +81,24 @@ export function AgentPanel({
           <Icon name="right" size={18} color={colors.muted} />
         </Pressable>
       </View>
-      <View accessibilityRole="tablist" style={styles.tabs}>
-        {tabs.map(([id, icon]) => {
-          const selected = id === tab;
-          return (
-            <Pressable key={id} accessibilityRole="tab" accessibilityLabel={tabLabels[id]}
-              accessibilityState={{ selected }} onPress={() => setTab(id)}
-              style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
-              <Icon name={icon} size={20} color={selected ? colors.accent : colors.muted} />
-            </Pressable>
-          );
-        })}
+      <View accessibilityRole="tablist" style={styles.tabStrip}>
+        <ScrollView ref={tabStrip} horizontal style={styles.tabScroller} contentContainerStyle={styles.tabs} scrollEventThrottle={16}
+          onScroll={({ nativeEvent }) => { tabOffset.current = nativeEvent.contentOffset.x; }}
+          onLayout={({ nativeEvent }) => {
+            tabViewport.current = nativeEvent.layout.width;
+            revealTab(tabs.findIndex(([id]) => id === tab));
+          }}>
+          {tabs.map(([id, icon], index) => {
+            const selected = id === tab;
+            return (
+              <Pressable key={id} accessibilityRole="tab" accessibilityLabel={tabLabels[id]}
+                accessibilityState={{ selected }} onPress={() => { setTab(id); revealTab(index); }}
+                style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
+                <Icon name={icon} size={20} color={selected ? colors.accent : colors.muted} />
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
       <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {(tab === 'subagents' || tab === 'jobs') &&
@@ -90,6 +117,8 @@ export function AgentPanel({
         ))}
         {tab === 'engram' && <EngramTab key={sessionKey} {...session} />}
         {tab === 'previews' && <PreviewsTab key={sessionKey} {...session} activity={activity} />}
+        {tab === 'accounts' && <AccountsSection {...account} />}
+        {tab === 'profiles' && <ProfilesSection key={sessionKey} agentId={agentId} connection={connection} status={status} />}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
         {git !== undefined && <BranchPill git={git} />}
@@ -232,9 +261,11 @@ const styles = themedStyles(() => ({
   header: { paddingLeft: 16, paddingRight: 4, paddingTop: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center' },
   heading: { color: colors.fg, fontSize: 18, ...font.extrabold },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 8, padding: 1, gap: 1, borderRadius: 12,
+  tabStrip: { marginHorizontal: 8, borderRadius: 12, overflow: 'hidden',
     backgroundColor: colors.well, borderWidth: 1, borderColor: colors.border },
-  tab: { flexGrow: 1, flexBasis: 44, minWidth: 44, minHeight: 44, alignItems: 'center',
+  tabScroller: { flexGrow: 0 },
+  tabs: { flexDirection: 'row', padding: tabPadding, gap: tabGap },
+  tab: { minWidth: tabSize, minHeight: tabSize, alignItems: 'center',
     justifyContent: 'center', borderRadius: 8 },
   selectedTab: { backgroundColor: colors.raised },
   pressed: { opacity: 0.7 },
