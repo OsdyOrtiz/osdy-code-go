@@ -32,7 +32,7 @@ Phone: xterm.js bundled offline in a WebView (pattern of `src/features/genui/htm
 | T2 | S1, S2, S4 | desktop | inline | done | no code: API check (L5) | Spike: tee raw PTY bytes from `features/terminal/mod.rs` + ANSI snapshot from `Term` grid |
 | T3 | S1, S2, S4, S5 | desktop | inline/worker | pending | — | `remote/server.rs`: inventory, term_* methods, output/exit events, backpressure, resize "last writer wins" |
 | T4 | S1, S2, S4 | app | worker | done | 09860ce | `src/protocol.ts` types + connection handling (seq, resync, re-attach on reconnect) with Jest tests |
-| T5 | S1, S5 | app | inline/worker | pending | — | `TerminalScreen`: xterm.js WebView, extra keys, resize from layout |
+| T5 | S1, S5 | app | worker | done | beec950 | `TerminalScreen`: xterm.js WebView, extra keys, resize from layout |
 | T6 | S2, S3 | app | inline | pending | — | Entry points (desktop/workspace list of terminals, "new terminal"), biometric gate |
 | T7 | S1–S5 | both | inline | pending | — | End-to-end on the phone over Tailscale; docs/help updated |
 
