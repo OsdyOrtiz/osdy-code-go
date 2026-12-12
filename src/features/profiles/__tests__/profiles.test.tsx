@@ -100,7 +100,7 @@ test('Ajustes lists Cuentas and Perfiles de modelo as their own screens; profile
     .map(({ props }) => props.accessibilityLabel);
   const accountsHeader = () => find('Text').some(({ props, children }) =>
     props.accessibilityRole === 'header' && children.join('') === 'Cuentas Osdy');
-  expect(rows()).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']);
+  expect(rows()).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas', 'Acerca de']);
   expect(accountsHeader()).toBe(false);
   expect(reads()).toEqual([]);
   await press('Perfiles de modelo');

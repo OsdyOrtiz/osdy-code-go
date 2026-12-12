@@ -497,7 +497,7 @@ export default function App() {
             ) : desktop && connection && state ? (
               <DesktopScreen
                 key={desktop.id} desktopId={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
-                connection={connection} listen={listen} onBack={back}
+                desktop={state.info} connection={connection} listen={listen} onBack={back}
                 drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
                 showDesktops={screen.kind === 'desktopPicker'}
                 desktopsContent={(tabCount) => desktopsContent({ id: desktop.id, tabCount })}

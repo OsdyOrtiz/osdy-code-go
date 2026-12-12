@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../connection';
 import type { Listen } from '../../screens/remoteEvents';
-import type { Account } from '../../protocol';
+import type { Account, DesktopInfo } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
 import { Button } from '../../ui/Button';
@@ -17,6 +17,7 @@ import { themeCatalog } from '../../ui/themeCatalog';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { ProfilesSection } from '../profiles';
+import { About } from './About';
 import { accountCopy } from './copy';
 import { MotionBar } from './MotionBar';
 import { useLiveAccounts } from './useLiveAccounts';
@@ -33,7 +34,7 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: Ap
 }
 
 /** A setting's own screen; `null` is the list of settings. */
-type Setting = 'accounts' | 'profiles' | 'language' | 'themes';
+type Setting = 'accounts' | 'profiles' | 'language' | 'themes' | 'about';
 // A theme change remounts every screen: reopen the screen that was showing under the previous theme.
 let remembered: { setting: Setting | null; theme: string } | undefined;
 
@@ -41,6 +42,7 @@ export type AccountScreenProps = {
   /** The chat the accounts are read from: the open one, else the last one opened. */
   agentId?: string;
   status: ConnectionStatus;
+  desktop?: DesktopInfo;
   connection: Connection;
   listen: Listen;
   /** The agent's pending dialog (the extension's switch confirmation arrives as one). */
@@ -49,7 +51,7 @@ export type AccountScreenProps = {
 
 type Switching = { name: string; sawDialog: boolean };
 
-export function AccountScreen({ agentId, status, connection, listen, dialog }: AccountScreenProps) {
+export function AccountScreen({ agentId, status, desktop, connection, listen, dialog }: AccountScreenProps) {
   const t = accountCopy();
   const { accounts, failed } = useLiveAccounts({ agentId, status, connection, listen });
   const generation = connection.generation;
@@ -137,6 +139,7 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
           </View>
           {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
             : setting === 'profiles' ? <ProfilesSection agentId={agentId} status={status} connection={connection} />
+            : setting === 'about' ? <About desktop={status === 'connected' ? desktop : undefined} />
             : accountsSection()}
         </> : <>
           <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
@@ -201,9 +204,11 @@ export function AccountScreen({ agentId, status, connection, listen, dialog }: A
   }
 }
 
-const settingIcons: Record<Setting, IconName> = { accounts: 'user', profiles: 'brain', language: 'feather', themes: 'sparkles' };
+const settingIcons: Record<Setting, IconName> = {
+  accounts: 'user', profiles: 'brain', language: 'feather', themes: 'sparkles', about: 'info',
+};
 const settingGroups: { group: 'accounts' | 'preferences'; settings: Setting[] }[] = [
-  { group: 'accounts', settings: ['accounts', 'profiles'] }, { group: 'preferences', settings: ['language', 'themes'] }];
+  { group: 'accounts', settings: ['accounts', 'profiles'] }, { group: 'preferences', settings: ['language', 'themes', 'about'] }];
 
 /** Each screen slides and fades in from its side; with reduced motion it simply appears. */
 function Enter({ from, reduced, children }: { from: number; reduced: boolean; children: ReactNode }) {
@@ -233,6 +238,7 @@ function SettingsList({ account, onOpen }: { account: string; onOpen: (setting: 
     profiles: t.profilesValue,
     language: strings.languageName[language],
     themes: `${theme.name} · ${t.motionValues[motion]}`,
+    about: t.aboutValue,
   };
   return <>{settingGroups.map(({ group, settings }) => (
     <View key={group} style={styles.list}>

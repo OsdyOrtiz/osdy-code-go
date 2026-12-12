@@ -1,9 +1,9 @@
 import { setItemAsync } from 'expo-secure-store';
 import { act } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import { RemoteError, type Connection } from '../../../connection';
-import type { Accounts } from '../../../protocol';
+import { RemoteError, type Connection, type ConnectionStatus } from '../../../connection';
+import type { Accounts, DesktopInfo } from '../../../protocol';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage } from '../../../strings';
 import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
@@ -14,6 +14,7 @@ jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }), StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
+  Linking: { openURL: jest.fn() },
   // The bar's handlers land on its host node, so tests can drive a drag directly.
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
@@ -24,7 +25,9 @@ jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true 
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
+jest.mock('expo-constants', () => ({ __esModule: true, default: { get expoConfig() { return mockExpoConfig; } } }));
 
+let mockExpoConfig: { version: string; android?: { versionCode: number } } | null;
 const agentId = 'a3';
 const generation = 4;
 const request = jest.fn();
@@ -45,6 +48,8 @@ beforeEach(() => {
   listeners = new Set();
   request.mockReset();
   request.mockResolvedValue({});
+  mockExpoConfig = { version: '2.3.4', android: { versionCode: 42 } };
+  jest.mocked(Linking.openURL).mockReset().mockResolvedValue(undefined);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
@@ -65,9 +70,10 @@ const press = (label: string) => act(async () => { control(label).props.onPress(
 const emit = (frame: object) => act(() => { for (const listener of listeners) listener(frame as RemoteFrame); });
 const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
 const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
-const render = (props: { agentId?: string; dialog?: boolean } = { agentId }) => act(() => root.render(
-  <AccountScreen agentId={props.agentId} status="connected" connection={connection} listen={listen}
-    dialog={props.dialog ? <DialogMarker /> : undefined} />));
+const render = (props: { agentId?: string; dialog?: boolean; desktop?: DesktopInfo; status?: ConnectionStatus } = { agentId }) =>
+  act(() => root.render(
+    <AccountScreen agentId={props.agentId} status={props.status ?? 'connected'} connection={connection} listen={listen}
+      desktop={props.desktop} dialog={props.dialog ? <DialogMarker /> : undefined} />));
 const DialogMarker = 'DialogMarker' as unknown as () => null;
 const openAccounts = async (props?: { agentId?: string }) => {
   render(props);
@@ -347,16 +353,105 @@ test('Ajustes opens on a list of settings with their current values', () => {
   const rows = find('Pressable').filter(({ props }) => props.accessibilityRole === 'button');
   expect(rows.map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text])).toEqual([
     ['Cuentas', 'Work account'], ['Perfiles de modelo', 'Modelo y esfuerzo por agente'], ['Idioma', 'Español'],
-    ['Temas', 'Mapache Neon Tokyo · Animaciones normales']]);
+    ['Temas', 'Mapache Neon Tokyo · Animaciones normales'], ['Acerca de', 'Información del proyecto']]);
   for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
   expect(texts()).toEqual(expect.arrayContaining(['Cuentas y modelos', 'Preferencias', 'Work account', 'Español']));
   // The list shows no setting's content.
-  for (const absent of ['Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo']) expect(texts()).not.toContain(absent);
+  for (const absent of ['Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo', 'Osdy Code Go']) {
+    expect(texts()).not.toContain(absent);
+  }
   // Without a chat the accounts row says so; with no active account it says that.
   snapshot({ accounts: { ...feed, active: null } });
   expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Sin cuenta activa' });
   render({});
   expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Abrí un chat para ver tus cuentas.' });
+});
+
+test('Acerca de shows the app, build, license, author and connected desktop', async () => {
+  const desktop = { name: 'Osdy Code Desktop · Mac', version: '0.8.1' };
+  render({ desktop });
+  await press('Acerca de');
+  expect(heading()).toBe('Acerca de');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Osdy Code Go', 'App para Android y iOS que acompaña a Osdy Code Desktop.',
+    'Versión', '2.3.4 (compilación 42)', 'Licencia', 'MIT', 'Autor', 'Osdy Ortiz',
+    'Escritorio conectado', 'Osdy Code Desktop · Mac 0.8.1',
+    'Líder de Desarrollo e Innovación · Desarrollador Full-Stack · Ingeniero de software de IA',
+    'Conocimiento de Senior, Corazón de Junior', 'Licencias de terceros',
+    'Los paquetes npm incluidos en la app conservan sus propias licencias.',
+  ]));
+  expect(texts()).not.toContain('Créditos');
+  expect(texts()).not.toContain('Cuentas Osdy');
+  expect(request).not.toHaveBeenCalled();
+  render({ desktop, status: 'waiting' });
+  expect(texts()).toContain('No conectado');
+  expect(texts()).not.toContain('Osdy Code Desktop · Mac 0.8.1');
+});
+
+test('About shows a version without a build and says Not connected without desktop info', async () => {
+  mockExpoConfig = { version: '2.3.4' };
+  setLanguage('en');
+  render({});
+  await press('About');
+  expect(heading()).toBe('About');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Android and iOS companion app for Osdy Code Desktop.', 'Version', '2.3.4', 'License', 'Author',
+    'Connected desktop', 'Not connected',
+    'Head of Development and Innovation · Full-Stack Developer · AI Software Engineer',
+    'Conocimiento de Senior, Corazón de Junior', 'Third-party licenses',
+    'The npm packages built into the app keep their own licenses.',
+  ]));
+  expect(texts()).not.toContain('2.3.4 (build 42)');
+});
+
+test('About shows an unavailable version when Expo config is missing', async () => {
+  mockExpoConfig = null;
+  render({});
+  await press('Acerca de');
+  expect(texts()).toEqual(expect.arrayContaining(['Versión', 'No disponible', 'MIT']));
+});
+
+test.each([
+  ['Repository', 'https://github.com/OsdyOrtiz/osdy-code-go'],
+  ['Issues', 'https://github.com/OsdyOrtiz/osdy-code-go/issues'],
+  ['License', 'https://github.com/OsdyOrtiz/osdy-code-go/blob/main/LICENSE'],
+  ['Website', 'https://landing-osdy.vercel.app/'],
+  ['Osdy Code Desktop', 'https://github.com/OsdyOrtiz/osdy-code-desktop'],
+  ['package.json', 'https://github.com/OsdyOrtiz/osdy-code-go/blob/main/package.json'],
+])('About opens the %s link', async (label, url) => {
+  setLanguage('en');
+  render({});
+  await press('About');
+  expect(control(label).props.accessibilityRole).toBe('link');
+  await press(label);
+  expect(jest.mocked(Linking.openURL).mock.calls).toEqual([[url]]);
+});
+
+test('About stays open if a link cannot be opened', async () => {
+  jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('No browser'));
+  render({});
+  await press('Acerca de');
+  await press('Repositorio');
+  expect(Linking.openURL).toHaveBeenCalledTimes(1);
+  expect(heading()).toBe('Acerca de');
+});
+
+test('About returns to settings via the back button and Android hardware back', async () => {
+  render({});
+  await press('Acerca de');
+  await press('Volver a Ajustes');
+  expect(heading()).toBe('Ajustes');
+  expect(texts()).not.toContain('Osdy Code Go');
+  expect(backListeners()).toHaveLength(0);
+
+  await press('Acerca de');
+  expect(backListeners()).toHaveLength(1);
+  let handled: boolean | null | undefined;
+  act(() => { handled = backListeners()[0]({ type: 'hardwareBackPress', timeStamp: 0 }); });
+  expect(handled).toBe(true);
+  expect(heading()).toBe('Ajustes');
+  expect(texts()).not.toContain('Osdy Code Go');
+  expect(backListeners()).toHaveLength(0);
 });
 
 test('titles and labels drawn on the backdrop keep a strong shadow', async () => {
@@ -410,7 +505,7 @@ test('the pending dialog shows on the list and on every setting screen', async (
   render({ agentId, dialog: true });
   snapshot({ accounts: feed });
   expect(find('DialogMarker')).toHaveLength(1);
-  for (const setting of ['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']) {
+  for (const setting of ['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas', 'Acerca de']) {
     await press(setting);
     expect(find('DialogMarker')).toHaveLength(1);
     await press('Volver a Ajustes');
