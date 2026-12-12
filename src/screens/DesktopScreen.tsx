@@ -3,7 +3,7 @@ import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
-import type { Agent, Workspace } from '../protocol';
+import type { Agent, DesktopInfo, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -38,6 +38,7 @@ export type NewSessionState = {
 
 type Props = DrawerOpener & {
   name: string;
+  desktop?: DesktopInfo;
   /** Remembers the chosen workspace for this desktop. */
   desktopId?: string;
   status: ConnectionStatus;
@@ -66,7 +67,7 @@ type Props = DrawerOpener & {
 };
 
 export function DesktopScreen({
-  name, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
+  name, desktop, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
   onBack, onOpen, onHistory, onDesktops,
 }: Props) {
@@ -245,7 +246,7 @@ export function DesktopScreen({
     const accountAgentId = workspaces && !stillOpen ? undefined : lastAgentId;
     const dialog = accountAgentId !== undefined && dialogGeneration === generation
       ? dialogs.get(accountAgentId)?.[0] : undefined;
-    content = <AccountScreen agentId={accountAgentId} status={status} connection={connection} listen={listen}
+    content = <AccountScreen agentId={accountAgentId} status={status} desktop={desktop} connection={connection} listen={listen}
       dialog={dialog && accountAgentId !== undefined && dialogGeneration !== undefined && <DialogCard
         key={`${dialogGeneration}:${accountAgentId}:${dialog.id}`} agentId={accountAgentId} dialog={dialog}
         connection={connection} generation={dialogGeneration} modal

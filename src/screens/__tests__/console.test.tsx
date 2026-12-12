@@ -652,7 +652,7 @@ test('Ajustes without an opened chat asks to open one and returns to the same in
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
   // Ajustes opens on its list of settings; each one has its own screen.
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityValue)
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas', 'Acerca de']);
   expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
