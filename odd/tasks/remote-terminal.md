@@ -30,10 +30,10 @@ Phone: xterm.js bundled offline in a WebView (pattern of `src/features/genui/htm
 |---|---|---|---|---|---|
 | T1 | S1–S5 | desktop | inline | done | desktop 02efb9c5 | ADR 0006 (revisits 0005 "Not in v1") + `docs/remote-protocol.md` terminal section |
 | T2 | S1, S2, S4 | desktop | inline | done | no code: API check (L5) | Spike: tee raw PTY bytes from `features/terminal/mod.rs` + ANSI snapshot from `Term` grid |
-| T3 | S1, S2, S4, S5 | desktop | inline/worker | pending | — | `remote/server.rs`: inventory, term_* methods, output/exit events, backpressure, resize "last writer wins" |
+| T3 | S1, S2, S4, S5 | desktop | worker | reopened (verify) | 49fc5912, 236fcced | `remote/server.rs`: inventory, term_* methods, output/exit events, backpressure, resize "last writer wins" |
 | T4 | S1, S2, S4 | app | worker | done | 09860ce | `src/protocol.ts` types + connection handling (seq, resync, re-attach on reconnect) with Jest tests |
 | T5 | S1, S5 | app | worker | done | beec950 | `TerminalScreen`: xterm.js WebView, extra keys, resize from layout |
-| T6 | S2, S3 | app | inline | pending | — | Entry points (desktop/workspace list of terminals, "new terminal"), biometric gate |
+| T6 | S2, S3 | app | worker | done (fixes after verify) | 2eba4ec, 7af3792 | Entry points (desktop/workspace list of terminals, "new terminal"), biometric gate |
 | T7 | S1–S5 | both | inline | pending | — | End-to-end on the phone over Tailscale; docs/help updated |
 
 Risk: item 2 (security — a phone-reachable shell with the user's full privileges); T3 also item 4 (concurrency — PTY output fan-out and shared resize). T3 and T6 get their own commits and an independent verify.
@@ -46,3 +46,6 @@ Risk: item 2 (security — a phone-reachable shell with the user's full privileg
 - L4 — Decisions: scope "Nuevas + adjuntarse a paneles existentes"; security "Solo biometría en el teléfono"; disconnect "Sigue viva y me reengancho (Recomendado)"; size "El último que la usó (Recomendado)".
 - L5 — T2 spike (API check, alacritty_terminal 0.26): `EventLoop::new` takes any `T: EventedPty + OnResize + Send`; the traits are public, so a tee wrapper around `tty::Pty` copies raw output; `Term::grid()`/`mode()` are public for the ANSI snapshot. T1: desktop ADR-0006 + protocol § Terminals (term_open/attach/input/resize/detach/close; events term_output/size/resync/exit). Server wiring: requests reach GPUI through `ask_inventory` → `inventory::answer` (`server.rs:1239`, `inventory.rs:748`); desktop layout resizes the Term on every render (`terminal/mod.rs:1090-1117`), so T3 needs a remote size override cleared by desktop use.
 - L6 — T4 done in 09860ce (797 tests). Slice boundary: OsdyCodeGo branch passed ~400 authored lines at 09860ce; T5+ form the next slice. T5 waits for `@xterm/xterm` + `@xterm/addon-fit` install. Desktop worker needed `polling` as a direct dep (approved) and a snapshot frame-cap rule: halve scrollback until it fits, else plain visible screen.
+- L7 — T3 verify (desktop): no auth bypass; defects: (1) attach loses bytes the VTE parser holds (partial UTF-8/escape/sync update) without an offset gap; (2) resize overtakes queued output; (3) phone xterm auto-replies reclaim size; (4) snapshot alt-screen over blank primary + lost pending autowrap; (5) desktop sizes > 500x300 ignored by phone. Decision: 500x300 bounds apply only to phone requests.
+- L8 — T6 verify (app): Back race + unknown_method cached across reconnect → fixed 7af3792. PIN fallback flagged; user: "Igual que YOLO: huella o PIN" (kept).
+- L9 — Phone side of (3) and (5) fixed in bc3cbc4 (xterm query handlers silenced; any positive desktop size accepted, 819 tests). Desktop fixes for (1), (2), (4) and the (5) doc sentence: RED tests written uncommitted in osdy-code-desktop (tee.rs, snapshot.rs, terminals.rs); implementation pending — workers hit Codex quota.
