@@ -15,7 +15,7 @@ Branch: `feat/dialogs-and-terminal` in OsdyCodeGo; a matching branch in osdy-cod
 ## Design (proposed, pending F1 spike)
 
 Protocol additions (doc first, then `src/protocol.ts`):
-- Inventory: terminal panes per workspace (`terminals: [{ id, title, cwd, cols, rows }]`) and an event `terminals_changed`.
+- Inventory: `Tab.terminals?: [Terminal]`, reported through the existing `agents_changed` (no new event). Final contract: desktop `docs/remote-protocol.md` § Terminals and ADR-0006.
 - `term_open { workspaceId, cwd?, cols, rows }` → `{ termId }` (creates a desktop pane).
 - `term_attach { termId, cols, rows }` → `{ snapshot, seq }`; snapshot = visible screen + bounded scrollback serialized as ANSI from the alacritty grid.
 - `term_input { termId, data }`, `term_resize { termId, cols, rows }`, `term_detach { termId }`, `term_close { termId }`.
@@ -28,8 +28,8 @@ Phone: xterm.js bundled offline in a WebView (pattern of `src/features/genui/htm
 
 | ID | Specs | Repo | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1–S5 | desktop | inline | pending | — | ADR 0006 (revisits 0005 "Not in v1") + `docs/remote-protocol.md` terminal section |
-| T2 | S1, S2, S4 | desktop | inline | pending | — | Spike: tee raw PTY bytes from `features/terminal/mod.rs` + ANSI snapshot from `Term` grid |
+| T1 | S1–S5 | desktop | inline | done | desktop 02efb9c5 | ADR 0006 (revisits 0005 "Not in v1") + `docs/remote-protocol.md` terminal section |
+| T2 | S1, S2, S4 | desktop | inline | done | no code: API check (L5) | Spike: tee raw PTY bytes from `features/terminal/mod.rs` + ANSI snapshot from `Term` grid |
 | T3 | S1, S2, S4, S5 | desktop | inline/worker | pending | — | `remote/server.rs`: inventory, term_* methods, output/exit events, backpressure, resize "last writer wins" |
 | T4 | S1, S2, S4 | app | inline | pending | — | `src/protocol.ts` types + connection handling (seq, resync, re-attach on reconnect) with Jest tests |
 | T5 | S1, S5 | app | inline/worker | pending | — | `TerminalScreen`: xterm.js WebView, extra keys, resize from layout |
@@ -44,3 +44,4 @@ Risk: item 2 (security — a phone-reachable shell with the user's full privileg
 - L2 — "ok ahora hagamos la planeacion para que metamos la funcionalidad de poder usar la terminal de mi computadora por medio del app"
 - L3 — Exploration: desktop is Rust + GPUI with `alacritty_terminal` panes (`crates/app/src/features/terminal/mod.rs:189–240`); remote protocol has no PTY methods; ADR 0005 lists terminals under "Not in v1"; phone has `react-native-webview` 14.0.1, Expo ~58.1.2, no xterm.
 - L4 — Decisions: scope "Nuevas + adjuntarse a paneles existentes"; security "Solo biometría en el teléfono"; disconnect "Sigue viva y me reengancho (Recomendado)"; size "El último que la usó (Recomendado)".
+- L5 — T2 spike (API check, alacritty_terminal 0.26): `EventLoop::new` takes any `T: EventedPty + OnResize + Send`; the traits are public, so a tee wrapper around `tty::Pty` copies raw output; `Term::grid()`/`mode()` are public for the ANSI snapshot. T1: desktop ADR-0006 + protocol § Terminals (term_open/attach/input/resize/detach/close; events term_output/size/resync/exit). Server wiring: requests reach GPUI through `ask_inventory` → `inventory::answer` (`server.rs:1239`, `inventory.rs:748`); desktop layout resizes the Term on every render (`terminal/mod.rs:1090-1117`), so T3 needs a remote size override cleared by desktop use.
