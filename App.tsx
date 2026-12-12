@@ -18,7 +18,7 @@ import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } fro
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import { AppSettingsProvider } from './src/features/account';
 import { loadLanguage, saveLanguage } from './src/language';
-import type { Agent, Workspace } from './src/protocol';
+import type { Agent, Terminal, Workspace } from './src/protocol';
 import { forgetWithPush, pushRegistrations } from './src/push';
 import type { PairingQr } from './src/qr';
 import { DesktopScreen } from './src/screens/DesktopScreen';
@@ -54,7 +54,8 @@ type Screen =
   | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
   | { kind: 'desktopPicker' | 'account' }
   | { kind: 'sessions'; workspace?: Pick<Workspace, 'id' | 'name'>; generation: number }
-  | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } };
+  | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } }
+  | { kind: 'terminal'; terminal: Pick<Terminal, 'id' | 'title'> };
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
 type DeliveredDialogs = { generation: number; queue: DialogQueues };
@@ -64,8 +65,13 @@ export default function App() {
   const [stack, setStack] = useState<Screen[]>([root]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const screen = stack[stack.length - 1];
+  const underlying = screen.kind === 'terminal' ? stack[stack.length - 2] : screen;
   const [desktops, setDesktops] = useState<Desktop[]>([]);
   const [states, setStates] = useState(new Map<string, DesktopState>());
+  const [terminalUnsupported, setTerminalUnsupported] = useState<ReadonlySet<Connection>>();
+  const markTerminalUnsupported = useCallback((source: Connection) => {
+    setTerminalUnsupported((current) => current?.has(source) ? current : new Set(current).add(source));
+  }, []);
   const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -297,6 +303,12 @@ export default function App() {
     const connection = connections.current.get(id);
     connections.current.delete(id);
     connection?.close();
+    if (connection) setTerminalUnsupported((current) => {
+      if (!current?.has(connection)) return current;
+      const next = new Set(current);
+      next.delete(connection);
+      return next;
+    });
     setStates((current) => {
       const next = new Map(current);
       next.delete(id);
@@ -483,7 +495,7 @@ export default function App() {
       <Backdrop key={theme.name} />
       <StatusBar style={theme.light ? 'dark' : 'light'} />
       {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
-        <SafeAreaView key={theme.name} style={styles.app} edges={hasShell && screen.kind !== 'agent' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
+        <SafeAreaView key={theme.name} style={styles.app} edges={hasShell && screen.kind !== 'agent' && screen.kind !== 'terminal' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
           accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
           {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
             screen.kind === 'pairing' ? (
@@ -508,7 +520,17 @@ export default function App() {
                   event: 'dialog_closed', data: { agentId, requestId },
                 }, generation)}
                 notice={screen.kind === 'desktop' && screen.notice ? strings[screen.notice] : undefined}
-                selectedAgent={screen.kind === 'agent' ? screen.agent : undefined}
+                selectedAgent={underlying?.kind === 'agent' ? underlying.agent : undefined}
+                terminals={{
+                  selected: screen.kind === 'terminal' ? screen.terminal : undefined,
+                  unsupported: terminalUnsupported?.has(connection) ?? false,
+                  onUnsupported: markTerminalUnsupported,
+                  onOpen: (terminal, generation) => setStack((current) => {
+                    if (current[current.length - 1] !== screen || generation !== connection.generation ||
+                        connections.current.get(desktop.id) !== connection) return current;
+                    return [...current, { kind: 'terminal', terminal }];
+                  }),
+                }}
                 selectedHistory={screen.kind === 'sessions' ? {
                   workspace: screen.workspace, generation: screen.generation,
                   onResume: (agent) => setStack((current) => {

@@ -6,7 +6,9 @@ import type { Connection } from '../../connection';
 import { setLanguage, strings } from '../../strings';
 import { PermissionPicker } from '../PermissionPicker';
 
-jest.mock('expo-local-authentication', () => ({ authenticateAsync: jest.fn() }));
+jest.mock('expo-local-authentication', () => ({
+  hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn(),
+}));
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
   StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
@@ -26,6 +28,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   setLanguage('es');
   request.mockReset();
+  jest.clearAllMocks();
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => act(() => root.unmount()));
@@ -73,6 +76,32 @@ test('the summary-less picker keeps only the mode chip in the composer row and s
   press('Cerrar');
   expect(nodes('Modal')).toHaveLength(0);
   expect(texts()).toEqual([strings.mode.normal]);
+});
+
+test('YOLO still requires enrollment, keeps device fallback after enrollment, and only changes mode on success', async () => {
+  jest.mocked(LocalAuthentication.hasHardwareAsync).mockResolvedValue(true);
+  jest.mocked(LocalAuthentication.isEnrolledAsync).mockResolvedValueOnce(false).mockResolvedValue(true);
+  const authenticate = jest.mocked(LocalAuthentication.authenticateAsync);
+  authenticate.mockResolvedValueOnce({ success: false, error: 'user_cancel' }).mockResolvedValueOnce({ success: true });
+  request.mockResolvedValue({ mode: 'yolo', persisted: false });
+  act(() => root.render(<PermissionPicker {...props} />));
+  press(triggerLabel());
+
+  await act(async () => press(strings.mode.yolo));
+  expect(texts()).toContain(strings.enrollBiometrics);
+  expect(authenticate).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+
+  await act(async () => press(strings.mode.yolo));
+  expect(texts()).toContain(strings.authenticationFailed);
+  expect(authenticate.mock.calls).toEqual([[{
+    promptMessage: strings.authenticateMode(strings.mode.yolo), cancelLabel: strings.cancel, disableDeviceFallback: false,
+  }]]);
+  expect(request).not.toHaveBeenCalled();
+
+  await act(async () => press(strings.mode.yolo));
+  expect(request.mock.calls).toEqual([['set_permission_mode', { agentId, mode: 'yolo' }, { generation }]]);
+  expect(texts()).toContain(`${strings.mode.yolo} · ${strings.notSavedAsDefault}`);
 });
 
 test('the existing summary layout still shows permission choices inline', () => {

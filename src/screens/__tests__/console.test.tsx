@@ -1,7 +1,8 @@
 import { PermissionStatus, useCameraPermissions } from 'expo-camera';
 import { useFonts } from 'expo-font';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { getItemAsync, setItemAsync } from 'expo-secure-store';
-import { act, Fragment, useEffect, useState } from 'react';
+import { act, createElement, Fragment, useEffect, useImperativeHandle, useState } from 'react';
 import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
@@ -9,7 +10,7 @@ import { RemoteError, type Connection } from '../../connection';
 import { forgetDesktop, listDesktops, readToken } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { openFile, pickFiles } from '../../features/composer/pickers';
-import type { Activity, Agent, Composer, Git, Workspace } from '../../protocol';
+import type { Activity, Agent, Composer, Git, Terminal, Workspace } from '../../protocol';
 import { setLanguage, strings } from '../../strings';
 import type { TranscriptEvent } from '../../transcript';
 import { colors, DEFAULT_THEME, setTheme } from '../../ui/theme';
@@ -53,15 +54,15 @@ let mockWidth = 392;
 let mockReducedMotion = true;
 const mockScrollToEnd = jest.fn();
 const mockScrollToOffset = jest.fn();
+const mockReact = { createElement, useImperativeHandle };
 jest.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: jest.fn() }) },
   BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
   Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
   // Host node for inspecting the list configuration and explicit scroll requests.
   FlatList: jest.requireActual<typeof import('react')>('react').forwardRef(function MockFlatList(props: object, ref) {
-    const React = jest.requireActual<typeof import('react')>('react');
-    React.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
-    return React.createElement('FlatList', props);
+    mockReact.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
+    return mockReact.createElement('FlatList', props);
   }), Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
@@ -79,7 +80,15 @@ jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: '
 jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
-jest.mock('expo-local-authentication', () => ({}));
+jest.mock('expo-local-authentication', () => ({
+  hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn(),
+}));
+jest.mock('react-native-webview', () => ({
+  WebView: jest.requireActual<typeof import('react')>('react').forwardRef(function MockTerminalWebView(props: object, ref) {
+    mockReact.useImperativeHandle(ref, () => ({ injectJavaScript: jest.fn() }));
+    return mockReact.createElement('WebView', props);
+  }),
+}));
 jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 
 const generation = 3;
@@ -1375,6 +1384,198 @@ const hardwareBack = () => act(() => {
   const active = listeners.mock.calls.filter((_, index) => !jest.mocked(listeners.mock.results[index].value.remove).mock.calls.length);
   expect(active.at(-1)?.[1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
 });
+const existingTerminal: Terminal = { id: 't-existing', title: 'build shell', cwd: '/workspace/build', cols: 92, rows: 36 };
+const openedTerminal: Terminal = { id: 't-new', title: 'zsh', cwd: '/workspace', cols: 48, rows: 30 };
+const terminalWorkspace: Workspace = { ...workspace, tabs: [
+  ...workspace.tabs, { id: 'shell-tab', title: 'Shell tab', started: true, agents: [], terminals: [existingTerminal] },
+] };
+const newTerminalLabel = 'Nueva terminal';
+const terminalFit = { cols: 44, rows: 22 };
+const webViews = () => nodes('WebView');
+const terminalAuth = jest.mocked(LocalAuthentication.authenticateAsync);
+
+function fitTerminal() {
+  expect(webViews()).toHaveLength(1);
+  act(() => {
+    for (const message of [{ kind: 'ready' }, { kind: 'size', ...terminalFit }]) {
+      webViews()[0].props.onMessage({ nativeEvent: { data: JSON.stringify(message) } });
+    }
+  });
+}
+
+async function withTerminalDesktops(
+  run: (desktops: [TerminalDesktopSocket, TerminalDesktopSocket]) => Promise<void>,
+  currentWorkspace = terminalWorkspace,
+) {
+  await jest.isolateModulesAsync(async () => {
+    const desks = ['Terminal Mac', 'Other Mac'].map((name, index) => ({
+      id: name, name, host: `100.64.0.${index + 1}`, port: 47615,
+    }));
+    jest.mocked(listDesktops).mockResolvedValueOnce(desks);
+    jest.mocked(readToken).mockResolvedValue('fixture');
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    jest.mocked(getItemAsync).mockResolvedValueOnce('es');
+    jest.mocked(LocalAuthentication.hasHardwareAsync).mockReset().mockResolvedValue(true);
+    jest.mocked(LocalAuthentication.isEnrolledAsync).mockReset().mockResolvedValue(true);
+    terminalAuth.mockReset().mockResolvedValue({ success: true });
+    const sockets: TerminalDesktopSocket[] = [];
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.WebSocket = class extends TerminalDesktopSocket {
+      constructor() { super(currentWorkspace); sockets.push(this); }
+    } as unknown as typeof WebSocket;
+    try {
+      await act(async () => root.render(<App />));
+      act(() => nodes('Intro')[0].props.onDone());
+      expect(sockets).toHaveLength(2);
+      await act(async () => sockets.forEach((socket) => socket.onopen!()));
+      await act(async () => press(desks[0].name));
+      await run([sockets[0], sockets[1]]);
+    } finally {
+      globalThis.WebSocket = originalWebSocket;
+    }
+  });
+}
+
+class TerminalDesktopSocket {
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  terminalCalls: unknown[][] = [];
+  unknown?: 'term_open' | 'term_attach';
+
+  constructor(private readonly workspace: Workspace) {}
+
+  send(frame: string) {
+    const { id, method, params } = JSON.parse(frame);
+    if (method.startsWith('term_')) this.terminalCalls.push([method, params]);
+    if (method === this.unknown) {
+      this.onmessage?.({ data: JSON.stringify({ id, error: { code: 'unknown_method', message: 'unknown method' } }) });
+      return;
+    }
+    const result =
+      method === 'hello' ? { device: { id: 'fixture' }, desktop: { name: 'Mac', version: '1' } } :
+      method === 'list_agents' ? { workspaces: [this.workspace] } :
+      method === 'term_open' ? { terminal: openedTerminal } :
+      method === 'term_attach' ? { snapshot: '', offset: 0 } : {};
+    this.onmessage?.({ data: JSON.stringify({ id, result }) });
+  }
+
+  close() {}
+}
+
+test('New terminal is available without an inventory field; it opens only after biometrics and attaches to the returned pane', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    let approve!: () => void;
+    terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
+    await act(async () => press(strings.switchWorkspace));
+    expect(texts()).not.toContain(existingTerminal.cwd);
+    await act(async () => press(newTerminalLabel));
+    expect(terminalAuth.mock.calls).toEqual([[{
+      promptMessage: 'Confirma el acceso a la terminal', cancelLabel: strings.cancel, disableDeviceFallback: false,
+    }]]);
+    expect(desktop.terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+
+    await act(async () => approve());
+    const open = ['term_open', { workspaceId: workspace.id, cols: 48, rows: 30 }];
+    expect(desktop.terminalCalls).toEqual([open]);
+    expect(texts()).toContain(openedTerminal.title);
+    fitTerminal();
+    expect(desktop.terminalCalls).toEqual([open, ['term_attach', { terminalId: openedTerminal.id, ...terminalFit }]]);
+  }, workspace);
+});
+
+test.each(['new', 'existing'] as const)('biometric cancellation leaves the drawer open without a request for a %s terminal', async (kind) => {
+  await withTerminalDesktops(async ([desktop]) => {
+    terminalAuth.mockResolvedValueOnce({ success: false, error: 'user_cancel' });
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(kind === 'new' ? newTerminalLabel : existingTerminal.title));
+    expect(terminalAuth).toHaveBeenCalledTimes(1);
+    expect(desktop.terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+    expect(texts()).toEqual(expect.arrayContaining([newTerminalLabel, existingTerminal.cwd]));
+  });
+});
+
+test('without enrolled biometrics the phone does not prompt or open a terminal', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    jest.mocked(LocalAuthentication.isEnrolledAsync).mockResolvedValueOnce(false);
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(newTerminalLabel));
+    expect(terminalAuth).not.toHaveBeenCalled();
+    expect(desktop.terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+    expect(texts()).toContain('Configura la huella digital o el reconocimiento facial en este teléfono para usar terminales.');
+  });
+});
+
+test.each(['screen button', 'Android back'] as const)('an inventory terminal attaches after biometrics and %s returns to the previous chat', async (backVia) => {
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(workspace.tabs[0].title));
+    expect(promptInput()).toBeDefined();
+    await act(async () => press(strings.switchWorkspace));
+    expect(texts()).toEqual(expect.arrayContaining([existingTerminal.title, existingTerminal.cwd]));
+
+    let approve!: () => void;
+    terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
+    await act(async () => press(existingTerminal.title));
+    expect(terminalAuth).toHaveBeenCalledTimes(1);
+    expect(desktop.terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+    await act(async () => approve());
+    expect(texts()).toContain(existingTerminal.title);
+    await act(async () => fitTerminal());
+    const attach = ['term_attach', { terminalId: existingTerminal.id, ...terminalFit }];
+    expect(desktop.terminalCalls).toEqual([attach]);
+
+    await act(async () => {
+      if (backVia === 'Android back') hardwareBack();
+      else press(strings.back);
+    });
+    expect(webViews()).toHaveLength(0);
+    expect(promptInput()).toBeDefined();
+    expect(desktop.terminalCalls).toEqual([attach, ['term_detach', { terminalId: existingTerminal.id }]]);
+  });
+});
+
+test('leaving the drawer before biometrics completes does not create a terminal', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    let approve!: () => void;
+    terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(newTerminalLabel));
+    await act(async () => hardwareBack());
+    await act(async () => approve());
+    expect(desktop.terminalCalls).toEqual([]);
+    expect(webViews()).toHaveLength(0);
+  });
+});
+
+test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides terminal actions only for that connection', async (method) => {
+  await withTerminalDesktops(async ([desktop, otherDesktop]) => {
+    desktop.unknown = method;
+    await act(async () => press(strings.switchWorkspace));
+    await act(async () => press(method === 'term_open' ? newTerminalLabel : existingTerminal.title));
+    if (method === 'term_attach') {
+      await act(async () => fitTerminal());
+      expect(texts()).toContain('Actualiza Osdy Code Desktop para usar terminales.');
+      await act(async () => hardwareBack());
+      await act(async () => press(strings.switchWorkspace));
+    }
+    expect(desktop.terminalCalls.map(([name]) => name)).toEqual([method]);
+    expect(texts()).not.toContain(newTerminalLabel);
+    expect(texts()).not.toContain(existingTerminal.cwd);
+    expect(webViews()).toHaveLength(0);
+
+    await act(async () => hardwareBack());
+    await act(async () => press(strings.desktops));
+    await act(async () => press('Other Mac'));
+    await act(async () => press(strings.switchWorkspace));
+    expect(texts()).toContain(newTerminalLabel);
+    expect(otherDesktop.terminalCalls).toEqual([]);
+  }, method === 'term_open' ? workspace : terminalWorkspace);
+});
+
 const panelCloses = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.closeAgentPanel);
 
 test.each(['scrim', 'button', 'Android back'])('the agent panel waits for one exit on %s', async (path) => {

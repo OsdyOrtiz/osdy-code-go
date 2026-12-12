@@ -153,6 +153,11 @@ const en = {
   resumeFailed: 'Could not resume this session.',
   openingOnDesktop: 'Opening on the desktop',
   terminal: {
+    newTerminal: 'New terminal',
+    authenticate: 'Confirm terminal access',
+    enroll: 'Set up fingerprint or face unlock on this phone to use terminals.',
+    authenticationFailed: 'Authentication did not succeed. The terminal was not opened.',
+    openFailed: 'Could not open a terminal.',
     connecting: 'Connecting to terminal…',
     attached: 'Terminal connected',
     exited: (code: number | null) => code === null ? 'Terminal closed' : `Terminal exited (code ${code})`,
@@ -387,6 +392,11 @@ const es = {
   resumeFailed: 'No se pudo reanudar esta sesión.',
   openingOnDesktop: 'Abriendo en el escritorio',
   terminal: {
+    newTerminal: 'Nueva terminal',
+    authenticate: 'Confirma el acceso a la terminal',
+    enroll: 'Configura la huella digital o el reconocimiento facial en este teléfono para usar terminales.',
+    authenticationFailed: 'No se pudo autenticar. No se abrió la terminal.',
+    openFailed: 'No se pudo abrir una terminal.',
     connecting: 'Conectando a la terminal…',
     attached: 'Terminal conectada',
     exited: (code: number | null) => code === null ? 'Terminal cerrada' : `La terminal finalizó (código ${code})`,

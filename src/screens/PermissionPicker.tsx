@@ -1,4 +1,3 @@
-import * as LocalAuthentication from 'expo-local-authentication';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
@@ -8,6 +7,7 @@ import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { colors, font, radii, spacing, themedStyles } from '../ui/theme';
+import { authenticateBiometrics } from './biometrics';
 import { styles } from './styles';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
@@ -44,25 +44,10 @@ export function PermissionPicker({ agentId, mode, generation, connection, summar
     setProblem(undefined);
     try {
       if (next === 'yolo' || next === 'super-yolo') {
-        try {
-          const enrolled = await LocalAuthentication.hasHardwareAsync() && await LocalAuthentication.isEnrolledAsync();
-          if (!active.current) return;
-          if (!enrolled) {
-            setProblem('enrollBiometrics');
-            return;
-          }
-          const authentication = await LocalAuthentication.authenticateAsync({
-            promptMessage: strings.authenticateMode(strings.mode[next]),
-            cancelLabel: strings.cancel,
-            disableDeviceFallback: false,
-          });
-          if (!active.current) return;
-          if (!authentication.success) {
-            setProblem('authenticationFailed');
-            return;
-          }
-        } catch {
-          if (active.current) setProblem('authenticationFailed');
+        const authentication = await authenticateBiometrics(strings.authenticateMode(strings.mode[next]), () => active.current);
+        if (!active.current) return;
+        if (authentication !== 'approved') {
+          setProblem(authentication === 'enroll' ? 'enrollBiometrics' : 'authenticationFailed');
           return;
         }
       }

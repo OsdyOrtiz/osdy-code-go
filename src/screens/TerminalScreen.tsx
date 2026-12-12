@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { Connection } from '../connection';
@@ -7,9 +7,16 @@ import { injectTerminalMessage, readTerminalMessage, terminalDocument } from '..
 import { TerminalSession, type TerminalState } from '../features/terminal/session';
 import type { TerminalSize } from '../protocol';
 import { strings } from '../strings';
+import { Button } from '../ui/Button';
 import { colors, currentTheme, font, radii, spacing, subscribeTheme, themedStyles, typeSize } from '../ui/theme';
 
-type Props = { connection: Connection; terminalId: string; title: string };
+type Props = {
+  connection: Connection;
+  terminalId: string;
+  title: string;
+  onBack?: () => void;
+  onUnsupported?: (connection: Connection) => void;
+};
 const extraKeys = [
   ['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', null],
   ['←', '\x1b[D'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['→', '\x1b[C'],
@@ -28,7 +35,7 @@ function control(data: string): string {
 }
 
 /** The caller must authorize entry before mounting this screen. */
-export function TerminalScreen({ connection, terminalId, title }: Props) {
+export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupported }: Props) {
   const web = useRef<WebView<object> | null>(null);
   const page = useMemo(() => ({ ready: false, size: undefined as TerminalSize | undefined }), [terminalId]);
   const active = useRef<{ connection: Connection; terminalId: string; session: TerminalSession } | null>(null);
@@ -88,6 +95,10 @@ export function TerminalScreen({ connection, terminalId, title }: Props) {
     } else if (page.ready && message?.kind === 'data') sendInput(message.data);
   }
 
+  useEffect(() => {
+    if (state.kind === 'desktop-too-old') onUnsupported?.(connection);
+  }, [connection, onUnsupported, state.kind]);
+
   const attached = state.kind === 'attached';
   const t = strings.terminal;
   const status = state.kind === 'exited' ? t.exited(state.code) : state.kind === 'desktop-too-old' ? t.desktopTooOld : t[state.kind];
@@ -95,8 +106,11 @@ export function TerminalScreen({ connection, terminalId, title }: Props) {
     <KeyboardAvoidingView style={styles.screen}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
       <View style={styles.header}>
-        <Text numberOfLines={1} style={styles.title}>{title}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>
+        {onBack && <Button variant="ghost" title={strings.back} onPress={onBack} />}
+        <View style={styles.heading}>
+          <Text numberOfLines={1} style={styles.title}>{title}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>
+        </View>
       </View>
       <WebView
         key={terminalId}
@@ -146,7 +160,8 @@ export function TerminalScreen({ connection, terminalId, title }: Props) {
 
 const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: colors.screen },
-  header: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs },
+  heading: { flex: 1, gap: spacing.xs },
   title: { color: colors.fg, ...font.semibold, fontSize: typeSize.title },
   status: { color: colors.muted, ...font.regular, fontSize: typeSize.caption },
   web: { flex: 1, backgroundColor: colors.well },

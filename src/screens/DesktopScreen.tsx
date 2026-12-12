@@ -19,7 +19,8 @@ import { HomeScreen } from './HomeScreen';
 import { isInventory, isPalData, isSessionResumed, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
 import { styles } from './styles';
-import { closeSession, dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener } from './WorkspaceDrawer';
+import { TerminalScreen } from './TerminalScreen';
+import { closeSession, dockedDrawerWidth, WorkspaceDrawer, type DrawerOpener, type OpenTerminal, type TerminalNavigation } from './WorkspaceDrawer';
 
 /** The chat panel docked beside the transcript on an unfolded phone; one at a time. */
 export type DockedPanel = 'workspaces' | 'agent';
@@ -48,6 +49,7 @@ type Props = DrawerOpener & {
   onDropDialog: (agentId: string, requestId: string, generation: number) => void;
   notice?: string;
   selectedAgent?: OpenAgent;
+  terminals?: TerminalNavigation & { selected?: OpenTerminal; unsupported: boolean };
   selectedHistory?: {
     workspace?: Pick<Workspace, 'id' | 'name'>;
     generation: number;
@@ -68,7 +70,7 @@ type Props = DrawerOpener & {
 export function DesktopScreen({
   name, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
-  onBack, onOpen, onHistory, onDesktops,
+  onBack, onOpen, onHistory, onDesktops, terminals,
 }: Props) {
   const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
   // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
@@ -224,6 +226,12 @@ export function DesktopScreen({
     } else onBack();
   }
 
+  if (terminals?.selected) {
+    const { id, title } = terminals.selected;
+    return <TerminalScreen key={id} connection={connection} terminalId={id} title={title} onBack={onBack}
+      onUnsupported={terminals.onUnsupported} />;
+  }
+
   let content: ReactNode;
   if (selectedAgent) {
     // The resume reply can precede agents_changed; subscribe can already resolve the new agent.
@@ -285,6 +293,7 @@ export function DesktopScreen({
     activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
     onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),
     newSession, onNewSession: (id: string) => createSession(id, 'drawer'), onDesktops: () => onDesktops?.(),
+    terminals: terminals && !terminals.unsupported ? { ...terminals, connection } : undefined,
     // A closed tab drops out of the next agents_changed; its open chat then shows as gone.
     onCloseSession: (tabId: string) => closeSession(connection, generation, tabId),
   };

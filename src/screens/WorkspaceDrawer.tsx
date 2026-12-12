@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
-import type { Workspace } from '../protocol';
+import type { Terminal, Workspace } from '../protocol';
 import type { NewSessionState, OpenAgent } from './DesktopScreen';
 import { strings } from '../strings';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
@@ -11,8 +11,20 @@ import { Icon } from '../ui/Icon';
 import { timing } from '../ui/brand/motion';
 import { colors, font, themed, themedStyles } from '../ui/theme';
 import { inputColors } from '../features/composer/parts';
+import { authenticateBiometrics } from './biometrics';
 
 export type DrawerOpener = { onOpenDrawer?: () => void };
+export type OpenTerminal = Pick<Terminal, 'id' | 'title'>;
+export type TerminalNavigation = {
+  onOpen: (terminal: OpenTerminal, generation: number) => void;
+  onUnsupported: (connection: Connection) => void;
+};
+
+function isTerminalEntry(value: unknown): value is OpenTerminal & Pick<Terminal, 'cwd'> {
+  if (!value || typeof value !== 'object') return false;
+  const { id, title, cwd } = value as Partial<Terminal>;
+  return typeof id === 'string' && id.length > 0 && typeof title === 'string' && typeof cwd === 'string';
+}
 
 type Props = {
   name: string;
@@ -33,6 +45,7 @@ type Props = {
   newSession?: NewSessionState;
   /** Resolves with the new agent once the desktop opened it. */
   onNewSession: (workspaceId: string) => Promise<OpenAgent | undefined>;
+  terminals?: TerminalNavigation & { connection: Connection };
   /** Resolves with the message to show under the session, or nothing once closed. */
   onCloseSession: (tabId: string) => Promise<string | undefined>;
   /** A column beside the chat (unfolded phone): no scrim or slide, and opening an agent keeps it open. */
@@ -113,7 +126,7 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
 
 export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, activeAgentId, activeTabId,
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
-  newSession, onNewSession, onCloseSession, docked = false }: Props) {
+  newSession, onNewSession, onCloseSession, terminals, docked = false }: Props) {
   const [query, setQuery] = useState('');
   // The session whose close waits for the user's answer, those on their way, and their errors.
   const [confirmClose, setConfirmClose] = useState<string>();
@@ -134,6 +147,57 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
   const navigate = (open: () => void) => docked ? open() : requestClose(open);
   const { bottom } = useSafeAreaInsets();
   const connected = status === 'connected';
+  const [terminalProblem, setTerminalProblem] = useState<{
+    workspaceId: string; kind: 'enroll' | 'authenticationFailed' | 'openFailed' | 'desktopTooOld';
+  }>();
+  const [terminalBusy, setTerminalBusy] = useState(false);
+  const terminalPending = useRef(false);
+  const terminalContext = useRef<Connection>(undefined);
+  const terminalConnection = terminals?.connection;
+  useLayoutEffect(() => {
+    terminalContext.current = connected && !closing ? terminalConnection : undefined;
+    if (!terminalContext.current) setTerminalBusy(false);
+    return () => { terminalContext.current = undefined; };
+  }, [closing, connected, terminalConnection]);
+
+  async function enterTerminal(workspaceId: string, existing?: OpenTerminal) {
+    if (!terminals || terminalPending.current) return;
+    const { connection, onOpen: open, onUnsupported } = terminals;
+    const generation = connection.generation;
+    const isActive = () => terminalContext.current === connection && connection.generation === generation;
+    if (!isActive()) return;
+    terminalPending.current = true;
+    setTerminalBusy(true);
+    setTerminalProblem(undefined);
+    try {
+      const authentication = await authenticateBiometrics(strings.terminal.authenticate, isActive);
+      if (!isActive()) return;
+      if (authentication !== 'approved') {
+        setTerminalProblem({ workspaceId, kind: authentication === 'enroll' ? 'enroll' : 'authenticationFailed' });
+        return;
+      }
+      let next = existing;
+      if (!next) {
+        // The WebView applies its fitted size on attach.
+        const result = await connection.request('term_open', { workspaceId, cols: 48, rows: 30 }, { generation });
+        if (!isActive()) return;
+        if (!isTerminalEntry(result?.terminal)) throw new RemoteError('bad_response');
+        next = result.terminal;
+      }
+      const { id, title } = next;
+      navigate(() => open({ id, title }, generation));
+    } catch (error) {
+      const code = error instanceof RemoteError ? error.code : undefined;
+      if (isActive() && code !== 'disconnected') {
+        setTerminalProblem({ workspaceId, kind: code === 'unknown_method' ? 'desktopTooOld' : 'openFailed' });
+      }
+      if (code === 'unknown_method') onUnsupported(connection);
+    } finally {
+      terminalPending.current = false;
+      if (terminalContext.current) setTerminalBusy(false);
+    }
+  }
+
   const term = query.trim().toLocaleLowerCase();
   const visible = (workspaces ?? []).flatMap((workspace, index) => {
     const tabs = term ? workspace.tabs.filter(({ title }) => title.toLocaleLowerCase().includes(term)) : workspace.tabs;
@@ -204,6 +268,11 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
               {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
                 {strings[sessionProblem]}
               </Text>}
+              {terminals && <Button variant="ghost" title={strings.terminal.newTerminal}
+                style={styles.newTerminal} disabled={terminalBusy} onPress={() => void enterTerminal(workspace.id)} />}
+              {terminalProblem?.workspaceId === workspace.id && <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                {strings.terminal[terminalProblem.kind]}
+              </Text>}
               {open && tabs.map((tab) => {
                 const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
                 const next = currentAgent ?? tab.agents[0];
@@ -271,6 +340,17 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                         </Pressable>
                       );
                     })}
+                    {terminals && Array.isArray(tab.terminals) && tab.terminals.filter(isTerminalEntry).map((terminal) => (
+                      <Pressable key={terminal.id} accessibilityRole="button" accessibilityLabel={terminal.title}
+                        accessibilityState={{ disabled: terminalBusy }} disabled={terminalBusy}
+                        style={[styles.tab, styles.terminalRow]} onPress={() => void enterTerminal(workspace.id, terminal)}>
+                        <Text style={styles.terminalGlyph}>{'›_'}</Text>
+                        <View style={styles.flex}>
+                          <Text numberOfLines={1} style={styles.title}>{terminal.title}</Text>
+                          <Text numberOfLines={1} style={styles.meta}>{terminal.cwd}</Text>
+                        </View>
+                      </Pressable>
+                    ))}
                     {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
                   </View>
                 );
@@ -327,6 +407,9 @@ const styles = themedStyles(() => ({
   selectedTab: { backgroundColor: colors.raised },
   tabTitle: { flex: 1, color: colors.muted, ...font.regular, fontSize: 12.5 },
   agentRow: { marginLeft: 28, minHeight: 40 },
+  newTerminal: { alignSelf: 'flex-start', marginLeft: 16 },
+  terminalRow: { marginLeft: 28 },
+  terminalGlyph: { color: colors.faint, ...font.mono, fontSize: 13 },
   selectedText: { color: colors.fg },
   stripe: { position: 'absolute', top: 12, bottom: 12, left: 6, width: 2, borderRadius: 2, backgroundColor: colors.accent },
   dot: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 3.5 },
