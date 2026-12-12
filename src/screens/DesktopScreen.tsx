@@ -3,7 +3,7 @@ import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
-import type { Agent, Workspace } from '../protocol';
+import type { Agent, DesktopInfo, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -14,7 +14,6 @@ import { useWideLayout } from '../ui/useWideLayout';
 import { loadWorkspace, saveWorkspace } from '../workspaceMemory';
 import { dockedAgentPanelWidth } from './AgentPanel';
 import { AgentScreen } from './AgentScreen';
-import { DialogCard } from './DialogCard';
 import { HomeScreen } from './HomeScreen';
 import { isInventory, isPalData, isSessionResumed, type Listen } from './remoteEvents';
 import { SessionsScreen } from './SessionsScreen';
@@ -39,6 +38,7 @@ export type NewSessionState = {
 
 type Props = DrawerOpener & {
   name: string;
+  desktop?: DesktopInfo;
   /** Remembers the chosen workspace for this desktop. */
   desktopId?: string;
   status: ConnectionStatus;
@@ -68,7 +68,7 @@ type Props = DrawerOpener & {
 };
 
 export function DesktopScreen({
-  name, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
+  name, desktop, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
   onBack, onOpen, onHistory, onDesktops, terminals,
 }: Props) {
@@ -87,9 +87,6 @@ export function DesktopScreen({
     tabs.some(({ agents }) => agents.some(({ id }) => id === selectedAgent.id)));
   const agent = selectedAgent && agentWorkspace?.tabs.flatMap(({ agents }) => agents)
     .find(({ id }) => id === selectedAgent.id);
-  // Cuenta reads the accounts of the open chat, else of the last one opened while it is still open.
-  const [lastAgentId, setLastAgentId] = useState<string>();
-  if (selectedAgent && selectedAgent.id !== lastAgentId) setLastAgentId(selectedAgent.id);
   const seenAgent = useRef<Props['selectedAgent']>(undefined);
   useLayoutEffect(() => {
     if (agent) seenAgent.current = selectedAgent;
@@ -249,15 +246,7 @@ export function DesktopScreen({
       />
     );
   } else if (showAccount) {
-    const stillOpen = workspaces?.some(({ tabs }) => tabs.some(({ agents }) => agents.some(({ id }) => id === lastAgentId)));
-    const accountAgentId = workspaces && !stillOpen ? undefined : lastAgentId;
-    const dialog = accountAgentId !== undefined && dialogGeneration === generation
-      ? dialogs.get(accountAgentId)?.[0] : undefined;
-    content = <AccountScreen agentId={accountAgentId} status={status} connection={connection} listen={listen}
-      dialog={dialog && accountAgentId !== undefined && dialogGeneration !== undefined && <DialogCard
-        key={`${dialogGeneration}:${accountAgentId}:${dialog.id}`} agentId={accountAgentId} dialog={dialog}
-        connection={connection} generation={dialogGeneration} modal
-        onStale={(requestId) => onDropDialog(accountAgentId, requestId, dialogGeneration)} />} />;
+    content = <AccountScreen status={status} desktop={desktop} />;
   } else if (showDesktops) {
     const tabCount = status === 'connected'
       ? workspaces?.reduce((total, group) => total + group.tabs.length, 0) : undefined;

@@ -7,14 +7,12 @@ import { alpha } from '../../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { ChatIcon } from '../chat/icons';
 import { Markdown } from '../chat/Markdown';
-import { ComposerSheet, inputColors, textStyles } from '../composer/parts';
+import { inputColors, textStyles } from '../composer/parts';
 import { engramCopy } from './copy';
 import {
   canLoadMore, moreListing, parseSections, RECENT_PAGE, updatedLabel, type Problem, type SectionKind, type Strip,
 } from './model';
 import { useEngram } from './useEngram';
-
-export type EngramSheetProps = { agentId: string; connection: Connection; generation: number; onClose: () => void };
 
 // The desktop's memory/view.rs colors, by theme role: purple is the accent, petal magenta, champagne amber.
 function kindColor(kind: string) {
@@ -34,59 +32,62 @@ const sectionColor = (kind: SectionKind) =>
   ({ what: colors.brand, why: colors.accent, where: colors.teal, learned: colors.ok })[kind];
 
 /** The desktop's Memory screen for the agent's folder: list, search, scope, detail and Sync. */
-export function EngramSheet({ agentId, connection, generation, onClose }: EngramSheetProps) {
+export function EngramTab({ agentId, connection, generation }: {
+  agentId: string; connection: Connection; generation: number;
+}) {
   const t = engramCopy();
   const engram = useEngram({ agentId, connection, generation });
   const { listing, list, detail, sync } = engram;
   const [query, setQuery] = useState('');
-  const outdated = list.problem === 'outdated';
   // The scope switch and Reload read the search field, as the desktop's reload does.
   const reload = (scope: EngramScope = listing.scope) => void engram.load({ scope, query, shown: RECENT_PAGE });
 
+  if (list.problem === 'outdated') return <Text accessibilityLiveRegion="polite" style={textStyles.label}>{t.outdated}</Text>;
+
   return (
-    <ComposerSheet title={t.title} onClose={onClose} actions={!outdated &&
-      <Button title={sync.syncing ? t.syncing : t.sync} variant="ghost" disabled={sync.syncing}
-        onPress={() => void engram.runSync()} />}>
-      {outdated ? <Text accessibilityLiveRegion="polite" style={textStyles.label}>{t.outdated}</Text> : <>
-        <Text numberOfLines={1} style={textStyles.meta}>{t.project(list.project, listing.scope === 'all')}</Text>
-        {sync.strip && <SyncStrip strip={sync.strip} busy={sync.syncing || sync.unignoring} unignoring={sync.unignoring}
-          onUnignore={() => void engram.unignore()} onDismiss={engram.dismiss} />}
-        {detail ? <MemoryDetail memory={detail.memory ?? detail.row} loading={!detail.memory && !detail.problem}
-          problem={detail.problem} onBack={engram.close} /> : <>
-          <TextInput accessibilityLabel={t.search} placeholder={t.search} placeholderTextColor={colors.muted}
-            {...inputColors()} style={styles.search} value={query} onChangeText={setQuery} returnKeyType="search"
-            onSubmitEditing={() => reload()} />
-          <View style={styles.toolbar}>
-            <View accessibilityRole="radiogroup" accessibilityLabel={t.scope} style={styles.segments}>
-              {(['project', 'all'] as const).map((scope) => {
-                const selected = listing.scope === scope;
-                return (
-                  <Pressable key={scope} accessibilityRole="radio" accessibilityLabel={t.scopes[scope]}
-                    accessibilityState={{ checked: selected }} onPress={() => { if (!selected) reload(scope); }}
-                    style={({ pressed }) => [styles.segment, selected && styles.segmentSelected, pressed && styles.pressed]}>
-                    <Text numberOfLines={1} style={[styles.segmentLabel, selected && styles.segmentLabelSelected]}>
-                      {t.scopes[scope]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Button title={t.reload} variant="ghost" disabled={list.loading} onPress={() => reload()} />
+    <View style={styles.group}>
+      <View style={styles.toolbar}>
+        <Text numberOfLines={1} style={[textStyles.meta, styles.project]}>{t.project(list.project, listing.scope === 'all')}</Text>
+        <Button title={sync.syncing ? t.syncing : t.sync} variant="ghost" disabled={sync.syncing}
+          onPress={() => void engram.runSync()} />
+      </View>
+      {sync.strip && <SyncStrip strip={sync.strip} busy={sync.syncing || sync.unignoring} unignoring={sync.unignoring}
+        onUnignore={() => void engram.unignore()} onDismiss={engram.dismiss} />}
+      {detail ? <MemoryDetail memory={detail.memory ?? detail.row} loading={!detail.memory && !detail.problem}
+        problem={detail.problem} onBack={engram.close} /> : <>
+        <TextInput accessibilityLabel={t.search} placeholder={t.search} placeholderTextColor={colors.muted}
+          {...inputColors()} style={styles.search} value={query} onChangeText={setQuery} returnKeyType="search"
+          onSubmitEditing={() => reload()} />
+        <View style={styles.toolbar}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t.scope} style={styles.segments}>
+            {(['project', 'all'] as const).map((scope) => {
+              const selected = listing.scope === scope;
+              return (
+                <Pressable key={scope} accessibilityRole="radio" accessibilityLabel={t.scopes[scope]}
+                  accessibilityState={{ checked: selected }} onPress={() => { if (!selected) reload(scope); }}
+                  style={({ pressed }) => [styles.segment, selected && styles.segmentSelected, pressed && styles.pressed]}>
+                  <Text style={[styles.segmentLabel, selected && styles.segmentLabelSelected]}>
+                    {t.scopes[scope]}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
-          {list.loading && <Text accessibilityLiveRegion="polite" style={textStyles.meta}>{t.loading}</Text>}
-          {list.problem && list.problem !== 'outdated' && <View style={styles.group}>
-            <ErrorCard text={list.problem.text} />
-            <Button title={t.retry} onPress={() => reload()} />
-          </View>}
-          {!list.loading && !list.problem && !list.items.length &&
-            <Text style={[textStyles.meta, styles.empty]}>{listing.query.trim() ? t.noMatches : t.empty}</Text>}
-          {list.items.map((memory) => <MemoryRow key={memory.id} memory={memory} all={listing.scope === 'all'}
-            onPress={() => void engram.open(memory)} />)}
-          {canLoadMore(listing, list.more) && <Button title={t.more} variant="ghost" disabled={list.loading}
-            onPress={() => void engram.load(moreListing(listing))} />}
-        </>}
+          <Button title={t.reload} variant="ghost" disabled={list.loading} onPress={() => reload()} />
+        </View>
+        {list.loading && <Text accessibilityLiveRegion="polite" style={textStyles.meta}>{t.loading}</Text>}
+        {list.problem && <View style={styles.group}>
+          <ErrorCard text={list.problem.text} />
+          <Button title={t.retry} onPress={() => reload()} />
+        </View>}
+        {!list.loading && !list.problem && !list.items.length &&
+          <Text style={[textStyles.meta, styles.empty]}>{listing.query.trim() ? t.noMatches : t.empty}</Text>}
+        {list.items.map((memory) => <MemoryRow key={memory.id} memory={memory} all={listing.scope === 'all'}
+          onPress={() => void engram.open(memory)} />)}
+        {canLoadMore(listing, list.more) && <Button title={t.more} variant="ghost" disabled={list.loading}
+          onPress={() => void engram.load(moreListing(listing))} />}
       </>}
-    </ComposerSheet>
+    </View>
   );
 }
 
@@ -189,11 +190,12 @@ const styles = themedStyles(() => ({
   search: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radii.well, borderWidth: 1,
     borderColor: colors.border, backgroundColor: colors.well, color: colors.fg, ...font.regular, fontSize: typeSize.label },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  project: { flex: 1, minWidth: 0 },
   segments: { flex: 1, flexDirection: 'row', gap: spacing.xs },
   segment: { minHeight: 44, minWidth: 44, paddingHorizontal: spacing.md, justifyContent: 'center', alignItems: 'center',
     borderRadius: radii.well, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexShrink: 1 },
   segmentSelected: { borderColor: colors.accent, backgroundColor: colors.raised },
-  segmentLabel: { color: colors.muted, fontSize: typeSize.small, ...font.medium },
+  segmentLabel: { color: colors.muted, fontSize: typeSize.small, ...font.medium, textAlign: 'center' },
   segmentLabelSelected: { color: colors.fg },
   empty: { textAlign: 'center', paddingVertical: spacing.xl },
   row: { minHeight: 44, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs,

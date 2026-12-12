@@ -82,7 +82,6 @@ export function ProfilesSection({ agentId, status, connection }: ProfilesSection
   const profile = open === undefined ? undefined : state?.profiles.find(({ name }) => name === open);
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.label}>{t.title}</Text>
       {notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
       {problem && problem !== 'outdated' && !state && <Button title={t.retry} onPress={() => void load()} />}
       {state && problem !== 'outdated' && <>

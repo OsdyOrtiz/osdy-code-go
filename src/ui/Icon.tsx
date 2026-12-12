@@ -22,6 +22,13 @@ const shapes = {
   right: <Path d="M9 6l6 6-6 6" />,
   left: <Path d="M15 6l-6 6 6 6" />,
   menu: <Path d="M4 7h16M4 12h16M4 17h10" />,
+  info: (
+    <>
+      <Circle cx="12" cy="12" r="9" />
+      <Path d="M12 11v5m0-8h.01" />
+    </>
+  ),
+  heart: <Path d="M12 21l-8-8a5 5 0 0 1 7-7l1 1 1-1a5 5 0 0 1 7 7z" fill="currentColor" stroke="none" />,
   term: <Path d="M5 7l5 5-5 5M12 17h7" />,
   file: (
     <>

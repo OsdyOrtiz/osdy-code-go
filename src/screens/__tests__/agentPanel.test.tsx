@@ -1,15 +1,22 @@
 import { act } from 'react';
 import { StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
+import type { Connection } from '../../connection';
 import type { Activity, Git } from '../../protocol';
 import { setLanguage } from '../../strings';
 import { AgentPanel } from '../AgentPanel';
 
+const mockScrollTo = jest.fn();
 jest.mock('react-native', () => {
+  const { useImperativeHandle, createElement } = jest.requireActual<typeof import('react')>('react');
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
     StyleSheet, Platform: { OS: 'android' }, View: 'View', Text: 'Text',
-    Pressable: 'Pressable', ScrollView: 'ScrollView',
+    Pressable: 'Pressable', TextInput: 'TextInput',
+    ScrollView: ({ ref, ...props }: import('react-native').ScrollViewProps & { ref?: import('react').Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ scrollTo: mockScrollTo }));
+      return createElement('ScrollView', props);
+    },
     Animated: { View: 'AnimatedView', Value: class { setValue() {} } },
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
   };
@@ -22,6 +29,7 @@ let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   setLanguage('es');
+  mockScrollTo.mockClear();
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
@@ -30,6 +38,8 @@ afterEach(() => {
 });
 
 const listDir = jest.fn();
+const request = jest.fn();
+const connection = { generation: 1, request } as unknown as Connection;
 const renderPanel = (onClose = jest.fn()) => {
   const activity: Activity = {
     subagents: [{ id: 'review', name: 'reviewer', status: 'running' }],
@@ -39,8 +49,18 @@ const renderPanel = (onClose = jest.fn()) => {
   const git: Git = { branch: 'main', changes: [{ path: 'src/ui/TabBar.tsx', status: 'modified', added: 6, removed: 2 }] };
   listDir.mockReset();
   listDir.mockResolvedValue({ entries: [{ name: 'package.json', kind: 'file' }] });
-  act(() => root.render(<AgentPanel activity={activity} git={git} listDir={listDir} loadJobOutput={jest.fn()}
-    onClose={onClose} reducedMotion />));
+  request.mockImplementation(async (method) => {
+    if (method === 'get_profiles') return { profiles: [], models: [], agents: [], thinkingLevels: [], default: null,
+      shown: null, session: null, pin: null, notices: [] };
+    if (method === 'list_previews') return { previews: [{ id: 'vite', url: 'http://localhost:5173/' }] };
+    return { project: 'osdy', items: [] };
+  });
+  const scope = { agentId: 'a1', connection, generation: connection.generation };
+  const account = { accounts: { active: 'Work', accounts: [{ name: 'Work', active: true }] },
+    actions: { switching: undefined, refreshing: false, error: undefined, switchDialog: false,
+      switchTo: jest.fn(), refresh: jest.fn() } };
+  act(() => root.render(<AgentPanel {...scope} status="connected" account={account} activity={activity} git={git}
+    listDir={listDir} loadJobOutput={jest.fn()} onClose={onClose} reducedMotion />));
 };
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
@@ -49,25 +69,51 @@ const labels = () => tabs().map((node) => node.props.accessibilityLabel);
 
 test('shows accessible tabs in order and switches between one section at a time, none simulated', async () => {
   renderPanel();
-  expect(nodes('View').filter((node) => node.props.accessibilityRole === 'tablist')).toHaveLength(1);
-  expect(labels()).toEqual(['Subagentes', 'Tareas', 'Carpetas', 'Git']);
+  const tabLists = nodes('View').filter((node) => node.props.accessibilityRole === 'tablist');
+  expect(tabLists).toHaveLength(1);
+  const tabLabels = ['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo'];
+  expect(labels()).toEqual(tabLabels);
+  const [strip] = tabLists[0].queryAll((node) => node.type === 'ScrollView');
+  expect(strip.props.horizontal).toBe(true);
+  expect(StyleSheet.flatten(strip.props.contentContainerStyle).flexWrap).not.toBe('wrap');
   for (const tab of tabs()) {
     const style = StyleSheet.flatten(tab.props.style({ pressed: false }));
     expect(style.minWidth).toBeGreaterThanOrEqual(44);
     expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    expect(tab.queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+    expect(tab.queryAll((node) => node.type === 'Text')).toHaveLength(0);
   }
 
-  const sectionRows = ['reviewer', 'npm test', 'package.json', 'src/ui/TabBar.tsx'];
+  const sectionRows = ['reviewer', 'npm test', 'package.json', 'src/ui/TabBar.tsx', 'Engram · osdy', 'localhost:5173',
+    'Work', 'No hay perfiles de modelo.'];
   for (const [index, visible] of sectionRows.entries()) {
     if (index > 0) await act(async () => tabs()[index].props.onPress());
     expect(tabs().map((node) => node.props.accessibilityState.selected)).toEqual(
       sectionRows.map((_, other) => other === index),
     );
-    expect(texts().filter((text) => sectionRows.includes(text))).toEqual([visible]);
-    const [content] = nodes('ScrollView');
-    expect(content.queryAll((node) => node.type === 'Text' && node.children.join('') === 'Simulado')).toHaveLength(0);
+    const headings = nodes('Text').filter((node) => node.props.accessibilityRole === 'header')
+      .map((node) => node.children.join(''));
+    expect(headings.filter((heading) => tabLabels.includes(heading))).toEqual([tabLabels[index]]);
+    // Previews also shows running jobs so their servers can be stopped.
+    expect(texts().filter((text) => sectionRows.includes(text))).toEqual(
+      tabLabels[index] === 'Vistas previas' ? [visible, 'npm test'] : [visible],
+    );
+    expect(nodes('ScrollView').filter(({ props }) => !props.horizontal)).toHaveLength(1);
+    expect(texts()).not.toContain('Simulado');
   }
   expect(listDir.mock.calls).toEqual([['']]);
+});
+
+test('selecting a partially visible tab scrolls just far enough to reveal it in a narrow drawer', async () => {
+  renderPanel();
+  const [strip] = nodes('ScrollView').filter(({ props }) => props.horizontal);
+  act(() => strip.props.onLayout({ nativeEvent: { layout: { width: 274 } } }));
+  expect(mockScrollTo).not.toHaveBeenCalled();
+  await act(async () => tabs()[7].props.onPress());
+  expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 86, animated: false });
+  act(() => strip.props.onScroll({ nativeEvent: { contentOffset: { x: 86 } } }));
+  await act(async () => tabs()[0].props.onPress());
+  expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 1, animated: false });
 });
 
 test('reduced motion closes the panel immediately and ignores duplicate requests', () => {
@@ -90,5 +136,5 @@ test('does not render a session-history button', () => {
 test('localizes the agent-panel tabs in English', () => {
   setLanguage('en');
   renderPanel();
-  expect(labels()).toEqual(['Subagents', 'Jobs', 'Folders', 'Git']);
+  expect(labels()).toEqual(['Subagents', 'Jobs', 'Folders', 'Git', 'Memory', 'Previews', 'Accounts', 'Model profiles']);
 });

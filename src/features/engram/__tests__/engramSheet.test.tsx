@@ -5,12 +5,12 @@ import type { Memory } from '../../../protocol';
 import { setLanguage } from '../../../strings';
 import { alpha } from '../../../ui/palette';
 import { colors } from '../../../ui/theme';
-import { EngramSheet } from '..';
+import { EngramTab } from '..';
 
 jest.mock('react-native', () => {
   const { StyleSheet } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
-    StyleSheet, Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput',
+    StyleSheet, Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput',
     View: 'View', Linking: { openURL: jest.fn() }, useWindowDimensions: () => ({ width: 392, height: 800 }),
   };
 });
@@ -52,9 +52,8 @@ afterEach(() => {
   setLanguage('es');
 });
 
-const onClose = jest.fn();
 const open = () => act(async () => {
-  root.render(<EngramSheet agentId={agentId} connection={connection} generation={generation} onClose={onClose} />);
+  root.render(<EngramTab agentId={agentId} connection={connection} generation={generation} />);
 });
 const all = (match: (node: Root['container']) => boolean) => root.container.queryAll(match);
 const texts = () => all((node) => node.type === 'Text').map((node) => node.children.join(''));
@@ -83,7 +82,7 @@ test('opening lists the newest 60 of the agent\'s project: type chip, title and 
   await open();
   expect(calls('engram_memories')).toEqual([{ agentId, scope: 'project', limit: 60 }]);
   expect(request.mock.calls[0][2]).toEqual({ generation });
-  expect(texts()).toEqual(expect.arrayContaining(['Memoria', 'Engram · osdy', 'decision', 'Use GPUI', '2026-01-02 10:05']));
+  expect(texts()).toEqual(expect.arrayContaining(['Engram · osdy', 'decision', 'Use GPUI', '2026-01-02 10:05']));
   // The project shows only with every project's memories.
   expect(texts()).not.toContain('2026-01-02 10:05 · osdy');
   expect(control('Este proyecto').props.accessibilityState).toEqual({ checked: true });
@@ -230,7 +229,7 @@ test('English copy', async () => {
   setLanguage('en');
   handlers.engram_memories = () => ({ project: 'osdy', items: [] });
   await open();
-  expect(texts()).toEqual(expect.arrayContaining(['Memory', 'Engram · osdy',
+  expect(texts()).toEqual(expect.arrayContaining(['Engram · osdy',
     'Nothing remembered for this project yet. el Gentleman saves decisions, bugs and discoveries here as you work.']));
   for (const label of ['This project', 'All projects', 'Reload', 'Sync']) expect(control(label)).toBeTruthy();
 });

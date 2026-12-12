@@ -1,44 +1,66 @@
-import { useEffect, useState } from 'react';
-import type { Connection, ConnectionStatus } from '../../connection';
+import { useEffect, useRef, useState } from 'react';
+import { RemoteError, type Connection } from '../../connection';
 import type { Accounts } from '../../protocol';
-import { isTranscriptEvent, type Listen } from '../../screens/remoteEvents';
-import { reduceTranscript, type Transcript } from '../../transcript';
+import { accountCopy } from './copy';
 
-/**
- * Subscribes to one agent while mounted to read its osdy-gentle accounts feed (docs/remote-protocol.md#events,
- * Phase 4). `accounts` is undefined while waiting for the snapshot and null when the desktop does not send it.
- */
-export function useLiveAccounts({ agentId, status, connection, listen }: {
-  agentId?: string; status: ConnectionStatus; connection: Connection; listen: Listen;
-}): { accounts: Accounts | null | undefined; failed: boolean } {
-  const generation = connection.generation;
-  const key = `${agentId}:${generation}`;
-  const [received, setReceived] = useState<{ key: string; transcript: Transcript }>();
-  const [failed, setFailed] = useState<string>();
+/** The `not_ready` message that means the extension is missing (docs/remote-protocol.md); others are generic. */
+const EXTENSION_MISSING = 'The Osdy Gentle extension is not available';
 
-  useEffect(() => {
-    if (agentId === undefined || status !== 'connected') return;
-    let active = true;
-    let awaitingSnapshot = true;
-    const unlisten = listen(connection, (frame) => {
-      if (!active || generation !== connection.generation || !isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
-      if (frame.event === 'snapshot') awaitingSnapshot = false;
-      if (!awaitingSnapshot) setReceived((current) => {
-        const previous = current?.key === key ? current.transcript : undefined;
-        const next = reduceTranscript(previous, frame);
-        return next === previous || !next ? current : { key, transcript: next };
-      });
-    });
-    void connection.request('subscribe', { agentId }, { generation }).catch(() => {
-      if (active && awaitingSnapshot && generation === connection.generation) setFailed(key);
-    });
-    return () => {
-      active = false;
-      unlisten();
-      void connection.request('unsubscribe', { agentId }, { generation }).catch(() => {});
-    };
-  }, [agentId, connection, generation, key, listen, status]);
+type Switching = { name: string; generation: number; previousDialog?: string; dialogId?: string };
 
-  const transcript = status === 'connected' && received?.key === key ? received.transcript : undefined;
-  return { accounts: transcript ? transcript.accounts ?? null : undefined, failed: failed === key };
+/** Uses the chat's existing accounts feed; switching waits for a live patch or the extension's confirmation. */
+export function useAccountActions({ agentId, connection, generation, accounts, confirmation }: {
+  agentId: string; connection: Connection; generation: number; accounts?: Accounts; confirmation?: string;
+}) {
+  const t = accountCopy();
+  const [pending, setPending] = useState<Switching>();
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string>();
+  // The Codex-only `active` field does not track a Claude switch; either provider's row can become active.
+  const active = !!pending && [...accounts?.accounts ?? [], ...accounts?.claudeAccounts ?? []]
+    .some((account) => account.active && account.name === pending.name);
+  const switchDialog = pending?.generation === generation && pending.dialogId !== undefined && pending.dialogId === confirmation;
+  if (pending) {
+    if (pending.generation !== generation || (pending.dialogId !== undefined && !switchDialog)) setPending(undefined);
+    // Remember the confirmation until it closes, even if the account patch arrives first.
+    else if (!pending.dialogId && confirmation && confirmation !== pending.previousDialog) setPending({ ...pending, dialogId: confirmation });
+    else if (!pending.dialogId && active) setPending(undefined);
+  }
+  const dialogOpen = useRef(false);
+  useEffect(() => { dialogOpen.current = switchDialog; }, [switchDialog]);
+
+  function problem(cause: unknown, fallback: string) {
+    const code = cause instanceof RemoteError ? cause.code : undefined;
+    return code === 'bad_request' ? t.unknownAccount :
+      code === 'not_ready' && (cause as RemoteError).message === EXTENSION_MISSING ? t.extensionMissing : fallback;
+  }
+
+  async function switchTo(name: string) {
+    if (pending) return;
+    setPending({ name, generation, previousDialog: confirmation });
+    setError(undefined);
+    try {
+      await connection.request('switch_account', { agentId, name }, { generation });
+    } catch (cause) {
+      // The extension's confirmation is open, so the switch is in its hands: its outcome ends the wait.
+      if (dialogOpen.current || generation !== connection.generation) return;
+      setPending(undefined);
+      setError(problem(cause, t.switchFailed));
+    }
+  }
+
+  async function refresh(name?: string) {
+    if (refreshing) return;
+    setRefreshing(true);
+    setError(undefined);
+    try {
+      await connection.request('account_usage', { agentId, ...(name !== undefined && { name }) }, { generation });
+    } catch (cause) {
+      if (generation === connection.generation) setError(problem(cause, t.refreshFailed));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  return { switching: active ? undefined : pending?.name, refreshing, error, switchDialog, switchTo, refresh };
 }

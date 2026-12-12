@@ -1,19 +1,22 @@
 import { setItemAsync } from 'expo-secure-store';
 import { act } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import { RemoteError, type Connection } from '../../../connection';
-import type { Accounts } from '../../../protocol';
+import { RemoteError, type Connection, type ConnectionStatus } from '../../../connection';
+import type { Accounts, DesktopInfo, Dialog } from '../../../protocol';
+import { AgentScreen } from '../../../screens/AgentScreen';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
-import { setLanguage } from '../../../strings';
+import { setLanguage, strings } from '../../../strings';
 import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
 import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
 import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+  FlatList: 'FlatList', KeyboardAvoidingView: 'KeyboardAvoidingView', TextInput: 'TextInput',
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392, height: 800 }), StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
+  Linking: { openURL: jest.fn() },
   // The bar's handlers land on its host node, so tests can drive a drag directly.
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
@@ -21,10 +24,18 @@ jest.mock('react-native', () => ({
   Easing: { cubic: jest.fn(), out: (value: unknown) => value, linear: jest.fn() },
 }));
 jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
-jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) }));
+jest.mock('../../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
+jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
+jest.mock('../../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseRing: 'PulseRing' }));
+jest.mock('expo-file-system', () => ({}));
+jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
+jest.mock('expo-constants', () => ({ __esModule: true, default: { get expoConfig() { return mockExpoConfig; } } }));
 
+let mockExpoConfig: { version: string; android?: { versionCode: number } } | null;
 const agentId = 'a3';
 const generation = 4;
 const request = jest.fn();
@@ -45,6 +56,8 @@ beforeEach(() => {
   listeners = new Set();
   request.mockReset();
   request.mockResolvedValue({});
+  mockExpoConfig = { version: '2.3.4', android: { versionCode: 42 } };
+  jest.mocked(Linking.openURL).mockReset().mockResolvedValue(undefined);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
 afterEach(() => {
@@ -65,13 +78,16 @@ const press = (label: string) => act(async () => { control(label).props.onPress(
 const emit = (frame: object) => act(() => { for (const listener of listeners) listener(frame as RemoteFrame); });
 const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
 const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
-const render = (props: { agentId?: string; dialog?: boolean } = { agentId }) => act(() => root.render(
-  <AccountScreen agentId={props.agentId} status="connected" connection={connection} listen={listen}
-    dialog={props.dialog ? <DialogMarker /> : undefined} />));
-const DialogMarker = 'DialogMarker' as unknown as () => null;
-const openAccounts = async (props?: { agentId?: string }) => {
-  render(props);
-  await press('Cuentas');
+const render = (props: { desktop?: DesktopInfo; status?: ConnectionStatus } = {}) =>
+  act(() => root.render(<AccountScreen status={props.status ?? 'connected'} desktop={props.desktop} />));
+const confirmation = { id: 'request', kind: 'confirm', title: '¿Cambiar de cuenta?', message: 'Osdy Gentle' } as const;
+const renderAgent = (dialog?: Dialog) =>
+  act(() => root.render(<AgentScreen agentId={agentId} gone={false} status="connected" connection={connection}
+    listen={listen} dialog={dialog} dialogGeneration={generation} onDropDialog={jest.fn()} />));
+const openAccounts = async (label = 'Cuentas') => {
+  renderAgent();
+  await press(strings.openAgentPanel);
+  await press(label);
 };
 const heading = () => find('Text').filter(({ props }) => props.accessibilityRole === 'header')
   .map(({ children }) => children.join(''))[0];
@@ -82,13 +98,6 @@ const backListeners = () => {
     .map(([, handler]) => handler).reverse();
 };
 const calls = () => request.mock.calls.filter(([method]) => method !== 'subscribe' && method !== 'unsubscribe');
-
-test('without an open chat it asks to open one and requests nothing', async () => {
-  await openAccounts({});
-  expect(texts()).toContain('Abrí un chat para ver tus cuentas.');
-  expect(texts()).not.toContain('Simulado');
-  expect(request).not.toHaveBeenCalled();
-});
 
 test('shows the real accounts of the agent: name, active marker, binding and the usage text', async () => {
   await openAccounts();
@@ -127,8 +136,7 @@ test('a feed-less snapshot, or a patch that removes the feed, shows it as not av
 
 test('a truncated feed shows a short note', async () => {
   setLanguage('en');
-  render();
-  await press('Accounts');
+  await openAccounts('Accounts');
   snapshot({ accounts: { ...feed, truncated: true } });
   expect(texts()).toEqual(expect.arrayContaining(['Osdy accounts', 'Active', 'Profile: Daily', 'No usage yet',
     'Some accounts or texts were cut.']));
@@ -175,9 +183,12 @@ test('declining the extension dialog ends the pending switch without changing th
   await openAccounts();
   snapshot({ accounts: feed });
   await press('Usar esta cuenta: Personal');
-  render({ agentId, dialog: true });
+  renderAgent(confirmation);
+  expect(find('Modal')).toHaveLength(1);
   expect(texts()).toContain('Cambiando a Personal…');
-  render();
+  await press('No');
+  expect(calls().at(-1)).toEqual(['answer', { agentId, requestId: confirmation.id, confirmed: false }, { generation }]);
+  renderAgent();
   expect(texts()).not.toContain('Cambiando a Personal…');
   expect(texts().filter((text) => text === 'Activa')).toHaveLength(1);
   expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
@@ -207,13 +218,13 @@ test('a switch error while the extension dialog is open leaves the dialog to dec
   let reject!: (error: Error) => void;
   request.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
   await press('Usar esta cuenta: Personal');
-  render({ agentId, dialog: true });
+  renderAgent(confirmation);
   // The desktop stops waiting while the confirmation is still open.
   await act(async () => reject(new RemoteError('not_ready', 'The desktop did not answer in time')));
   expect(texts()).toContain('Cambiando a Personal…');
   expect(texts()).not.toContain('La extensión Osdy Gentle no está disponible.');
   expect(texts()).not.toContain('No se pudo cambiar de cuenta.');
-  render();
+  renderAgent();
   expect(texts()).not.toContain('Cambiando a Personal…');
   expect(texts()).not.toContain('No se pudo cambiar de cuenta.');
   expect(control('Usar esta cuenta: Personal').props.disabled).not.toBe(true);
@@ -340,23 +351,105 @@ test('the bar answers the accessibility increment and decrement actions and stop
   expect(control('Temas').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Animaciones apagadas' });
 });
 
-test('Ajustes opens on a list of settings with their current values', () => {
+test('Ajustes lists only language, themes and About with their current values, without reading agent data', () => {
   render();
-  snapshot({ accounts: feed });
   expect(heading()).toBe('Ajustes');
   const rows = find('Pressable').filter(({ props }) => props.accessibilityRole === 'button');
   expect(rows.map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text])).toEqual([
-    ['Cuentas', 'Work account'], ['Perfiles de modelo', 'Modelo y esfuerzo por agente'], ['Idioma', 'Español'],
-    ['Temas', 'Mapache Neon Tokyo · Animaciones normales']]);
+    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'], ['Acerca de', 'Información del proyecto']]);
   for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas y modelos', 'Preferencias', 'Work account', 'Español']));
-  // The list shows no setting's content.
-  for (const absent of ['Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo']) expect(texts()).not.toContain(absent);
-  // Without a chat the accounts row says so; with no active account it says that.
-  snapshot({ accounts: { ...feed, active: null } });
-  expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Sin cuenta activa' });
+  expect(texts()).toEqual(expect.arrayContaining(['Preferencias', 'Español']));
+  for (const absent of ['Cuentas y modelos', 'Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo', 'Osdy Code Go']) {
+    expect(texts()).not.toContain(absent);
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('Acerca de shows the app, build, license, author and connected desktop', async () => {
+  const desktop = { name: 'Osdy Code Desktop · Mac', version: '0.8.1' };
+  render({ desktop });
+  await press('Acerca de');
+  expect(heading()).toBe('Acerca de');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Osdy Code Go', 'App para Android y iOS que acompaña a Osdy Code Desktop.',
+    'Versión', '2.3.4 (compilación 42)', 'Licencia', 'MIT', 'Autor', 'Osdy Ortiz',
+    'Escritorio conectado', 'Osdy Code Desktop · Mac 0.8.1',
+    'Líder de Desarrollo e Innovación · Desarrollador Full-Stack · Ingeniero de software de IA',
+    'Conocimiento de Senior, Corazón de Junior', 'Licencias de terceros',
+    'Los paquetes npm incluidos en la app conservan sus propias licencias.',
+  ]));
+  expect(texts()).not.toContain('Créditos');
+  expect(texts()).not.toContain('Cuentas Osdy');
+  expect(request).not.toHaveBeenCalled();
+  render({ desktop, status: 'waiting' });
+  expect(texts()).toContain('No conectado');
+  expect(texts()).not.toContain('Osdy Code Desktop · Mac 0.8.1');
+});
+
+test('About shows a version without a build and says Not connected without desktop info', async () => {
+  mockExpoConfig = { version: '2.3.4' };
+  setLanguage('en');
   render({});
-  expect(control('Cuentas').props.accessibilityValue).toEqual({ text: 'Abrí un chat para ver tus cuentas.' });
+  await press('About');
+  expect(heading()).toBe('About');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Android and iOS companion app for Osdy Code Desktop.', 'Version', '2.3.4', 'License', 'Author',
+    'Connected desktop', 'Not connected',
+    'Head of Development and Innovation · Full-Stack Developer · AI Software Engineer',
+    'Conocimiento de Senior, Corazón de Junior', 'Third-party licenses',
+    'The npm packages built into the app keep their own licenses.',
+  ]));
+  expect(texts()).not.toContain('2.3.4 (build 42)');
+});
+
+test('About shows an unavailable version when Expo config is missing', async () => {
+  mockExpoConfig = null;
+  render({});
+  await press('Acerca de');
+  expect(texts()).toEqual(expect.arrayContaining(['Versión', 'No disponible', 'MIT']));
+});
+
+test.each([
+  ['Repository', 'https://github.com/OsdyOrtiz/osdy-code-go'],
+  ['Issues', 'https://github.com/OsdyOrtiz/osdy-code-go/issues'],
+  ['License', 'https://github.com/OsdyOrtiz/osdy-code-go/blob/main/LICENSE'],
+  ['Website', 'https://landing-osdy.vercel.app/'],
+  ['Osdy Code Desktop', 'https://github.com/OsdyOrtiz/osdy-code-desktop'],
+  ['package.json', 'https://github.com/OsdyOrtiz/osdy-code-go/blob/main/package.json'],
+])('About opens the %s link', async (label, url) => {
+  setLanguage('en');
+  render({});
+  await press('About');
+  expect(control(label).props.accessibilityRole).toBe('link');
+  await press(label);
+  expect(jest.mocked(Linking.openURL).mock.calls).toEqual([[url]]);
+});
+
+test('About stays open if a link cannot be opened', async () => {
+  jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('No browser'));
+  render({});
+  await press('Acerca de');
+  await press('Repositorio');
+  expect(Linking.openURL).toHaveBeenCalledTimes(1);
+  expect(heading()).toBe('Acerca de');
+});
+
+test('About returns to settings via the back button and Android hardware back', async () => {
+  render({});
+  await press('Acerca de');
+  await press('Volver a Ajustes');
+  expect(heading()).toBe('Ajustes');
+  expect(texts()).not.toContain('Osdy Code Go');
+  expect(backListeners()).toHaveLength(0);
+
+  await press('Acerca de');
+  expect(backListeners()).toHaveLength(1);
+  let handled: boolean | null | undefined;
+  act(() => { handled = backListeners()[0]({ type: 'hardwareBackPress', timeStamp: 0 }); });
+  expect(handled).toBe(true);
+  expect(heading()).toBe('Ajustes');
+  expect(texts()).not.toContain('Osdy Code Go');
+  expect(backListeners()).toHaveLength(0);
 });
 
 test('titles and labels drawn on the backdrop keep a strong shadow', async () => {
@@ -374,11 +467,9 @@ test('titles and labels drawn on the backdrop keep a strong shadow', async () =>
 
 test('a setting opens on its own screen; the back button returns to the list', async () => {
   render();
-  snapshot({ accounts: feed });
-  await press('Cuentas');
-  expect(heading()).toBe('Cuentas');
-  expect(texts()).toEqual(expect.arrayContaining(['Cuentas Osdy', 'Work account', 'Personal']));
-  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Temas')).toBe(false);
+  await press('Temas');
+  expect(heading()).toBe('Temas');
+  expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Acerca de')).toBe(false);
   const back = control('Volver a Ajustes');
   expect(back.props.accessibilityRole).toBe('button');
   expect(back.props.style({ pressed: false })[0]).toEqual(expect.objectContaining({ minHeight: 44, minWidth: 44 }));
@@ -400,21 +491,10 @@ test('Android back on a setting returns to the list and is consumed; on the list
   expect(handled).toBe(true);
   expect(heading()).toBe('Ajustes');
   expect(backListeners()).toHaveLength(0);
-  await press('Perfiles de modelo');
+  await press('Idioma');
   expect(backListeners()).toHaveLength(1);
   await press('Volver a Ajustes');
   expect(backListeners()).toHaveLength(0);
-});
-
-test('the pending dialog shows on the list and on every setting screen', async () => {
-  render({ agentId, dialog: true });
-  snapshot({ accounts: feed });
-  expect(find('DialogMarker')).toHaveLength(1);
-  for (const setting of ['Cuentas', 'Perfiles de modelo', 'Idioma', 'Temas']) {
-    await press(setting);
-    expect(find('DialogMarker')).toHaveLength(1);
-    await press('Volver a Ajustes');
-  }
 });
 
 test('the background animation options read in English too', async () => {
@@ -449,11 +529,9 @@ test('Claude accounts appear under their own header, without usage, as in the de
   expect(control('Usar esta cuenta: Lab').props.disabled).not.toBe(true);
 });
 
-test('only Claude accounts still list them, and the settings row names the active one', async () => {
-  render();
+test('only Claude accounts still list them without a refresh action', async () => {
+  await openAccounts();
   snapshot({ accounts: { active: null, accounts: [], claudeAccounts: [{ name: 'Studio', active: true }] } });
-  expect(texts()).toContain('Studio');
-  await press('Cuentas');
   expect(texts()).toEqual(expect.arrayContaining(['Claude', 'Studio', 'Activa']));
   expect(texts()).not.toContain('No hay cuentas Osdy.');
   expect(find('Pressable').some(({ props }) => props.accessibilityLabel === 'Actualizar uso')).toBe(false);

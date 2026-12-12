@@ -1,2 +1,2 @@
-export { EngramSheet, type EngramSheetProps } from './EngramSheet';
+export { EngramTab } from './EngramSheet';
 export { engramCopy } from './copy';
