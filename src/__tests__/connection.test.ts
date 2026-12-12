@@ -1,5 +1,6 @@
 import { Connection, ConnectionStatus, RemoteError } from '../connection';
-import { CloseCode } from '../protocol';
+import { TerminalSession } from '../features/terminal/session';
+import { CloseCode, type Tab, type Terminal } from '../protocol';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -314,5 +315,215 @@ describe('Connection', () => {
       jest.advanceTimersByTime(60_000);
       expect(FakeSocket.all).toHaveLength(1);
     });
+  });
+});
+
+describe('TerminalSession', () => {
+  const size = { cols: 48, rows: 30 };
+  const terminalId = 't4';
+  const request = (method: string, params: object) => ({ id: expect.any(String), method, params });
+  const command = (method: string, params = {}) => request(method, { terminalId, ...params });
+  const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+  const frame = (event: string, data = {}, socket = latest()) => socket.receive({
+    event, data: { terminalId, ...data },
+  });
+  async function snapshot(offset: number, text: string) {
+    const socket = latest();
+    socket.receive({ id: socket.last.id, result: { offset, snapshot: text, future: true } });
+    await flush();
+  }
+  async function start() {
+    const { connection, events } = setup({ token: 'tok' });
+    const emulator = { reset: jest.fn(), write: jest.fn(), resize: jest.fn() };
+    const onState = jest.fn();
+    const session = new TerminalSession(connection, terminalId, emulator, onState);
+    connection.start();
+    await authenticate();
+    expect(latest().sent).toHaveLength(1);
+    session.resize(size);
+    return { connection, emulator, events, onState, session };
+  }
+
+  it('opens and closes using the documented terminal inventory shape', async () => {
+    const { connection } = setup({ token: 'tok' });
+    connection.start();
+    await authenticate();
+    const open = connection.request('term_open', { workspaceId: 'w1', ...size });
+    expect(latest().last).toEqual(request('term_open', { workspaceId: 'w1', ...size }));
+    const terminal: Terminal = { id: terminalId, title: 'zsh', cwd: '/project', ...size };
+    latest().receive({ id: latest().last.id, result: { terminal } });
+    await expect(open).resolves.toEqual({ terminal });
+    const tab: Tab = { id: 'tab', title: 'zsh', started: true, agents: [], terminals: [terminal] };
+    const list = connection.request('list_agents');
+    latest().receive({ id: latest().last.id, result: { workspaces: [{ id: 'w1', name: 'project', root: '/project', tabs: [tab] }] } });
+    await expect(list).resolves.toMatchObject({ workspaces: [{ tabs: [{ terminals: [terminal] }] }] });
+    const close = connection.request('term_close', { terminalId });
+    expect(latest().last).toEqual(command('term_close'));
+    latest().receive({ id: latest().last.id, result: {} });
+    await expect(close).resolves.toEqual({});
+  });
+
+  it('resets from the attach reply before writing consecutive raw byte frames', async () => {
+    const { emulator, onState, session } = await start();
+    expect(latest().last).toEqual(command('term_attach', size));
+    expect(onState.mock.lastCall).toEqual([{ kind: 'connecting' }]);
+    const attached = snapshot(512, '\x1b[H\x1b[2Jprompt');
+    frame('term_output', { offset: 512, data: 'ww==', future: 'ignored' });
+    frame('term_output', { offset: 513, data: 'gP8N' });
+    await attached;
+    expect(emulator.reset.mock.calls).toEqual([['\x1b[H\x1b[2Jprompt', size]]);
+    expect(emulator.write.mock.calls).toEqual([
+      [Uint8Array.of(0xc3)],
+      [Uint8Array.of(0x80, 0xff, 0x0d)],
+    ]);
+    expect(emulator.reset.mock.invocationCallOrder[0]).toBeLessThan(emulator.write.mock.invocationCallOrder[0]);
+    expect(onState.mock.lastCall).toEqual([{ kind: 'attached' }]);
+    session.dispose();
+  });
+
+  it('re-attaches for a gap and for term_resync without writing skipped bytes', async () => {
+    const { emulator, session } = await start();
+    await snapshot(512, 'initial');
+    frame('term_output', { offset: 513, data: 'WA==' });
+    frame('term_output', { offset: 514, data: 'WQ==' });
+    await flush();
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size), command('term_attach', size)]);
+    expect(emulator.write).not.toHaveBeenCalled();
+    await snapshot(900, 'after gap');
+    frame('term_output', { offset: 900, data: 'QQ==' });
+    frame('term_resync');
+    await flush();
+    expect(latest().sent.slice(1)).toEqual(Array(3).fill(command('term_attach', size)));
+    await snapshot(1000, 'after resync');
+    frame('term_output', { offset: 1000, data: 'Qg==' });
+    await flush();
+    expect(emulator.reset.mock.calls).toEqual([['initial', size], ['after gap', size], ['after resync', size]]);
+    expect(emulator.write.mock.calls).toEqual([[Uint8Array.of(65)], [Uint8Array.of(66)]]);
+    session.dispose();
+  });
+
+  it('applies desktop size without echoing it and sends phone resize and UTF-8 input', async () => {
+    const { emulator, session } = await start();
+    await snapshot(0, '');
+    frame('term_size', { cols: 500, rows: 1 });
+    await flush();
+    expect(emulator.resize.mock.calls).toEqual([[{ cols: 500, rows: 1 }]]);
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
+    session.input('é\x1b[A');
+    session.resize({ cols: 2, rows: 300 });
+    expect(latest().sent.slice(2)).toEqual([
+      command('term_input', { data: 'é\x1b[A' }),
+      command('term_resize', { cols: 2, rows: 300 }),
+    ]);
+    session.dispose();
+  });
+
+  it('applies a layout change that happened while the attach reply was pending', async () => {
+    const { emulator, session } = await start();
+    const resized = { cols: 32, rows: 12 };
+    session.resize(resized);
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
+    await snapshot(0, 'snapshot at original size');
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size), command('term_resize', resized)]);
+    expect(emulator.reset.mock.calls).toEqual([['snapshot at original size', size]]);
+    expect(emulator.resize.mock.calls).toEqual([[resized]]);
+    expect(emulator.reset.mock.invocationCallOrder[0]).toBeLessThan(emulator.resize.mock.invocationCallOrder[0]);
+    session.dispose();
+  });
+
+  it('ignores unknown or malformed events and rejects out-of-contract local input and size', async () => {
+    const { emulator, onState, session } = await start();
+    await snapshot(10, '');
+    frame('term_future', { offset: 10, data: 'eA==' });
+    frame('term_output', { terminalId: 'elsewhere', offset: 10, data: 'eA==' });
+    frame('term_output', { offset: -1, data: 'eA==' });
+    frame('term_output', { offset: 10, data: '??==' });
+    frame('term_output', { offset: 10, data: 'AAAA'.repeat(10_923) });
+    frame('term_size', { cols: 501, rows: 30 });
+    frame('term_size', { cols: 48, rows: 0 });
+    frame('term_exit', { code: '1' });
+    frame('term_output', { offset: 10, data: 'YQ==' });
+    session.input('é'.repeat(32_769));
+    session.resize({ cols: 1, rows: 30 });
+    session.resize({ cols: 48, rows: 301 });
+    await flush();
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
+    expect(emulator.reset.mock.calls).toEqual([['', size]]);
+    expect(emulator.write.mock.calls).toEqual([[Uint8Array.of(97)]]);
+    expect(emulator.resize).not.toHaveBeenCalled();
+    expect(onState.mock.lastCall).toEqual([{ kind: 'attached' }]);
+    session.dispose();
+  });
+
+  it.each([7, null])('stops sending and re-attaching after exit (%s)', async (code) => {
+    const { connection, emulator, onState, session } = await start();
+    await snapshot(0, '');
+    frame('term_exit', { code });
+    frame('term_output', { offset: 0, data: 'WA==' });
+    await flush();
+    session.input('x');
+    session.resize({ cols: 49, rows: 31 });
+    const old = latest();
+    old.drop(1006);
+    connection.retryNow();
+    await authenticate();
+    session.dispose();
+    expect(old.sent.slice(1)).toEqual([command('term_attach', size)]);
+    expect(latest().sent.map(({ method }) => method)).toEqual(['hello']);
+    expect(emulator.write).not.toHaveBeenCalled();
+    expect(onState.mock.lastCall).toEqual([{ kind: 'exited', code }]);
+  });
+
+  it('re-attaches with the local size only after a new generation authenticates', async () => {
+    const { connection, emulator, onState, session } = await start();
+    await snapshot(0, 'old snapshot');
+    frame('term_size', { cols: 100, rows: 40 });
+    await flush();
+    const old = latest();
+    old.drop(1006);
+    expect(onState.mock.lastCall).toEqual([{ kind: 'connecting' }]);
+    session.input('disconnected');
+    connection.retryNow();
+    expect(latest().sent).toEqual([]);
+    await authenticate();
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
+    frame('term_output', { offset: 123, data: 'WA==' }, old);
+    await snapshot(123, 'new snapshot');
+    frame('term_output', { offset: 123, data: 'WQ==' });
+    await flush();
+    expect(old.sent.slice(1)).toEqual([command('term_attach', size)]);
+    expect(emulator.reset.mock.calls).toEqual([['old snapshot', size], ['new snapshot', size]]);
+    expect(emulator.write.mock.calls).toEqual([[Uint8Array.of(89)]]);
+    expect(onState.mock.lastCall).toEqual([{ kind: 'attached' }]);
+    session.dispose();
+  });
+
+  it('detaches when leaving, including during attach, without replacing the existing event callback', async () => {
+    const { emulator, events, session } = await start();
+    const attach = latest().last;
+    session.dispose();
+    session.dispose();
+    latest().receive({ id: attach.id, result: { offset: 0, snapshot: 'too late' } });
+    frame('term_output', { offset: 0, data: 'WA==' });
+    await flush();
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size), command('term_detach')]);
+    expect(emulator.reset).not.toHaveBeenCalled();
+    expect(emulator.write).not.toHaveBeenCalled();
+    expect(events).toEqual([{ event: 'term_output', data: { terminalId, offset: 0, data: 'WA==' } }]);
+  });
+
+  it.each([
+    ['unknown_method', { kind: 'desktop-too-old' }],
+    ['not_found', { kind: 'exited', code: null }],
+  ])('reports %s without writing or sending additional terminal requests', async (code, state) => {
+    const { emulator, onState, session } = await start();
+    latest().receive({ id: latest().last.id, error: { code, message: code } });
+    await flush();
+    session.input('x');
+    session.dispose();
+    expect(onState.mock.lastCall).toEqual([state]);
+    expect(emulator.reset).not.toHaveBeenCalled();
+    expect(emulator.write).not.toHaveBeenCalled();
+    expect(latest().sent.slice(1)).toEqual([command('term_attach', size)]);
   });
 });

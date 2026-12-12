@@ -60,6 +60,7 @@ export class Connection {
   private authenticatedGeneration = 0;
   private latestPal: unknown;
   private readonly pending = new Map<string, Pending>();
+  private readonly listeners = new Set<Pick<Callbacks, 'onStatus' | 'onEvent'>>();
 
   constructor(
     private readonly desktop: { host: string; port: number },
@@ -88,6 +89,13 @@ export class Connection {
     this.setStatus('closed');
   }
 
+  /** Observe the current status and future status/event frames without replacing the owner's callbacks. */
+  listen(listener: Pick<Callbacks, 'onStatus' | 'onEvent'>): () => void {
+    this.listeners.add(listener);
+    listener.onStatus?.(this.status);
+    return () => { this.listeners.delete(listener); };
+  }
+
   get generation(): number {
     return this.authenticatedGeneration;
   }
@@ -113,6 +121,7 @@ export class Connection {
   private setStatus(status: ConnectionStatus): void {
     this.status = status;
     this.callbacks.onStatus?.(status);
+    for (const listener of this.listeners) listener.onStatus?.(this.status);
   }
 
   private connect(): void {
@@ -217,7 +226,9 @@ export class Connection {
     if (typeof frame.event === 'string' && !('id' in frame)) {
       // Connection-wide and sent right after hello, often before any screen listens.
       if (frame.event === 'pal') this.latestPal = frame.data;
-      this.callbacks.onEvent?.({ ...frame, event: frame.event, data: frame.data });
+      const event = { ...frame, event: frame.event, data: frame.data };
+      this.callbacks.onEvent?.(event);
+      for (const listener of this.listeners) listener.onEvent?.(event);
       return;
     }
     if (typeof frame.id !== 'string') return;

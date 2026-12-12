@@ -69,7 +69,13 @@ export type Request =
   /** With `id`, only that surface (`not_found` "No surface <id>" when the conversation doesn't have it). */
   | { id: string; method: 'genui_surfaces'; params: { agentId: string; id?: string } }
   /** A user edit, sent as the desktop's `/gentle-ui:event`; `version` is the one the user edited. */
-  | { id: string; method: 'genui_event'; params: GenUiEventParams };
+  | { id: string; method: 'genui_event'; params: GenUiEventParams }
+  | { id: string; method: 'term_open'; params: { workspaceId: string } & TerminalSize }
+  | { id: string; method: 'term_attach'; params: { terminalId: string } & TerminalSize }
+  | { id: string; method: 'term_input'; params: { terminalId: string; data: string } }
+  | { id: string; method: 'term_resize'; params: { terminalId: string } & TerminalSize }
+  | { id: string; method: 'term_detach'; params: { terminalId: string } }
+  | { id: string; method: 'term_close'; params: { terminalId: string } };
 
 export type Method = Request['method'];
 
@@ -155,6 +161,13 @@ export type Results = {
    * without the gentle-ui extension answers `unsupported`.
    */
   genui_event: { ok: true; current: Surface } | { ok: false; error: string };
+  term_open: { terminal: Terminal };
+  /** ANSI snapshot at the requested size and the byte offset where live output starts. */
+  term_attach: { offset: number; snapshot: string };
+  term_input: Record<string, never>;
+  term_resize: Record<string, never>;
+  term_detach: Record<string, never>;
+  term_close: Record<string, never>;
 };
 
 // Phase 3b uploads: osdy-code-desktop/docs/remote-protocol.md#uploads and #requests (upload_begin,
@@ -207,6 +220,11 @@ export type Events = {
   dialog_closed: { agentId: string; requestId: string };
   /** Connection-wide: after hello or pair, then whenever the desktop's Pal or its pose changes. */
   pal: { pal: Pal | null };
+  /** Base64-encoded raw PTY bytes beginning at a byte offset. */
+  term_output: { terminalId: string; offset: number; data: string };
+  term_size: { terminalId: string } & TerminalSize;
+  term_resync: { terminalId: string };
+  term_exit: { terminalId: string; code: number | null };
 };
 
 export type Event = { [K in keyof Events]: { event: K; data: Events[K] } }[keyof Events];
@@ -556,7 +574,10 @@ export type GenUiEventParams = {
 export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
 
 /** A restored tab not opened yet has `started: false` and no agents. */
-export type Tab = { id: string; title: string; started: boolean; agents: Agent[] };
+export type Tab = { id: string; title: string; started: boolean; agents: Agent[]; terminals?: Terminal[] };
+
+export type TerminalSize = { cols: number; rows: number };
+export type Terminal = { id: string; title: string; cwd: string } & TerminalSize;
 
 export type AgentState = 'starting' | 'ready' | 'failed';
 
