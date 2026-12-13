@@ -41,7 +41,7 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 | T14 | S14 | app | worker | done | 4d34c59 | Notification tap deep-links to the agent screen |
 | T15 | S15 | app | worker | done | b597134 | Theme picker grouped: Osdy originals / classics |
 | T16 | S3, S5, S7, S9, S13 | desktop | worker | done | desktop 0b1aeed5 | Fix T8 findings with the verifier's regression tests |
-| T8 | S1–S15 | both | verify | re-verify in progress | — | Independent verify (item 2: remote file read + destructive git) |
+| T8 | S1–S15 | both | verify | done: S1–S9, S11–S15 met; S10 needs device | — | Independent verify (item 2: remote file read + destructive git) |
 
 Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
 - Slice boundary: app d82cf63..73b87d9 (T1, T2, ~828 lines) is the first reviewable slice.
@@ -64,4 +64,5 @@ Risk: item 2 (security — remote file reads and destructive git from the phone)
 - L15 — T8 more findings: `.git` exclusion is exact-lowercase (`files/listing.rs:72`, used by `remote/folders.rs:148–150`) → `.GIT` readable on case-insensitive filesystems (S5 fix needed). Passcode fallback after failed biometrics (`disableDeviceFallback: false`) matches the terminal's existing gate, which S4/L2 asked to mirror ("como la terminal") → kept, not a defect.
 - L16 — "en los themes tambien en ajustes dividir los clasicos de los originales de osdy code"
 - L17 — T8 verdict: pass S1, S2, S6, S8, S11, S12; not verifiable without device S10; fail S3 (git toplevel trim; empty pushInsteadOf), S4 (passcode fallback — kept per L15 unless user asks biometrics-only), S5 (.git case-insensitive), S7 (catalog sprite containment), S9 (URL without trailing delimiter not published), S13 (structured design_canvas notices via session/rpc.rs:230–244 not recorded). Fixes queued as T16 after T13 frees inventory.rs/server.rs.
+- L18 — T8 re-verify: all L17 findings fixed (desktop 0b1aeed5); desktop cargo test 2,619 passed; phone 904 passed; S10 unverified without device; S14 pairing-save guard kept as requested.
 - L3 — Exploration: protocol has git state only (`docs/remote-protocol.md:96–116,484–516`), no file read, Pal read-only (`src/protocol.ts:521`). Desktop git: `crates/app/src/features/git/{changes,ops,refs,log}.rs`, UI `crates/app/src/features/files/changes.rs`; viewer reader `crates/app/src/features/files/viewer.rs:1538`; remote parse `crates/core/src/remote/protocol.rs:562,622`, dispatch `crates/app/src/features/remote/server.rs:1267,1371`, `inventory.rs:940`, folders `remote/folders.rs`; Pal studio `crates/app/src/features/pets/screen.rs`.
