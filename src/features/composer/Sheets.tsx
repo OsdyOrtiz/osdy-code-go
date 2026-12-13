@@ -1,3 +1,4 @@
+import { useMinuteClock } from '../../ui/useMinuteClock';
 import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent,
@@ -198,8 +199,10 @@ function ContextDetails({ composer, compacting, error, onCompact, onClose }: Omi
 export type QuotaMeterProps = { plan: Plan; now?: number };
 
 /** The desktop's plan-limits windows, each with its percent and the time left until it resets. */
-export function QuotaMeter({ plan, now = Date.now() }: QuotaMeterProps) {
+export function QuotaMeter({ plan, now: given }: QuotaMeterProps) {
   const t = composerCopy();
+  const clock = useMinuteClock();
+  const now = given ?? clock;
   return (
     <View style={styles.quota}>
       <View style={[textStyles.row, styles.actions]}>

@@ -536,6 +536,9 @@ test('context and the plan windows show the desktop percentages and the time lef
     'Resets in 2 h 5 min', 'Resets in 4 d 3 h',
   ]));
   expect(labels()).not.toContain('Simulated');
+  act(() => { jest.advanceTimersByTime(60_000); });
+  render();
+  expect(labels()).toContain('Resets in 2 h 4 min');
 });
 
 test('compacting is opt-in, sends compact, and shows compacting until the desktop finishes', async () => {

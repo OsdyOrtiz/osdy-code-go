@@ -28,25 +28,33 @@ export function useProfiles({ agentId, status, connection }: {
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
 
-  const load = useCallback(async (keepShown = false) => {
-    if (agentId === undefined || status !== 'connected') return;
+  // Asks the desktop. The effect reads for a new key or connection, where nothing earlier is shown to clear.
+  const read = useCallback((keepShown: boolean) => {
+    if (agentId === undefined || status !== 'connected') return Promise.resolve();
     const id = ++latest.current;
-    if (!keepShown) setLoaded((current) => current?.key === key ? { key, state: current.state } : undefined);
-    try {
-      const result = await connection.request('get_profiles', { agentId }, { generation });
-      if (id !== latest.current) return;
-      if (!isProfiles(result)) throw new RemoteError('bad_response');
-      setLoaded({ key, state: result });
-    } catch (cause) {
-      if (id !== latest.current || keepShown) return;
-      setLoaded({ key, problem: problemOf(cause, profilesCopy().loadFailed) });
-    }
+    return (async () => {
+      try {
+        const result = await connection.request('get_profiles', { agentId }, { generation });
+        if (id !== latest.current) return;
+        if (!isProfiles(result)) throw new RemoteError('bad_response');
+        setLoaded({ key, state: result });
+      } catch (cause) {
+        if (id !== latest.current || keepShown) return;
+        setLoaded({ key, problem: problemOf(cause, profilesCopy().loadFailed) });
+      }
+    })();
   }, [agentId, connection, generation, key, status]);
 
+  const load = useCallback(async (keepShown = false) => {
+    if (agentId === undefined || status !== 'connected') return;
+    if (!keepShown) setLoaded((current) => current?.key === key ? { key, state: current.state } : undefined);
+    await read(keepShown);
+  }, [agentId, key, read, status]);
+
   useEffect(() => {
-    void load();
+    void read(false);
     return () => { latest.current += 1; };
-  }, [load]);
+  }, [read]);
 
   /** Runs one operation; resolves the result, or the problem to show in place. */
   async function act(action: ProfileAction): Promise<ProfileActionResult | ProfilesProblem> {

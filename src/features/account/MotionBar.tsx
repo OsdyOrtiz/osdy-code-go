@@ -1,5 +1,6 @@
+import { usePanResponder } from '../../ui/usePanResponder';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
+import { Animated, Pressable, Text, View, type PanResponderCallbacks } from 'react-native';
 import { Icon, type IconName } from '../../ui/Icon';
 import { backgroundMotions, type BackgroundMotion } from '../../ui/motionPreference';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
@@ -53,8 +54,8 @@ export function MotionBar({ value, onChange, reduced }: {
     const next = backgroundMotions[Math.max(0, Math.min(last, stop))];
     if (next !== current.current.value) current.current.onChange(next);
   }, []);
-  const pan = useMemo(() => {
-    let startX = 0;
+  const startX = useRef(0);
+  const handlers = useMemo((): PanResponderCallbacks => {
     const fractionAt = (x: number) => span ? Math.max(0, Math.min(1, (x - THUMB / 2) / span)) : 0;
     const stopAt = (x: number) => Math.round(fractionAt(x) * last);
     const snap = (x: number) => {
@@ -64,20 +65,21 @@ export function MotionBar({ value, onChange, reduced }: {
       moveTo(stop / last);
       select(stop);
     };
-    return PanResponder.create({
+    return {
       onStartShouldSetPanResponder: () => span > 0,
       onPanResponderGrant: ({ nativeEvent }) => {
-        startX = nativeEvent.locationX;
+        startX.current = nativeEvent.locationX;
         dragging.current = true;
       },
       onPanResponderMove: (_, { dx }) => {
-        position.setValue(fractionAt(startX + dx));
-        setHover(stopAt(startX + dx));
+        position.setValue(fractionAt(startX.current + dx));
+        setHover(stopAt(startX.current + dx));
       },
-      onPanResponderRelease: (_, { dx }) => snap(startX + dx),
-      onPanResponderTerminate: (_, { dx }) => snap(startX + dx),
-    });
+      onPanResponderRelease: (_, { dx }) => snap(startX.current + dx),
+      onPanResponderTerminate: (_, { dx }) => snap(startX.current + dx),
+    };
   }, [span, select, moveTo, position]);
+  const pan = usePanResponder(handlers);
 
   const thumbShift = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [0, span] }), [position, span]);
   // A full-track fill slid left inside the clipped track: its right end follows the thumb.

@@ -1,3 +1,4 @@
+import { useMinuteClock } from '../../ui/useMinuteClock';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
@@ -34,32 +35,36 @@ function UsageDetails({ connection, generation, onClose }: Omit<UsageSheetProps,
   const t = usageCopy();
   const [tab, setTab] = useState<'subscription' | 'stats'>('subscription');
   const [range, setRange] = useState<StatsRange>('all');
-  const [state, setState] = useState<{ data?: Results['usage_stats']; loading: boolean; problem?: Problem }>(
-    { loading: true });
+  const [state, setState] = useState<{
+    data?: Results['usage_stats']; loading: boolean; problem?: Problem;
+  }>({ loading: true });
   // Only the latest request's answer is shown; closing the sheet drops any answer still on its way.
   const latest = useRef(0);
   // While the desktop is still reading the subscription it says `loading`; the phone asks again (remote-protocol.md, Usage).
   const again = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const load = useCallback(async (next: StatsRange, refresh = false, attempt = 0): Promise<void> => {
-    const id = ++latest.current;
-    clearTimeout(again.current);
-    setState((current) => ({ ...current, loading: true, problem: undefined }));
-    try {
-      const result = await connection.request('usage_stats', { range: next, ...(refresh && { refresh: true }) },
-        { generation });
-      if (id !== latest.current) return;
-      if (!isUsageStats(result)) throw new RemoteError('bad_response');
-      setState({ data: result, loading: false });
-      if (result.subscription.loading && attempt < ASK_AGAIN_LIMIT) {
-        again.current = setTimeout(() => void load(next, refresh, attempt + 1), ASK_AGAIN_MS);
+  const load = useCallback((next: StatsRange, refresh = false): Promise<void> => {
+    const ask = async (attempt: number): Promise<void> => {
+      const id = ++latest.current;
+      clearTimeout(again.current);
+      setState((current) => ({ ...current, loading: true, problem: undefined }));
+      try {
+        const result = await connection.request('usage_stats', { range: next, ...(refresh && { refresh: true }) },
+          { generation });
+        if (id !== latest.current) return;
+        if (!isUsageStats(result)) throw new RemoteError('bad_response');
+        setState({ data: result, loading: false });
+        if (result.subscription.loading && attempt < ASK_AGAIN_LIMIT) {
+          again.current = setTimeout(() => void ask(attempt + 1), ASK_AGAIN_MS);
+        }
+      } catch (error) {
+        if (id !== latest.current) return;
+        const code = error instanceof RemoteError ? error.code : undefined;
+        setState((current) => ({ ...current, loading: false,
+          problem: code === 'unknown_method' ? 'outdated' : code === 'not_ready' ? 'notReady' : 'failed' }));
       }
-    } catch (error) {
-      if (id !== latest.current) return;
-      const code = error instanceof RemoteError ? error.code : undefined;
-      setState((current) => ({ ...current, loading: false,
-        problem: code === 'unknown_method' ? 'outdated' : code === 'not_ready' ? 'notReady' : 'failed' }));
-    }
+    };
+    return ask(0);
   }, [connection, generation]);
 
   useEffect(() => {
@@ -108,6 +113,7 @@ function Segment({ label, selected, role, onPress }: {
 }
 
 function SubscriptionTab({ subscription }: { subscription: Subscription }) {
+  const now = useMinuteClock();
   const t = usageCopy();
   const { providers, others = [], loading, error, truncated } = subscription;
   return (
@@ -116,7 +122,7 @@ function SubscriptionTab({ subscription }: { subscription: Subscription }) {
       {loading && <Text accessibilityLiveRegion="polite" style={textStyles.meta}>{t.reading}</Text>}
       {!error && !loading && !providers.length && !others.length &&
         <Text style={textStyles.meta}>{t.noProviders}</Text>}
-      {providers.map((provider, index) => <ProviderCard key={`${index}:${provider.id}`} provider={provider} />)}
+      {providers.map((provider, index) => <ProviderCard key={`${index}:${provider.id}`} provider={provider} now={now} />)}
       {others.map((name, index) => (
         <View key={`${index}:${name}`} style={[styles.card, textStyles.row]}>
           <Text style={[textStyles.label, styles.shrink]}>{name}</Text>
@@ -133,9 +139,8 @@ const statusColors = themed((): Record<string, string> => ({
   signed_out: colors.muted, failed: colors.danger, unavailable: colors.faint,
 }));
 
-function ProviderCard({ provider }: { provider: UsageProvider }) {
+function ProviderCard({ provider, now }: { provider: UsageProvider; now: number }) {
   const t = usageCopy();
-  const now = Date.now();
   // A status this phone doesn't know shows as the desktop named it.
   const status = Object.prototype.hasOwnProperty.call(t.status, provider.status)
     ? t.status[provider.status] : provider.status;

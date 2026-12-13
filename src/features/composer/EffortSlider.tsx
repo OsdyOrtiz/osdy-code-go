@@ -1,5 +1,6 @@
+import { usePanResponder } from '../../ui/usePanResponder';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, Pressable, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, Text, View, type PanResponderCallbacks } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Icon, type IconName } from '../../ui/Icon';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
@@ -100,8 +101,8 @@ export function EffortSlider({ levels, value, onChange }: {
         ? { run: (playing?.run ?? 0) + 1, effort: next, at: at / Math.max(1, last) } : null);
     });
   }, [levels, last, reduced]);
-  const pan = useMemo(() => {
-    let startX = 0;
+  const startX = useRef(0);
+  const handlers = useMemo((): PanResponderCallbacks => {
     const fractionAt = (x: number) => span ? Math.max(0, Math.min(1, (x - TRACK_HEIGHT / 2) / span)) : 0;
     const stopAt = (x: number) => Math.round(fractionAt(x) * last);
     // Commits on the snap only: each commit is a set_thinking_level request and restarts the surge, so crossing stops previews them (headline, labels) instead of selecting each one.
@@ -112,20 +113,21 @@ export function EffortSlider({ levels, value, onChange }: {
       moveTo(stop / Math.max(1, last));
       select(stop);
     };
-    return PanResponder.create({
+    return {
       onStartShouldSetPanResponder: () => span > 0 && last > 0,
       onPanResponderGrant: ({ nativeEvent }) => {
-        startX = nativeEvent.locationX;
+        startX.current = nativeEvent.locationX;
         dragging.current = true;
       },
       onPanResponderMove: (_, { dx }) => {
-        position.setValue(fractionAt(startX + dx));
-        setHover(stopAt(startX + dx));
+        position.setValue(fractionAt(startX.current + dx));
+        setHover(stopAt(startX.current + dx));
       },
-      onPanResponderRelease: (_, { dx }) => snap(startX + dx),
-      onPanResponderTerminate: (_, { dx }) => snap(startX + dx),
-    });
+      onPanResponderRelease: (_, { dx }) => snap(startX.current + dx),
+      onPanResponderTerminate: (_, { dx }) => snap(startX.current + dx),
+    };
   }, [last, span, select, moveTo, position]);
+  const pan = usePanResponder(handlers);
 
   const knobOffset = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [0, span] }), [position, span]);
   // The fill is a full-track pill slid left inside the clipped track (its right end follows the knob);
