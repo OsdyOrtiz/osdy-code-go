@@ -1,3 +1,4 @@
+import { SvgXml } from 'react-native-svg';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../connection';
@@ -8,6 +9,7 @@ import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { workspaceBadge } from './workspaceBadge';
 import { alpha } from '../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
@@ -162,6 +164,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
     return () => { loop.stop(); pulse.setValue(1); };
   }, [hasLive, pulse, reducedMotion]);
 
+  const badge = workspaceBadge(workspace?.badge);
   const inProgressLight = (light: Agent['light']) => light === 'working' || light === 'subagents' || light === 'jobs';
 
   return (
@@ -169,7 +172,8 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       <View style={styles.top}>
         <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace} onPress={onOpenDrawer}
           style={styles.workspaceChip}>
-          <Icon name="folder" size={20} color={colors.accent} />
+          {badge.xml ? <SvgXml xml={badge.xml} width={20} height={20} color={badge.color ?? colors.accent} /> :
+            <Icon name="folder" size={20} color={badge.color ?? colors.accent} />}
           <Text numberOfLines={1} style={styles.chipText}>{workspace?.name ?? strings.workspaces}</Text>
           <Icon name="down" size={14} color={colors.muted} />
         </Pressable>
