@@ -256,7 +256,7 @@ const originalNames = [
   'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
 ];
 const classicNames = [
-  'Dracula', 'Nord', 'Tokyo Night', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
+  'Dracula', 'Nord', 'Tokyo Night', 'Tokyo Night OLED', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
   'Solarized Dark', 'Rosé Pine', 'Kanagawa', 'Everforest', 'Monokai', 'Ayu Dark', 'Night Owl', 'GitHub Dark',
   'Material', "Synthwave '84", 'GitHub Light', 'Catppuccin Latte',
 ];

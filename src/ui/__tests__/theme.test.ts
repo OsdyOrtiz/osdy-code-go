@@ -39,8 +39,17 @@ test('an unknown theme name is ignored', () => {
   expect(listener).not.toHaveBeenCalled();
 });
 
-test('the catalog has the 37 desktop themes with unique names', () => {
+test('Tokyo Night OLED combines a black background with Tokyo Night colors', () => {
+  setTheme('Tokyo Night OLED');
+  expect(currentTheme().name).toBe('Tokyo Night OLED');
+  expect(colors.bg).toBe('#000000');
+  expect(colors.accent).toBe('#7aa2f7');
+  expect(colors.magenta).toBe('#bb9af7');
+  expect(colors.teal).toBe('#7dcfff');
+});
+
+test('the catalog has 38 themes with unique names', () => {
   const names = themes.map(({ name }) => name);
-  expect(names).toHaveLength(37);
-  expect(new Set(names).size).toBe(37);
+  expect(names).toHaveLength(38);
+  expect(new Set(names).size).toBe(38);
 });
