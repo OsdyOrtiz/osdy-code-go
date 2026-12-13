@@ -7,6 +7,10 @@ import { accountCopy } from '../features/account/copy';
 import { ActivityPanel, type LoadJobOutput } from '../features/activity';
 import { EngramTab, engramCopy } from '../features/engram';
 import { FileViewer } from '../features/files/FileViewer';
+import { GitScreen } from '../features/git/GitScreen';
+import { gitCopy } from '../features/git/copy';
+import type { GitScope } from '../features/git/model';
+import { GitButton } from '../features/git/ui';
 import { PreviewsTab, previewsCopy } from '../features/previews';
 import { ProfilesSection, profilesCopy } from '../features/profiles';
 import type { Activity, Entry, Git, GitChange, Results } from '../protocol';
@@ -107,15 +111,8 @@ export function AgentPanel({
             <FolderTree key={sessionKey} listDir={listDir} {...session} reducedMotion={reducedMotion} />
           </Section>
         )}
-        {tab === 'git' && (!git ? (
-          <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>
-        ) : (
-          <Section title={`${strings.gitChanges} · ${git.changes.length}`}>
-            {git.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
-            {!git.changes.length && <Text style={styles.meta}>{strings.noGitChanges}</Text>}
-            {git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
-          </Section>
-        ))}
+        {tab === 'git' && <GitSection key={sessionKey} scope={session} git={git}
+          available={status === 'connected' && !closing} reducedMotion={reducedMotion} />}
         {tab === 'engram' && <EngramTab key={sessionKey} {...session} />}
         {tab === 'previews' && <PreviewsTab key={sessionKey} {...session} activity={activity} />}
         {tab === 'accounts' && <AccountsSection {...account} />}
@@ -151,6 +148,26 @@ function BranchPill({ git }: { git: Git | null }) {
         style={[styles.branchName, !git?.branch && { color: colors.muted }]}>{name}</Text>
     </View>
   );
+}
+
+function GitSection({ scope, git, available, reducedMotion }: {
+  scope: GitScope; git: Git | null | undefined; available: boolean; reducedMotion: boolean;
+}) {
+  const { connection } = scope;
+  const t = gitCopy();
+  const [opened, setOpened] = useState<Connection>();
+  const [legacy, setLegacy] = useState<Connection>();
+  const onOutdated = useCallback(() => { setOpened(undefined); setLegacy(connection); }, [connection]);
+  return <>
+    {legacy === connection && <Text accessibilityLiveRegion="polite" style={styles.meta}>{t.outdated}</Text>}
+    {git ? <Section title={`${strings.gitChanges} · ${git.changes.length}`}>
+      {git.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
+      {!git.changes.length && <Text style={styles.meta}>{strings.noGitChanges}</Text>}
+      {legacy === connection && git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
+    </Section> : <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>}
+    {available && legacy !== connection && <GitButton title={t.open} icon="branch" tone="primary" onPress={() => setOpened(connection)} />}
+    {available && opened === connection && <GitScreen {...{ scope, reducedMotion, onOutdated }} onClose={() => setOpened(undefined)} />}
+  </>;
 }
 
 function ChangeRow({ change }: { change: GitChange }) {

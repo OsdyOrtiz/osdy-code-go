@@ -358,7 +358,7 @@ test('the panel combines subagents and jobs under Activity, without session hist
   expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
   expect(texts()).not.toContain('npm test');
   press('Git');
-  expect(texts()).toEqual(expect.arrayContaining([`${strings.gitChanges} · 3`, 'src/screens/AgentScreen.tsx']));
+  expect(texts()).toEqual(expect.arrayContaining([`${strings.gitChanges} · 3`, 'Abrir herramientas de Git']));
   expect(texts()).not.toContain(strings.projectFolders);
   closePanel();
   expect(texts()).not.toContain(strings.agentPanel);

@@ -84,7 +84,7 @@ test('shows accessible tabs in order and switches between one section at a time,
     expect(tab.queryAll((node) => node.type === 'Text')).toHaveLength(0);
   }
 
-  const sectionRows = ['reviewer', 'package.json', 'src/ui/TabBar.tsx', 'Engram · osdy', 'localhost:5173',
+  const sectionRows = ['reviewer', 'package.json', 'Abrir herramientas de Git', 'Engram · osdy', 'localhost:5173',
     'Work', 'No hay perfiles de modelo.'];
   for (const [index, visible] of sectionRows.entries()) {
     if (index > 0) await act(async () => tabs()[index].props.onPress());

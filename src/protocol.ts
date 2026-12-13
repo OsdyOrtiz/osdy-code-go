@@ -41,6 +41,15 @@ export type Request =
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
   /** A file path relative to the agent's `cwd`, with the same visibility rules as `list_dir`. */
   | { id: string; method: 'read_file'; params: { agentId: string; path: string } }
+  /** Git paths are literal and relative to the repository's top level, not necessarily the agent's `cwd`. */
+  | { id: string; method: 'git_status'; params: { agentId: string } & GitPageParams }
+  | { id: string; method: 'git_diff'; params: { agentId: string; path: string } & GitDiffSelector }
+  | { id: string; method: 'git_log'; params: { agentId: string; mode?: 'full' | 'first_parent' } & GitLogScope & GitPageParams }
+  | { id: string; method: 'git_commit'; params: { agentId: string; commit?: string } & GitPageParams }
+  | { id: string; method: 'git_refs'; params: { agentId: string } & (
+    { kind: Exclude<GitRefKind, 'worktree_prune'> } & GitPageParams | { kind: 'worktree_prune'; cursor?: never; limit?: never }
+  ) }
+  | { id: string; method: 'git_action'; params: { agentId: string } & GitAction }
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
   | { id: string; method: 'set_thinking_level'; params: { agentId: string; level: string } }
   | { id: string; method: 'compact'; params: { agentId: string } }
@@ -121,6 +130,12 @@ export type Results = {
   /** One folder level, folders first; at most 500 entries, `truncated` when more were left out. */
   list_dir: { entries: Entry[]; truncated?: true };
   read_file: FilePreview;
+  git_status: GitStatus;
+  git_diff: GitDiff;
+  git_log: GitLog;
+  git_commit: GitCommitDetail;
+  git_refs: GitRefs;
+  git_action: GitActionResult;
   /** Once the agent switched; new thinking levels arrive in the next patch. */
   set_model: { model: Model };
   /** Once the agent accepted the level; `not_ready` when it refused (the desktop undoes its change). */
@@ -195,6 +210,8 @@ export type ErrorCode =
   | 'not_ready'
   | 'stale_request'
   | 'unsupported'
+  | 'git_failed'
+  | 'git_conflict'
   | 'unauthorized'
   | 'pairing_refused'
   | 'pairing_expired'
@@ -203,7 +220,7 @@ export type ErrorCode =
 export type RpcError = {
   code: ErrorCode | (string & {});
   message: string;
-  /** `unsupported_protocol` carries `{ supported: number[] }`. */
+  /** `unsupported_protocol` carries `{ supported: number[] }`; see `GitErrorData` for Git action errors. */
   data?: unknown;
 };
 
@@ -305,6 +322,85 @@ export type Entry = { name: string; kind: 'dir' | 'file' };
 
 /** Read-only file preview: `size` in bytes, with at most 128 KiB of UTF-8 text or no content for binary. */
 export type FilePreview = { kind: 'text'; text: string; size: number; truncated?: true } | { kind: 'binary'; size: number };
+
+// Git details and actions: osdy-code-desktop/docs/remote-protocol.md#git and #types. The compact event is unchanged.
+export type GitOperation = 'merge' | 'rebase' | 'cherry_pick' | 'revert';
+export type GitHead = { branch: string | null; oid: string | null; upstream: string | null; ahead: number; behind: number; dirty: boolean };
+export type GitCounts = { added: number; removed: number };
+export type GitPath = {
+  path: string;
+  oldPath?: string;
+  kind: 'tracked' | 'untracked' | 'conflict';
+  /** Porcelain v2 X/Y codes (`.` for unchanged, `?` for untracked). */
+  index: string;
+  worktree: string;
+  staged?: GitCounts;
+  unstaged?: GitCounts;
+};
+export type GitCommit = {
+  hash: string;
+  parents: string[];
+  subject: string;
+  author: string;
+  time: number;
+  head: boolean;
+  refs: { kind: 'branch' | 'remote' | 'tag'; name: string }[];
+  coauthors: string[];
+  stat?: { files: number; insertions: number; deletions: number };
+};
+export type GitCommitFile = { path: string; oldPath?: string; status: 'A' | 'M' | 'D' | 'R' | 'C' | 'T'; added?: number; removed?: number };
+export type GitNamedRef = {
+  name: string; sha: string; subject: string; current: boolean; upstream: string | null; ahead: number; behind: number; gone: boolean;
+};
+export type GitStash = { name: string; hash: string; branch: string | null; message: string };
+export type GitWorktree = {
+  path: string; head: string | null; branch: string | null;
+  main: boolean; current: boolean; detached: boolean; bare: boolean; locked: boolean; prunable: boolean;
+  status?: { changed: number; upstream?: { ahead: number; behind: number } };
+};
+export type GitRefRows = {
+  branches: GitNamedRef; remote_branches: GitNamedRef; tags: GitNamedRef; remotes: { name: string };
+  stashes: GitStash; worktrees: GitWorktree; submodules: { path: string; sha: string; state: string; describe?: string };
+  worktree_prune: string;
+};
+export type GitRefKind = keyof GitRefRows;
+/** Use an opaque cursor with the same agent and selectors. `truncated` means content was cut, not more pages. */
+export type GitPageParams = { cursor?: string; limit?: number };
+export type GitPage = { nextCursor?: string; truncated?: true };
+export type GitStatus = GitPage & { head: GitHead; entries: GitPath[]; inProgress: GitOperation | null; lfs: boolean };
+export type GitDiffSelector = { mode: 'head' | 'staged' | 'unstaged'; commit?: never } | { mode: 'commit'; commit: string };
+export type GitDiff = { kind: 'text'; patch: string; truncated?: true } | { kind: 'binary' };
+export type GitLogScope = { scope?: 'head' | 'all'; branch?: never } | { scope: 'branch'; branch: string };
+export type GitLog = GitPage & { scope: 'head' | 'branch' | 'all'; branch?: string; total: number; commits: GitCommit[] };
+export type GitCommitDetail = GitPage & { hash: string; message: string; files: GitCommitFile[] };
+export type GitRefs = { [K in GitRefKind]: { kind: K; entries: GitRefRows[K][] } & GitPage }[GitRefKind];
+
+/** Only fixed operations; commit selectors are full object ids, never revision expressions. */
+export type GitAction =
+  | { op: 'stage' | 'unstage'; paths: string[] }
+  | { op: 'stage_tracked' | 'unstage_all' | 'generate_commit_message' | 'fetch' | 'push' }
+  | { op: 'discard'; path: string; side: 'staged' | 'unstaged' }
+  | { op: 'commit' | 'commit_push'; summary: string; description?: string; amend?: boolean }
+  | { op: 'stash_push'; message?: string }
+  | { op: 'stash_apply' | 'stash_pop' | 'stash_drop'; name: string; hash: string }
+  | { op: 'pull'; mode?: 'merge' | 'ff_only' | 'rebase' }
+  | { op: 'create_branch'; name: string; at: string; checkout?: boolean }
+  | { op: 'switch_branch' | 'checkout_remote' | 'delete_branch'; branch: string }
+  | { op: 'checkout_detached' | 'cherry_pick' | 'revert'; commit: string }
+  | { op: 'create_tag'; name: string; at: string; message?: string }
+  | { op: 'push_tag' | 'delete_tag'; tag: string }
+  | { op: 'reset'; commit: string; mode: 'keep_changes' | 'discard_changes' }
+  | { op: 'reword'; subject: string }
+  | { op: 'add_remote'; name: string; url: string }
+  | { op: 'lfs'; action: 'checkout' | 'pull' | 'push' | 'prune' }
+  | { op: 'continue' | 'abort'; operation: GitOperation }
+  | { op: 'add_worktree'; branch: string } & ({ new: true; at?: string } | { new: false; at?: never })
+  | { op: 'remove_worktree'; path: string; deleteBranch?: string }
+  | { op: 'prune_worktrees'; entries: string[] };
+export type GitGeneratedMessage = { summary: string; description: string; truncated?: true };
+export type GitActionResult = Record<string, never> | GitGeneratedMessage | { path: string } | { warning: string; truncated?: true };
+/** A failed push can follow a completed commit. Conflicts do not always leave an operation to continue. */
+export type GitErrorData = { completed: 'commit' } | { inProgress: GitOperation | null; hasConflicts: boolean };
 
 // Phase 3 composer: osdy-code-desktop/docs/remote-protocol.md#types (Composer, Model, Context, Plan, PlanWindow),
 // #events and #requests (set_model, set_thinking_level, compact). A snapshot without composer is unsupported;
