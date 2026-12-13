@@ -9,8 +9,8 @@ import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { timing } from '../ui/brand/motion';
-import { colors, font, themed, themedStyles } from '../ui/theme';
-import { inputColors } from '../features/composer/parts';
+import { colors, font, radii, spacing, themed, themedStyles } from '../ui/theme';
+import { ComposerSheet, inputColors, textStyles } from '../features/composer/parts';
 import { authenticateBiometrics } from './biometrics';
 
 export type DrawerOpener = { onOpenDrawer?: () => void };
@@ -129,17 +129,18 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
   newSession, onNewSession, onCloseSession, terminals, docked = false }: Props) {
   const [query, setQuery] = useState('');
-  // The session whose close waits for the user's answer, those on their way, and their errors.
+  const [addWorkspaceId, setAddWorkspaceId] = useState<string>();
+  // Keep session and terminal row IDs separate even if the desktop reuses an ID.
   const [confirmClose, setConfirmClose] = useState<string>();
-  const [closingTabs, setClosingTabs] = useState<Record<string, boolean>>({});
+  const [closingRows, setClosingRows] = useState<Record<string, boolean>>({});
   const [closeErrors, setCloseErrors] = useState<Record<string, string | undefined>>({});
-  const closeTab = (tabId: string) => {
+  const closeRow = (key: string, request: () => Promise<string | undefined>) => {
     setConfirmClose(undefined);
-    setClosingTabs((previous) => ({ ...previous, [tabId]: true }));
-    setCloseErrors((previous) => ({ ...previous, [tabId]: undefined }));
-    void onCloseSession(tabId).then((problem) => {
-      setClosingTabs((previous) => ({ ...previous, [tabId]: false }));
-      setCloseErrors((previous) => ({ ...previous, [tabId]: problem }));
+    setClosingRows((previous) => ({ ...previous, [key]: true }));
+    setCloseErrors((previous) => ({ ...previous, [key]: undefined }));
+    void request().then((problem) => {
+      setClosingRows((previous) => ({ ...previous, [key]: false }));
+      setCloseErrors((previous) => ({ ...previous, [key]: problem }));
     });
   };
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -155,11 +156,24 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
   const terminalPending = useRef(false);
   const terminalContext = useRef<Connection>(undefined);
   const terminalConnection = terminals?.connection;
+  const terminalGeneration = terminalConnection?.generation;
   useLayoutEffect(() => {
     terminalContext.current = connected && !closing ? terminalConnection : undefined;
     if (!terminalContext.current) setTerminalBusy(false);
     return () => { terminalContext.current = undefined; };
   }, [closing, connected, terminalConnection]);
+
+  async function closeTerminal(terminalId: string): Promise<string | undefined> {
+    if (!terminalConnection || terminalGeneration === undefined || hasCloseStarted()) return;
+    try {
+      // The next agents_changed removes the row; the reply does not update the inventory.
+      await terminalConnection.request('term_close', { terminalId }, { generation: terminalGeneration });
+    } catch (error) {
+      if (terminalGeneration !== terminalConnection.generation ||
+        (error instanceof RemoteError && error.code === 'disconnected')) return;
+      return strings.terminal.closeFailed;
+    }
+  }
 
   async function enterTerminal(workspaceId: string, existing?: OpenTerminal) {
     if (!terminals || terminalPending.current) return;
@@ -257,12 +271,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                 <Pressable disabled={!!newSession?.pending} accessibilityRole="button"
                   accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
                   accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
-                  onPress={() => void onNewSession(workspace.id).then((next) => {
-                    if (next) navigate(() => {
-                      onSelectWorkspace(workspace.id);
-                      onOpen(next);
-                    });
-                  })}>
+                  onPress={() => setAddWorkspaceId(workspace.id)}>
                   <Icon name="plus" size={16} color={colors.muted} />
                 </Pressable>
               </View>
@@ -270,8 +279,6 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
               {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
                 {strings[sessionProblem]}
               </Text>}
-              {terminals && <Button variant="ghost" title={strings.terminal.newTerminal}
-                style={styles.newTerminal} disabled={terminalBusy} onPress={() => void enterTerminal(workspace.id)} />}
               {terminalProblem?.workspaceId === workspace.id && (terminalProblem.kind !== 'desktopTooOld' || !terminals) &&
                 <Text accessibilityLiveRegion="polite" style={styles.notice}>
                   {strings.terminal[terminalProblem.kind]}
@@ -287,8 +294,9 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                 const disabled = busy || (tab.started && !next);
                 const error = startErrors[tab.id];
                 const action = busy ? strings.startingTab : strings.startTab;
-                const closingTab = !!closingTabs[tab.id];
-                const closeError = closeErrors[tab.id];
+                const tabKey = `tab:${tab.id}`;
+                const closingTab = !!closingRows[tabKey];
+                const closeError = closeErrors[tabKey];
                 return (
                   <View key={tab.id}>
                     <View style={styles.tabRow}>
@@ -309,22 +317,13 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                         <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
                         {!tab.started && <Text style={styles.start}>{action}</Text>}
                       </Pressable>
-                      <Pressable accessibilityRole="button" accessibilityLabel={strings.closeSession(tab.title)}
-                        accessibilityState={{ disabled: closingTab, busy: closingTab }} disabled={closingTab}
-                        style={[styles.closeTab, closingTab && styles.addPending]}
-                        onPress={() => setConfirmClose(tab.id)}>
-                        <Text style={styles.closeGlyph}>×</Text>
-                      </Pressable>
+                      <CloseRowButton label={strings.closeSession(tab.title)} busy={closingTab}
+                        onPress={() => setConfirmClose(tabKey)} />
                     </View>
-                    {confirmClose === tab.id && !closingTab && <View style={styles.confirm}>
-                      <Text accessibilityLiveRegion="polite" style={styles.meta}>{strings.closeSessionQuestion}</Text>
-                      {(live || tab.agents.some(({ running }) => running)) &&
-                        <Text style={styles.warning}>{strings.closeSessionRunning}</Text>}
-                      <View style={styles.confirmActions}>
-                        <Button title={strings.cancel} variant="ghost" onPress={() => setConfirmClose(undefined)} />
-                        <Button title={strings.closeSessionConfirm} variant="primary" onPress={() => closeTab(tab.id)} />
-                      </View>
-                    </View>}
+                    {confirmClose === tabKey && !closingTab &&
+                      <CloseConfirmation question={strings.closeSessionQuestion}
+                        warning={live || tab.agents.some(({ running }) => running) ? strings.closeSessionRunning : undefined}
+                        onCancel={() => setConfirmClose(undefined)} onConfirm={() => closeRow(tabKey, () => onCloseSession(tab.id))} />}
                     {closeError && <Text accessibilityLiveRegion="polite" style={styles.error}>{closeError}</Text>}
                     {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
                       const current = item.id === activeAgentId;
@@ -343,17 +342,34 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                         </Pressable>
                       );
                     })}
-                    {terminals && Array.isArray(tab.terminals) && tab.terminals.filter(isTerminalEntry).map((terminal) => (
-                      <Pressable key={terminal.id} accessibilityRole="button" accessibilityLabel={terminal.title}
-                        accessibilityState={{ disabled: terminalBusy }} disabled={terminalBusy}
-                        style={[styles.tab, styles.terminalRow]} onPress={() => void enterTerminal(workspace.id, terminal)}>
-                        <Text style={styles.terminalGlyph}>{'›_'}</Text>
-                        <View style={styles.flex}>
-                          <Text numberOfLines={1} style={styles.title}>{terminal.title}</Text>
-                          <Text numberOfLines={1} style={styles.meta}>{terminal.cwd}</Text>
+                    {terminals && Array.isArray(tab.terminals) && tab.terminals.filter(isTerminalEntry).map((terminal) => {
+                      const terminalKey = `terminal:${terminal.id}`;
+                      const closingTerminal = !!closingRows[terminalKey];
+                      const disabled = terminalBusy || closingTerminal;
+                      return (
+                        <View key={terminal.id}>
+                          <View style={styles.tabRow}>
+                            <Pressable accessibilityRole="button" accessibilityLabel={terminal.title}
+                              accessibilityState={{ disabled }} disabled={disabled}
+                              style={[styles.tab, styles.terminalRow, styles.flex]} onPress={() => void enterTerminal(workspace.id, terminal)}>
+                              <Text style={styles.terminalGlyph}>{'›_'}</Text>
+                              <View style={styles.flex}>
+                                <Text numberOfLines={1} style={styles.title}>{terminal.title}</Text>
+                                <Text numberOfLines={1} style={styles.meta}>{terminal.cwd}</Text>
+                              </View>
+                            </Pressable>
+                            <CloseRowButton label={strings.terminal.close(terminal.title)} busy={closingTerminal}
+                              disabled={terminalBusy} onPress={() => setConfirmClose(terminalKey)} />
+                          </View>
+                          {confirmClose === terminalKey && !disabled &&
+                            <CloseConfirmation question={strings.terminal.closeQuestion} onCancel={() => setConfirmClose(undefined)}
+                              onConfirm={() => closeRow(terminalKey, () => closeTerminal(terminal.id))} />}
+                          {closeErrors[terminalKey] && <Text accessibilityLiveRegion="polite" style={styles.error}>
+                            {closeErrors[terminalKey]}
+                          </Text>}
                         </View>
-                      </Pressable>
-                    ))}
+                      );
+                    })}
                     {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
                   </View>
                 );
@@ -362,6 +378,32 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
           );
         })}
       </ScrollView>
+      {connected && !closing && addWorkspaceId !== undefined &&
+        <ComposerSheet title={strings.newSession} onClose={() => setAddWorkspaceId(undefined)}>
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.agent}
+            style={({ pressed }) => [styles.addChoice, pressed && styles.choicePressed]} onPress={() => {
+              setAddWorkspaceId(undefined);
+              void onNewSession(addWorkspaceId).then((next) => {
+                if (next) navigate(() => {
+                  onSelectWorkspace(addWorkspaceId);
+                  onOpen(next);
+                });
+              });
+            }}>
+            <Icon name="paw" size={18} color={colors.accent} />
+            <Text style={textStyles.label}>{strings.workspaceAdd.agent}</Text>
+          </Pressable>
+          {terminals && <Pressable accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.terminal}
+            disabled={terminalBusy} accessibilityState={{ disabled: terminalBusy }}
+            style={({ pressed }) => [styles.addChoice, terminalBusy ? styles.addPending : pressed && styles.choicePressed]}
+            onPress={() => {
+              setAddWorkspaceId(undefined);
+              void enterTerminal(addWorkspaceId);
+            }}>
+            <Icon name="term" size={18} color={colors.accent} />
+            <Text style={textStyles.label}>{strings.workspaceAdd.terminal}</Text>
+          </Pressable>}
+        </ComposerSheet>}
     </>
   );
   if (docked) return <View testID="docked-workspace-drawer" style={styles.docked}>{panel}</View>;
@@ -375,6 +417,33 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.panel, { transform: [{ translateX }] }]}>
         {panel}
       </Animated.View>
+    </View>
+  );
+}
+
+function CloseRowButton({ label, busy, disabled = false, onPress }: {
+  label: string; busy: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}
+      style={[styles.closeTab, (disabled || busy) && styles.addPending]} onPress={onPress}>
+      <Text style={styles.closeGlyph}>×</Text>
+    </Pressable>
+  );
+}
+
+function CloseConfirmation({ question, warning, onCancel, onConfirm }: {
+  question: string; warning?: string; onCancel: () => void; onConfirm: () => void;
+}) {
+  return (
+    <View style={styles.confirm}>
+      <Text accessibilityLiveRegion="polite" style={styles.meta}>{question}</Text>
+      {warning && <Text style={styles.warning}>{warning}</Text>}
+      <View style={styles.confirmActions}>
+        <Button title={strings.cancel} variant="ghost" onPress={onCancel} />
+        <Button title={strings.closeSessionConfirm} variant="primary" onPress={onConfirm} />
+      </View>
     </View>
   );
 }
@@ -404,13 +473,16 @@ const styles = themedStyles(() => ({
   count: { color: colors.faint, ...font.regular, fontSize: 11 },
   add: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   addPending: { opacity: 0.5 },
+  addChoice: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.well,
+    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  choicePressed: { backgroundColor: colors.hover },
   notice: { color: colors.muted, ...font.regular, fontSize: 12, marginLeft: 34, marginBottom: 4 },
   tab: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, paddingLeft: 22, paddingRight: 10,
     marginLeft: 12, borderRadius: 10 },
   selectedTab: { backgroundColor: colors.raised },
   tabTitle: { flex: 1, color: colors.muted, ...font.regular, fontSize: 12.5 },
   agentRow: { marginLeft: 28, minHeight: 40 },
-  newTerminal: { alignSelf: 'flex-start', marginLeft: 16 },
   terminalRow: { marginLeft: 28 },
   terminalGlyph: { color: colors.faint, ...font.mono, fontSize: 13 },
   selectedText: { color: colors.fg },

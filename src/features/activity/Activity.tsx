@@ -10,7 +10,8 @@ import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { activityCopy } from './copy';
 
-type ActivityGroup = 'subagents' | 'jobs';
+const groups = ['subagents', 'jobs'] as const;
+type ActivityGroup = (typeof groups)[number];
 type ActivityItem = (Subagent & { kind: 'subagent' }) | (Job & { kind: 'job' });
 export type LoadJobOutput = (jobId: string) => Promise<Results['get_job_output']>;
 
@@ -161,23 +162,28 @@ function ActivityDetail({ item, onBack, loadJobOutput }: {
   );
 }
 
-export function ActivityPanel({ activity, group, loadJobOutput, embedded = false }: {
-  activity: Activity | null | undefined; group: ActivityGroup; loadJobOutput: LoadJobOutput; embedded?: boolean;
+export function ActivityPanel({ activity, loadJobOutput, embedded = false }: {
+  activity: Activity | null | undefined; loadJobOutput: LoadJobOutput; embedded?: boolean;
 }) {
   const copy = activityCopy();
-  const [selection, setSelection] = useState<string>();
-  const items: ActivityItem[] = group === 'subagents'
-    ? activity?.subagents.map((item) => ({ ...item, kind: 'subagent' })) ?? []
-    : activity?.jobs.map((item) => ({ ...item, kind: 'job' })) ?? [];
-  const item = items.find(({ id }) => id === selection);
+  const [selection, setSelection] = useState<{ group: ActivityGroup; id: string }>();
+  const items: Record<ActivityGroup, ActivityItem[]> = {
+    subagents: activity?.subagents.map((item) => ({ ...item, kind: 'subagent' })) ?? [],
+    jobs: activity?.jobs.map((item) => ({ ...item, kind: 'job' })) ?? [],
+  };
+  const item = selection && items[selection.group].find(({ id }) => id === selection.id);
   const content = !activity ? (
     <Text style={styles.meta}>{activity === null ? copy.unavailable : copy.activityLoading}</Text>
   ) : item ? <ActivityDetail item={item} onBack={() => setSelection(undefined)} loadJobOutput={loadJobOutput} /> : (
-    <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>{`${copy.groups[group]} · ${items.length}`}</Text>
+    <>
       {activity.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
-      <ActivityRows group={group} items={items} onSelect={setSelection} />
-    </View>
+      {groups.map((group) => (
+        <View key={group} style={styles.section}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{`${copy.groups[group]} · ${items[group].length}`}</Text>
+          <ActivityRows group={group} items={items[group]} onSelect={(id) => setSelection({ group, id })} />
+        </View>
+      ))}
+    </>
   );
   return embedded ? <View style={styles.panelContent}>{content}</View> : (
     <Glass style={styles.panel}>

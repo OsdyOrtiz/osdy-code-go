@@ -31,7 +31,7 @@ const tabSize = 44;
 const tabGap = 1;
 const tabPadding = 1;
 const tabs = [
-  ['subagents', 'users'], ['jobs', 'activity'], ['folders', 'folder'], ['git', 'branch'],
+  ['activity', 'activity'], ['folders', 'folder'], ['git', 'branch'],
   ['engram', 'brain'], ['previews', 'monitor'], ['accounts', 'user'], ['profiles', 'brain-circuit'],
 ] as const satisfies ReadonlyArray<readonly [string, IconName]>;
 
@@ -49,9 +49,8 @@ export function AgentPanel({
   onClose: () => void; reducedMotion: boolean; docked?: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
-  const [tab, setTab] = useState<(typeof tabs)[number][0]>('subagents');
-  const { subagents, jobs } = strings.light;
-  const tabLabels = { subagents, jobs, ...strings.agentPanelTabs, engram: engramCopy().title, previews: previewsCopy().button,
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>('activity');
+  const tabLabels = { ...strings.agentPanelTabs, engram: engramCopy().title, previews: previewsCopy().button,
     accounts: accountCopy().tab, profiles: profilesCopy().title };
   const session = { agentId, connection, generation };
   const sessionKey = `${agentId}:${generation}`;
@@ -101,8 +100,7 @@ export function AgentPanel({
         </ScrollView>
       </View>
       <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {(tab === 'subagents' || tab === 'jobs') &&
-          <ActivityPanel activity={activity} group={tab} loadJobOutput={loadJobOutput} embedded />}
+        {tab === 'activity' && <ActivityPanel activity={activity} loadJobOutput={loadJobOutput} embedded />}
         {tab === 'folders' && (
           <Section title={strings.projectFolders}><FolderTree listDir={listDir} /></Section>
         )}

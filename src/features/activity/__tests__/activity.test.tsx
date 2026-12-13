@@ -45,24 +45,24 @@ const activity: Activity = {
 };
 const loadJobOutput = jest.fn().mockResolvedValue({ output: 'output tail' });
 
-test('renders only subagents and updates their real reported status and elapsed time', () => {
-  act(() => root.render(<ActivityPanel activity={activity} group="subagents" loadJobOutput={loadJobOutput} />));
+test('updates real reported subagent status and elapsed time in the combined list', () => {
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
   expect(labels()).toEqual(expect.arrayContaining([
     'Subagentes · 2', 'reviewer', 'verifier', '1:02', 'En ejecución', 'Completado', '✓',
   ]));
-  expect(labels()).not.toContain('test command');
+  expect(labels()).toContain('test command');
   expect(labels()).not.toContain('Simulado');
   expect(labels()).not.toContain('0:00');
-  expect(nodes('mock-spinner')).toHaveLength(1);
+  expect(nodes('mock-spinner')).toHaveLength(2);
   const updated = { ...activity, subagents: [{ ...activity.subagents[0], status: 'done', elapsedMs: 68000 }] };
-  act(() => root.render(<ActivityPanel activity={updated} group="subagents" loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={updated} loadJobOutput={loadJobOutput} />));
   expect(labels()).toContain('1:08');
-  expect(labels()).not.toContain('En ejecución');
-  expect(nodes('mock-spinner')).toHaveLength(0);
+  // The job is still running, so only its spinner remains.
+  expect(nodes('mock-spinner')).toHaveLength(1);
 });
 
 test('opens subagent detail without missing metadata or an invented output feed, then returns to its list', () => {
-  act(() => root.render(<ActivityPanel activity={activity} group="subagents" loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
   press('reviewer');
   expect(labels()).toEqual(expect.arrayContaining(['reviewer', 'Modelo', 'Example', 'Último paso', 'Read file']));
   expect(labels()).not.toContain('Salida');
@@ -73,15 +73,15 @@ test('opens subagent detail without missing metadata or an invented output feed,
   expect(labels()).not.toContain('0:00');
   press('Volver');
   expect(labels()).toContain('Subagentes · 2');
-  expect(labels()).not.toContain('Tareas · 1');
+  expect(labels()).toContain('Tareas · 1');
   expect(loadJobOutput).not.toHaveBeenCalled();
 });
 
 test('updates open job detail with reported timestamps and exit code without refetching on a patch', async () => {
   loadJobOutput.mockClear();
-  act(() => root.render(<ActivityPanel activity={activity} group="jobs" loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
   expect(labels()).toEqual(expect.arrayContaining(['test command', 'Tareas · 1']));
-  expect(labels()).not.toContain('reviewer');
+  expect(labels()).toContain('reviewer');
   await act(async () => press('test command'));
   expect(labels()).toEqual(expect.arrayContaining(['Inicio', 'Salida', 'output tail']));
   expect(labels()).not.toContain('Fin');
@@ -90,7 +90,7 @@ test('updates open job detail with reported timestamps and exit code without ref
 
   const updated: Activity = { ...activity,
     jobs: [{ ...activity.jobs[0], status: 'exited', endedAt: 1730000010000, exitCode: 1 }] };
-  act(() => root.render(<ActivityPanel activity={updated} group="jobs" loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={updated} loadJobOutput={loadJobOutput} />));
   expect(labels()).toEqual(expect.arrayContaining(['Fin', 'Código de salida', '1', 'Falló', '✕', 'output tail']));
   expect(loadJobOutput.mock.calls).toEqual([['test']]);
   expect(Object.assign({}, ...nodes('Text').find((node) => node.children.join('') === '✕')?.props.style).backgroundColor)
@@ -101,9 +101,9 @@ test('updates open job detail with reported timestamps and exit code without ref
 });
 
 test('distinguishes a supported empty view from an older desktop', () => {
-  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} group="jobs" loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} loadJobOutput={loadJobOutput} />));
   expect(labels()).toEqual(expect.arrayContaining(['Tareas · 0', 'No hay tareas.']));
-  act(() => root.render(<ActivityPanel activity={null} group="jobs" loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={null} loadJobOutput={loadJobOutput} />));
   expect(labels()).toContain('Actividad no disponible en este escritorio.');
   expect(labels()).not.toContain('No hay tareas.');
 });
@@ -116,9 +116,7 @@ test('iOS camera permission explains desktop QR pairing in Spanish by default', 
 
 test('uses the app language for English headings and status', () => {
   setLanguage('en');
-  act(() => root.render(<ActivityPanel activity={activity} group="subagents" loadJobOutput={loadJobOutput} />));
-  expect(labels()).toEqual(expect.arrayContaining(['Subagents · 2', 'Running', 'Done']));
-  act(() => root.render(<ActivityPanel activity={activity} group="jobs" loadJobOutput={loadJobOutput} />));
-  expect(labels()).toEqual(expect.arrayContaining(['Jobs · 1', 'Running']));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  expect(labels()).toEqual(expect.arrayContaining(['Subagents · 2', 'Jobs · 1', 'Running', 'Done']));
   expect(labels()).not.toContain('Simulated');
 });

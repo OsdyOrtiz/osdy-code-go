@@ -19,10 +19,10 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 
 | ID | Specs | Repo | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | app | worker | pending | — | About redesign |
+| T1 | S1 | app | worker | done | d82cf63 | About redesign |
 | T2 | S2, S6, S8 | app | worker | pending | — | `+` modal Agent/Terminal; merged subagents+jobs tab |
-| T3 | S3, S5, S7 | desktop | worker | pending | — | Protocol doc: `read_file`, Pal list/select, git read + action methods |
-| T4 | S5, S7 | desktop | worker | pending | — | Rust handlers for `read_file` and Pal list/select |
+| T3 | S3, S5, S7 | desktop | worker | done | desktop 04570d9d | Protocol doc: `read_file`, Pal list/select, git read + action methods |
+| T4 | S5, S7 | desktop | worker | in progress | — | Rust handlers for `read_file` and Pal list/select |
 | T5 | S3, S4 | desktop | worker | pending | — | Rust handlers for git read (diff, log, refs) and actions |
 | T6 | S5, S7 | app | worker | pending | — | Types + file viewer + Pal picker in Settings |
 | T7 | S3, S4 | app | worker | pending | — | Git UI: changes/diff/commit, branches/history/ops, biometric gate |

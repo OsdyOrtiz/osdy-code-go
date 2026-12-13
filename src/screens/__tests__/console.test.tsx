@@ -328,7 +328,7 @@ test('model, effort, compact, steer and stop send only protocol parameters', asy
 const closePanel = () => act(() => nodes('Pressable')
   .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
 
-test('the panel shows one section at a time, without session history', async () => {
+test('the panel combines subagents and jobs under Activity, without session history', async () => {
   request.mockImplementation((method: string) => Promise.resolve(method === 'list_dir'
     ? { entries: [{ name: 'src', kind: 'dir' }] } : { workspaces: [workspace] }));
   renderAgent();
@@ -340,10 +340,9 @@ test('the panel shows one section at a time, without session history', async () 
   press(strings.openAgentPanel);
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
     .map((node) => node.props.accessibilityLabel)).toEqual([
-      'Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
+      'Actividad', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
     ]);
-  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
-  expect(texts()).not.toContain('Tareas · 1');
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2', 'Tareas · 1', 'npm test']));
   expect(texts()).not.toContain(strings.projectFolders);
   expect(texts()).not.toContain('Historial de sesiones');
   expect(texts()).toContain('1:02');
@@ -352,9 +351,8 @@ test('the panel shows one section at a time, without session history', async () 
   press('Repository explorer');
   expect(texts()).toEqual(expect.arrayContaining(['Último paso', 'Read AgentScreen.tsx']));
 
-  press('Tareas');
-  expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'npm test']));
-  expect(texts()).not.toContain('Subagentes · 2');
+  press('Volver');
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 1', 'npm test']));
   press('Carpetas');
   await act(async () => {});
   expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
@@ -1332,7 +1330,7 @@ test.each([
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
   const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs).toHaveLength(8);
+  expect(tabs).toHaveLength(7);
   for (const tab of tabs) {
     await act(async () => tab.props.onPress());
     const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);
@@ -1372,7 +1370,26 @@ const openedTerminal: Terminal = { id: 't-new', title: 'zsh', cwd: '/workspace',
 const terminalWorkspace: Workspace = { ...workspace, tabs: [
   ...workspace.tabs, { id: 'shell-tab', title: 'Shell tab', started: true, agents: [], terminals: [existingTerminal] },
 ] };
-const newTerminalLabel = 'Nueva terminal';
+function openWorkspaceAdd() {
+  const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+  expect(drawer).toBeDefined();
+  press('Nueva sesión', drawer);
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  return modals[0];
+}
+
+async function pickTerminal() {
+  const modal = openWorkspaceAdd();
+  await act(async () => press('Terminal', modal));
+}
+
+function expectTerminalChoice(available: boolean) {
+  const modal = openWorkspaceAdd();
+  const choices = modal.queryAll(({ props }) => props.accessibilityLabel === 'Terminal');
+  expect(choices).toHaveLength(available ? 1 : 0);
+  closeSheet();
+}
 const terminalFit = { cols: 44, rows: 22 };
 const webViews = () => nodes('WebView');
 const terminalAuth = jest.mocked(LocalAuthentication.authenticateAsync);
@@ -1424,6 +1441,7 @@ class TerminalDesktopSocket {
   onclose?: (event: { code: number }) => void;
   onmessage?: (event: { data: string }) => void;
   terminalCalls: unknown[][] = [];
+  closeReply?: (error?: { code: string; message: string }) => void;
   unknown?: 'term_open' | 'term_attach';
   afterUnknown?: () => void;
 
@@ -1432,6 +1450,10 @@ class TerminalDesktopSocket {
   send(frame: string) {
     const { id, method, params } = JSON.parse(frame);
     if (method.startsWith('term_')) this.terminalCalls.push([method, params]);
+    if (method === 'term_close') {
+      this.closeReply = (error) => this.onmessage?.({ data: JSON.stringify(error ? { id, error } : { id, result: {} }) });
+      return;
+    }
     if (method === this.unknown) {
       this.onmessage?.({ data: JSON.stringify({ id, error: { code: 'unknown_method', message: 'unknown method' } }) });
       this.afterUnknown?.();
@@ -1448,13 +1470,44 @@ class TerminalDesktopSocket {
   close() {}
 }
 
-test('New terminal is available without an inventory field; it opens only after biometrics and attaches to the returned pane', async () => {
+test.each(['Android Back', 'overlay'])('the workspace + opens a two-option modal that %s can dismiss', async (dismissVia) => {
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+    const adds = drawer!.queryAll(({ props }) => props.accessibilityLabel === 'Nueva sesión');
+    expect(adds).toHaveLength(1);
+    expect(adds[0].queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+    const modal = openWorkspaceAdd();
+    const options = modal.queryAll((node) => node.type === 'Pressable' &&
+      ['Agente', 'Terminal'].includes(node.props.accessibilityLabel));
+    expect(options.map(({ props }) => props.accessibilityLabel)).toEqual(['Agente', 'Terminal']);
+    for (const option of options) {
+      expect(option.props.accessibilityRole).toBe('button');
+      expect(option.queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+    }
+    if (dismissVia === 'Android Back') closeSheet();
+    else {
+      const [overlay] = modal.queryAll((node) => node.type === 'Pressable' && node.props.accessible === false);
+      act(() => overlay.props.onPress());
+    }
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(texts()).toContain(workspace.name);
+    expect(texts()).not.toContain('Nueva terminal');
+    expect(texts()).not.toContain('Terminal');
+    expect(terminalAuth).not.toHaveBeenCalled();
+    expect(desktop.terminalCalls).toEqual([]);
+  });
+});
+
+test('the Terminal choice works without an inventory field; it opens only after biometrics and attaches to the returned pane', async () => {
   await withTerminalDesktops(async ([desktop]) => {
     let approve!: () => void;
     terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
     await act(async () => press(strings.switchWorkspace));
     expect(texts()).not.toContain(existingTerminal.cwd);
-    await act(async () => press(newTerminalLabel));
+    expect(terminalAuth).not.toHaveBeenCalled();
+    await pickTerminal();
+    expect(nodes('Modal')).toHaveLength(0);
     expect(terminalAuth.mock.calls).toEqual([[{
       promptMessage: 'Confirma el acceso a la terminal', cancelLabel: strings.cancel, disableDeviceFallback: false,
     }]]);
@@ -1474,11 +1527,13 @@ test.each(['new', 'existing'] as const)('biometric cancellation leaves the drawe
   await withTerminalDesktops(async ([desktop]) => {
     terminalAuth.mockResolvedValueOnce({ success: false, error: 'user_cancel' });
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(kind === 'new' ? newTerminalLabel : existingTerminal.title));
+    if (kind === 'new') await pickTerminal();
+    else await act(async () => press(existingTerminal.title));
     expect(terminalAuth).toHaveBeenCalledTimes(1);
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
-    expect(texts()).toEqual(expect.arrayContaining([newTerminalLabel, existingTerminal.cwd]));
+    expect(texts()).toContain(existingTerminal.cwd);
+    expectTerminalChoice(true);
   });
 });
 
@@ -1486,11 +1541,58 @@ test('without enrolled biometrics the phone does not prompt or open a terminal',
   await withTerminalDesktops(async ([desktop]) => {
     jest.mocked(LocalAuthentication.isEnrolledAsync).mockResolvedValueOnce(false);
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
+    await pickTerminal();
     expect(terminalAuth).not.toHaveBeenCalled();
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
     expect(texts()).toContain('Configura la huella digital o el reconocimiento facial en este teléfono para usar terminales.');
+  });
+});
+
+test('each inventory terminal can be closed after confirmation, then leaves on agents_changed', async () => {
+  const [firstTab, secondTab, shellTab] = terminalWorkspace.tabs;
+  const currentWorkspace = { ...terminalWorkspace, tabs: [firstTab, secondTab,
+    { ...shellTab, terminals: [existingTerminal, openedTerminal] }] };
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    const closeButtons = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel?.startsWith('Cerrar terminal: '));
+    expect(closeButtons().map(({ props }) => props.accessibilityLabel)).toEqual(['Cerrar terminal: build shell', 'Cerrar terminal: zsh']);
+    press('Cerrar terminal: build shell');
+    expect(texts()).toContain('La terminal se cerrará en el escritorio.');
+    expect(desktop.terminalCalls).toEqual([]);
+    press(strings.cancel);
+    expect(texts()).not.toContain('La terminal se cerrará en el escritorio.');
+    expect(texts()).toEqual(expect.arrayContaining([existingTerminal.title, openedTerminal.title]));
+    expect(desktop.terminalCalls).toEqual([]);
+
+    press('Cerrar terminal: zsh');
+    press(strings.closeSessionConfirm);
+    expect(desktop.terminalCalls).toEqual([['term_close', { terminalId: openedTerminal.id }]]);
+    expect(terminalAuth).not.toHaveBeenCalled();
+    expect(closeButtons()[0].props.disabled).toBe(false);
+    expect(closeButtons()[1].props).toMatchObject({ disabled: true, accessibilityState: { disabled: true, busy: true } });
+    await act(async () => desktop.closeReply!());
+    expect(texts()).toContain(openedTerminal.title);
+    act(() => desktop.onmessage?.({ data: JSON.stringify({ event: 'agents_changed', data: { workspaces: [terminalWorkspace] } }) }));
+    expect(texts()).not.toContain(openedTerminal.title);
+    expect(texts()).toContain(existingTerminal.title);
+    expect(closeButtons()).toHaveLength(1);
+  }, currentWorkspace);
+});
+
+test('a terminal close failure stays on the row and allows retry', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    press('Cerrar terminal: build shell');
+    press(strings.closeSessionConfirm);
+    await act(async () => desktop.closeReply!({ code: 'not_ready', message: 'Failed to close' }));
+    expect(texts()).toContain('No se pudo cerrar la terminal.');
+    expect(texts()).toContain(existingTerminal.title);
+    press('Cerrar terminal: build shell');
+    press(strings.closeSessionConfirm);
+    expect(texts()).not.toContain('No se pudo cerrar la terminal.');
+    expect(desktop.terminalCalls).toEqual(Array(2).fill(['term_close', { terminalId: existingTerminal.id }]));
+    await act(async () => desktop.closeReply!());
   });
 });
 
@@ -1529,7 +1631,7 @@ test('leaving the drawer before biometrics completes does not create a terminal'
     let approve!: () => void;
     terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
+    await pickTerminal();
     await act(async () => hardwareBack());
     await act(async () => approve());
     expect(desktop.terminalCalls).toEqual([]);
@@ -1541,7 +1643,8 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
   await withTerminalDesktops(async ([desktop, otherDesktop]) => {
     desktop.unknown = method;
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(method === 'term_open' ? newTerminalLabel : existingTerminal.title));
+    if (method === 'term_open') await pickTerminal();
+    else await act(async () => press(existingTerminal.title));
     if (method === 'term_attach') {
       await act(async () => fitTerminal());
       expect(texts()).toContain('Actualiza Osdy Code Desktop para usar terminales.');
@@ -1549,7 +1652,7 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
       await act(async () => press(strings.switchWorkspace));
     }
     expect(desktop.terminalCalls.map(([name]) => name)).toEqual([method]);
-    expect(texts()).not.toContain(newTerminalLabel);
+    expectTerminalChoice(false);
     expect(texts()).not.toContain(existingTerminal.cwd);
     expect(webViews()).toHaveLength(0);
 
@@ -1557,7 +1660,7 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
     await act(async () => press(strings.desktops));
     await act(async () => press('Other Mac'));
     await act(async () => press(strings.switchWorkspace));
-    expect(texts()).toContain(newTerminalLabel);
+    expectTerminalChoice(true);
     expect(otherDesktop.terminalCalls).toEqual([]);
   }, method === 'term_open' ? workspace : terminalWorkspace);
 });
@@ -1569,11 +1672,11 @@ test('Android Back invalidates terminal entry before the close render commits', 
       approve = () => resolve({ success: true });
     }));
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
+    await pickTerminal();
     await act(async () => { hardwareBack(); approve(); });
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
-    expect(texts()).not.toContain(newTerminalLabel);
+    expect(nodes('Modal')).toHaveLength(0);
   });
 });
 
@@ -1581,13 +1684,13 @@ test('terminal actions return when an older desktop reconnects with support', as
   await withTerminalDesktops(async ([desktop], sockets) => {
     desktop.unknown = 'term_open';
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
-    expect(texts()).not.toContain(newTerminalLabel);
+    await pickTerminal();
+    expectTerminalChoice(false);
     expect(texts()).toContain(strings.terminal.desktopTooOld);
     act(() => desktop.onclose!({ code: 1006 }));
     act(() => jest.advanceTimersByTime(1000));
     await act(async () => sockets[2].onopen!());
-    expect(texts()).toContain(newTerminalLabel);
+    expectTerminalChoice(true);
     expect(texts()).toContain(existingTerminal.title);
     expect(texts()).not.toContain(strings.terminal.desktopTooOld);
   });
@@ -1606,7 +1709,7 @@ test.each(['term_open', 'term_attach'] as const)('a late %s failure does not hid
     await act(async () => press(strings.switchWorkspace));
     if (method === 'term_open') {
       desktop.afterUnknown = reconnect;
-      await act(async () => press(newTerminalLabel));
+      await pickTerminal();
     } else {
       await act(async () => press(existingTerminal.title));
       await act(async () => {
@@ -1622,7 +1725,7 @@ test.each(['term_open', 'term_attach'] as const)('a late %s failure does not hid
     expect(desktop.terminalCalls.map(([name]) => name)).toEqual([method]);
     expect(sockets[2].terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
-    expect(texts()).toContain(newTerminalLabel);
+    expectTerminalChoice(true);
     expect(texts()).toContain(existingTerminal.title);
     expect(texts()).not.toContain(strings.terminal.desktopTooOld);
   });

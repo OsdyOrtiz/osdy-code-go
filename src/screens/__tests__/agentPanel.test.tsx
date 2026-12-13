@@ -71,7 +71,7 @@ test('shows accessible tabs in order and switches between one section at a time,
   renderPanel();
   const tabLists = nodes('View').filter((node) => node.props.accessibilityRole === 'tablist');
   expect(tabLists).toHaveLength(1);
-  const tabLabels = ['Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo'];
+  const tabLabels = ['Actividad', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo'];
   expect(labels()).toEqual(tabLabels);
   const [strip] = tabLists[0].queryAll((node) => node.type === 'ScrollView');
   expect(strip.props.horizontal).toBe(true);
@@ -84,7 +84,7 @@ test('shows accessible tabs in order and switches between one section at a time,
     expect(tab.queryAll((node) => node.type === 'Text')).toHaveLength(0);
   }
 
-  const sectionRows = ['reviewer', 'npm test', 'package.json', 'src/ui/TabBar.tsx', 'Engram · osdy', 'localhost:5173',
+  const sectionRows = ['reviewer', 'package.json', 'src/ui/TabBar.tsx', 'Engram · osdy', 'localhost:5173',
     'Work', 'No hay perfiles de modelo.'];
   for (const [index, visible] of sectionRows.entries()) {
     if (index > 0) await act(async () => tabs()[index].props.onPress());
@@ -94,10 +94,13 @@ test('shows accessible tabs in order and switches between one section at a time,
     const headings = nodes('Text').filter((node) => node.props.accessibilityRole === 'header')
       .map((node) => node.children.join(''));
     expect(headings.filter((heading) => tabLabels.includes(heading))).toEqual([tabLabels[index]]);
-    // Previews also shows running jobs so their servers can be stopped.
-    expect(texts().filter((text) => sectionRows.includes(text))).toEqual(
-      tabLabels[index] === 'Vistas previas' ? [visible, 'npm test'] : [visible],
-    );
+    expect(texts().filter((text) => sectionRows.includes(text))).toEqual([visible]);
+    // Previews still shows running jobs so their servers can be stopped.
+    expect(texts().includes('npm test')).toBe(index === 0 || tabLabels[index] === 'Vistas previas');
+    if (index === 0) {
+      expect(headings).toEqual(['Actividad', 'Subagentes · 1', 'Tareas · 1']);
+      expect(texts().indexOf('reviewer')).toBeLessThan(texts().indexOf('npm test'));
+    }
     expect(nodes('ScrollView').filter(({ props }) => !props.horizontal)).toHaveLength(1);
     expect(texts()).not.toContain('Simulado');
   }
@@ -109,9 +112,9 @@ test('selecting a partially visible tab scrolls just far enough to reveal it in 
   const [strip] = nodes('ScrollView').filter(({ props }) => props.horizontal);
   act(() => strip.props.onLayout({ nativeEvent: { layout: { width: 274 } } }));
   expect(mockScrollTo).not.toHaveBeenCalled();
-  await act(async () => tabs()[7].props.onPress());
-  expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 86, animated: false });
-  act(() => strip.props.onScroll({ nativeEvent: { contentOffset: { x: 86 } } }));
+  await act(async () => tabs()[6].props.onPress());
+  expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 41, animated: false });
+  act(() => strip.props.onScroll({ nativeEvent: { contentOffset: { x: 41 } } }));
   await act(async () => tabs()[0].props.onPress());
   expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 1, animated: false });
 });
@@ -136,5 +139,5 @@ test('does not render a session-history button', () => {
 test('localizes the agent-panel tabs in English', () => {
   setLanguage('en');
   renderPanel();
-  expect(labels()).toEqual(['Subagents', 'Jobs', 'Folders', 'Git', 'Memory', 'Previews', 'Accounts', 'Model profiles']);
+  expect(labels()).toEqual(['Activity', 'Folders', 'Git', 'Memory', 'Previews', 'Accounts', 'Model profiles']);
 });
