@@ -1,5 +1,5 @@
 import * as SplashScreen from 'expo-splash-screen';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { BrandParticle } from './brand/BrandParticle';
@@ -7,6 +7,7 @@ import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWor
 import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
 import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
+import { backgroundMotion, subscribeBackgroundMotion } from './motionPreference';
 import { colors, font, themedStyles } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
@@ -19,12 +20,14 @@ const copy = {
 };
 const tagline = ['Conocimiento de Senior,', 'Corazón de Junior'];
 const badgeSize = 148;
+const copyWidth = 316;
 const wordmarkGap = 18;
 const readinessTimeoutMs = 1000;
 const writeAt = 150;
 const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
 const spaceKey = 4;
 const landedAt = keyTimes[keyTimes.length - 1];
+const goAt = landedAt + 400;
 const taglineAt = 2350;
 const heartAt = 3200;
 const finalAt = 4600;
@@ -115,10 +118,12 @@ function Hint({ text, reduced }: { text: string; reduced: boolean }) {
 export function Intro({ fontsLoaded, language = 'es', onDone }: {
   fontsLoaded: boolean; language: 'es' | 'en'; onDone: () => void;
 }) {
-  const reduced = useReducedMotion();
+  const systemReduced = useReducedMotion();
+  const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion, backgroundMotion);
+  const reduced = systemReduced || motion === 'off';
   const { width, height } = useWindowDimensions();
-  const artScale = Math.min(1, Math.max(.1, (width - 32) / 316), height / 485);
-  const wordmarkWidth = 316 * artScale;
+  const artScale = Math.min(1, Math.max(.1, (width - 32) / copyWidth), height / 485);
+  const wordmarkWidth = Math.max(1, Math.min(width - 32, 400 * artScale));
   const logoSize = badgeSize * artScale;
   const [laidOut, setLaidOut] = useState(false);
   const [badgeSettled, setBadgeSettled] = useState(false);
@@ -175,6 +180,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
         if (time === landedAt) keyLandedAt.current = Date.now();
         setStep(i + 1);
       }, time)),
+      setTimeout(() => setStep(keyTimes.length + 1), goAt),
       setTimeout(() => setBreathe(true), landedAt + 1500),
       setTimeout(() => setPhase('waiting'), finalAt),
     ];
@@ -200,7 +206,8 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
 
   if (phase === 'done') return null;
   const { hint, skip } = copy[language];
-  const key = composed ? keyTimes.length : step;
+  const finalWordmark = composed || reduced;
+  const key = finalWordmark ? keyTimes.length : Math.min(step, keyTimes.length);
   const landed = play && key === keyTimes.length;
   return (
     <Animated.View style={[styles.overlay, { opacity }]} accessibilityViewIsModal>
@@ -209,29 +216,32 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
       <Pressable accessible accessibilityRole="button" accessibilityLabel={composed ? hint : skip}
         onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />
       <View style={styles.stage} pointerEvents="box-none">
-        <InteractiveBadge size={logoSize} language={language} onLoadEnd={() => setBadgeSettled(true)}
+        <InteractiveBadge size={logoSize} language={language} onLoadEnd={() => setBadgeSettled(true)} staticArt={reduced}
           landingAt={play ? landedAt : undefined} landedOn={landed ? keyLandedAt.current : undefined}
-          artStyle={composed ? undefined : { opacity: entrance, transform: [{
+          artStyle={finalWordmark ? undefined : { opacity: entrance, transform: [{
             scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [.9, 1] }),
           }] }} />
-        <View pointerEvents="none" {...decorative} style={styles.wordmark}>
-          <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
-            cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
+        <View pointerEvents="none" accessible accessibilityLabel="Osdy Code Go" style={styles.wordmark}>
+          <View {...decorative}>
+            <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
+              go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'}
+              cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
+          </View>
         </View>
         <View pointerEvents="none" {...decorative} style={styles.finale}>
           <View style={styles.tagline}>
             {tagline.map((line, i) => (
               <RiseLine key={line} text={line} delay={taglineAt + (i ? tagline[0].length * charDelay : 0)}
-                play={play} composed={composed} width={wordmarkWidth} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
+                play={play} composed={composed} width={copyWidth * artScale} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
             ))}
           </View>
           <PixelHeart play={play} composed={composed} reduced={reduced} scale={artScale} />
         </View>
         {!reduced && <View pointerEvents="none" {...decorative} style={StyleSheet.absoluteFill}>
           {play && keyTimes.map((time, i) => {
-            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth);
+            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth, true);
             return <BrandParticle key={time} index={i} x={(width - wordmarkWidth) / 2 + cursor.x}
-              y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={wordmarkWidth / 122} delay={time} />;
+              y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={copyWidth * artScale / 122} delay={time} />;
           })}
         </View>}
       </View>

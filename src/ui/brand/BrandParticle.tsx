@@ -7,7 +7,6 @@ import { timing } from './motion';
 const paw = ['..oo.oo..', '..##.##..', 'oo.....oo', '#o..o..o#', '...o#o...', '..o###o..', '.o#####o.', '..ooooo..'];
 const eighth = ['...o..', '...#o.', '...##o', '...#.o', '...#..', '.oo#..', 'o###..', '.oo...'];
 const beamed = ['.....oooo', '..o######', '..###o..#', '..#.....#', '..#...oo#', 'oo#..o###', '###...oo.', '.oo......'];
-const life = 1400;
 const ages = [...Array.from({ length: 21 }, (_, i) => i / 20), 1 / 3].sort((a, b) => a - b);
 
 function noise(index: number, salt: number) {
@@ -20,22 +19,23 @@ function travel(age: number) {
   return 1 - (1 - age) ** 3;
 }
 
-export const BrandParticle = memo(function BrandParticle({ index, x, y, scale, delay, mouth = false }: {
-  index: number; x: number; y: number; scale: number; delay: number; mouth?: boolean;
+export const BrandParticle = memo(function BrandParticle({ index, x, y, scale, delay, mouth = false, burstAngle }: {
+  index: number; x: number; y: number; scale: number; delay: number; mouth?: boolean; burstAngle?: number;
 }) {
+  const life = burstAngle === undefined ? 1400 : 720;
   const [visible, setVisible] = useState(delay === 0);
   const [age] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const birth = delay > 0 ? setTimeout(() => setVisible(true), delay) : undefined;
     const end = setTimeout(() => setVisible(false), delay + life);
     return () => { clearTimeout(birth); clearTimeout(end); };
-  }, [delay]);
+  }, [delay, life]);
   useEffect(() => {
     if (!visible) return;
     const flight = timing(age, 1, life);
     flight.start();
     return () => flight.stop();
-  }, [age, visible]);
+  }, [age, life, visible]);
   if (!visible) return null;
 
   const isPaw = index % 2 === 0;
@@ -45,8 +45,11 @@ export const BrandParticle = memo(function BrandParticle({ index, x, y, scale, d
   const dot = (.65 + .47 * noise(index, 3)) * scale;
   const width = grid[0].length * dot;
   const height = grid.length * dot;
-  const drift = mouth ? (isPaw ? 1 : -1) * (8 + 16 * noise(index, 1)) : (noise(index, 1) - .5) * 14;
-  const rise = (mouth ? 14 : 12) + 12 * noise(index, 2);
+  const spread = noise(index, 1);
+  const distance = 32 + 16 * spread;
+  const drift = burstAngle !== undefined ? Math.cos(burstAngle) * distance
+    : mouth ? (isPaw ? 1 : -1) * (8 + 16 * spread) : (spread - .5) * 14;
+  const rise = burstAngle !== undefined ? -Math.sin(burstAngle) * distance : (mouth ? 14 : 12) + 12 * noise(index, 2);
   const track = (sample: (t: number) => number) => age.interpolate({ inputRange: ages, outputRange: ages.map(sample) });
   return (
     <Animated.View style={{ position: 'absolute', left: x - width / 2, top: y - height / 2,

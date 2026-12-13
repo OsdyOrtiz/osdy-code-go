@@ -85,12 +85,13 @@ const Comet = memo(function Comet({ size, landed, phase, discY }: {
   );
 });
 
-export function Badge({ size = 30, onLoadEnd, landed = false, comet = false, winkKey = 0 }: {
-  size?: number; onLoadEnd?: () => void; landed?: boolean; comet?: boolean;
+export function Badge({ size = 30, onLoadEnd, landed = false, comet = false, winkKey = 0, staticArt = false }: {
+  size?: number; onLoadEnd?: () => void; landed?: boolean; comet?: boolean; staticArt?: boolean;
   /** Each new value plays one wink (e.g. when the badge is released). */
   winkKey?: number;
 }) {
-  const reduced = useReducedMotion();
+  const systemReduced = useReducedMotion();
+  const reduced = systemReduced || staticArt;
   const notified = useRef(false);
   const [idleEyes, setIdleEyes] = useState<BadgeEyes>('open');
   const [landingWink, setLandingWink] = useState(false);

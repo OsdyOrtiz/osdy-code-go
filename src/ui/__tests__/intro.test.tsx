@@ -3,10 +3,14 @@ import { act } from 'react';
 import { Animated, processColor, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { DesktopsScreen } from '../../screens/DesktopsScreen';
-import { AnimatedLogo } from '../Brand';
+import { AnimatedBanner, AnimatedLogo } from '../Brand';
 import { Intro } from '../Intro';
+import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
 import { useReducedMotion } from '../useReducedMotion';
 
+const mockWindow = { width: 390, height: 844 };
+
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn().mockResolvedValue(true),
   hideAsync: jest.fn().mockResolvedValue(undefined),
@@ -32,7 +36,7 @@ jest.mock('react-native', () => {
     },
     Easing, StyleSheet, Platform: { OS: 'android' },
     Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
-    useWindowDimensions: () => ({ width: 390, height: 844 }),
+    useWindowDimensions: () => mockWindow,
   }, {
     get: (overrides, key) => key in overrides ? Reflect.get(overrides, key) : Reflect.get(native, key),
   });
@@ -50,6 +54,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
+  mockWindow.width = 390;
   jest.useRealTimers();
 });
 
@@ -62,6 +68,11 @@ function openIntro(language?: 'es' | 'en', fontsLoaded = true) {
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
 const labels = () => find('Text').map((node) => node.children.join(''));
 const paths = () => find('RNSVGPath').map((node) => node.props.d);
+const introWordmark = () => find('View').find(({ props }) => props.accessibilityLabel === 'Osdy Code Go');
+const baseWordmark = () => find('RNSVGSvgViewAndroid').find(({ props }) => props.minX === 4 && props.minY === 45);
+const introGlyphs = () => (introWordmark() ?? baseWordmark())?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
+const wordmarkParticles = () => introWordmark()?.queryAll(({ type, props }) =>
+  type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)) ?? [];
 const sky = () => root.container.queryAll((node) => node.props.testID === 'intro-sky')[0];
 const cometCore = () => find('View').find(({ props }) =>
   Array.isArray(props.style) && props.style[1]?.backgroundColor === '#fff');
@@ -129,6 +140,8 @@ test('the intro holds the Spanish finale after 4.6 seconds until tapped', () => 
   advance(1);
   expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
   expect(labels()).not.toContain(title);
+  expect(introGlyphs()).toHaveLength(10);
+  expect(wordmarkParticles()).toHaveLength(0);
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Tocá para empezar' });
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
@@ -190,8 +203,11 @@ test('the first tap composes the finale and the second fades for 600 ms before c
   const onDone = openIntro('en');
   layout();
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Skip intro' });
+  expect(introGlyphs()).toHaveLength(0);
   press();
   expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tap to start']));
+  expect(introGlyphs()).toHaveLength(10);
+  expect(wordmarkParticles()).toHaveLength(0);
   expect(onDone).not.toHaveBeenCalled();
 
   press();
@@ -219,7 +235,8 @@ test('typing and landing emit SVG paw and note pixels instead of text glyphs', (
   const beforeBurst = particlePixels().length;
   advance(1);
   expect(particlePixels().length).toBeGreaterThan(beforeBurst);
-  advance(1699);
+  advance(400); // Mount the separate Go burst at its cue before advancing past its lifetime.
+  advance(1299);
   expect(particlePixels().length).toBeGreaterThan(0);
   advance(1);
   expect(particlePixels()).toHaveLength(0);
@@ -294,6 +311,7 @@ test('the comet stays mounted from the first frame through the finale with a lan
 test('reduced motion shows the static finale and hint until one tap completes it immediately', () => {
   jest.mocked(useReducedMotion).mockReturnValue(true);
   const onDone = openIntro();
+  expect(introGlyphs()).toHaveLength(10);
   layout();
   expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
   advance(5000);
@@ -309,6 +327,54 @@ test('reduced motion shows the static finale and hint until one tap completes it
   press();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(find('Pressable')).toEqual([]);
+});
+
+test('the app motion setting off also shows the final lockup immediately without animation', () => {
+  setBackgroundMotion('off');
+  const onDone = openIntro();
+  expect(introGlyphs()).toHaveLength(10);
+  layout();
+  expect(Animated.timing).not.toHaveBeenCalled();
+  expect(Animated.loop).not.toHaveBeenCalled();
+  expect(find('Pressable')[0].props.accessibilityLabel).toBe('Tocá para empezar');
+  press();
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(introWordmark()).toBeUndefined();
+});
+
+test('the intro exposes the lockup as Osdy Code Go to assistive technology', () => {
+  openIntro();
+  expect(introWordmark()?.props).toMatchObject({ accessible: true, accessibilityLabel: 'Osdy Code Go' });
+});
+
+test('Osdy Code holds fully typed before Go lands with a separate burst', () => {
+  openIntro();
+  layout();
+  advance(1449);
+  expect(introGlyphs()).toHaveLength(7);
+  advance(1);
+  const osdyCode = introGlyphs().map(({ props }) => props.d);
+  expect(osdyCode).toHaveLength(8);
+  advance(399);
+  expect(introGlyphs()).toHaveLength(8);
+  expect(wordmarkParticles()).toHaveLength(0);
+  advance(1);
+  const lockup = introGlyphs().map(({ props }) => props.d);
+  expect(lockup.slice(0, 8)).toEqual(osdyCode);
+  expect(lockup).toHaveLength(10);
+  expect(new Set(lockup.slice(8)).size).toBe(2);
+  expect(wordmarkParticles().map(({ props }) => props.fill.payload)).toEqual(expect.arrayContaining(particleInk));
+  advance(2750);
+  expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
+  expect(wordmarkParticles()).toHaveLength(0);
+});
+
+test('the complete lockup reserves a single line inside a narrow viewport', () => {
+  mockWindow.width = 280;
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro();
+  expect(introGlyphs()).toHaveLength(10);
+  expect(baseWordmark()?.props.bbWidth).toBeLessThanOrEqual(248);
 });
 
 test('the wordmark reveals one SVG glyph at each scheduled key except the space', () => {
@@ -394,6 +460,15 @@ const pairingCursor = () => find('AnimatedView').find((node) => node.queryAll(({
 
 const banner = () => find('View').find(({ props }) => props.testID === 'animated-banner');
 const bannerGlyphs = () => banner()?.queryAll(({ type }) => type === 'RNSVGPath').length;
+
+test('AnimatedBanner keeps the default eight-glyph Osdy Code wordmark', () => {
+  act(() => root.render(<AnimatedBanner width={240} />));
+  advance(1200);
+  expect(banner()?.props.accessibilityLabel).toBe('Osdy Code');
+  expect(bannerGlyphs()).toBe(8);
+  const svg = banner()?.queryAll(({ type }) => type === 'RNSVGSvgViewAndroid')[0];
+  expect(svg?.props).toMatchObject({ bbWidth: 240, vbWidth: 1130 });
+});
 
 test('the pairing banner types once, then holds the complete glyphs with a blinking cursor', () => {
   openPairingWelcome();
