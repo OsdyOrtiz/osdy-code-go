@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { raccoon } from '../backdrop/raccoon';
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 import { goGlyphs, wordmarkGlyphs } from './artwork';
-import { BrandParticle } from './BrandParticle';
+import { GoBurst, goBurstEndsAt, goBurstLandsAt } from './BrandParticle';
 import { timing } from './motion';
 
 const viewBox = { x: 4, y: 45, width: 1130, height: 229 };
@@ -15,7 +16,14 @@ const cursorTop = 224.7;
 const goX = goGlyphs[0].x;
 const goCursor = 1347;
 const goWidth = goCursor - goX;
-const goBurst = Array.from({ length: 8 }, (_, i) => (i + .5) * Math.PI / 4);
+const stampMs = 840;
+const impactAt = 120;
+const glitchEndsAt = impactAt + 250;
+const cameoEndsAt = impactAt + 1000;
+const glitchFrames = [impactAt, 154, 155, 191, 192, 233, 234, 271, 272, 305, 306, glitchEndsAt];
+const glitchOffsets = [-.056, -.056, .037, .037, -.072, -.072, .024, .024, -.034, -.034, -.02, 0];
+const channelColors = ['#ff405d', '#36f7ff'];
+const cameoArt = raccoon(32);
 type CursorMode = 'typing' | 'hold' | 'breathe' | 'blink';
 type GoState = 'pending' | 'landing' | 'static';
 
@@ -31,30 +39,50 @@ export const glyphCursorX = (count: number) => wordmarkGlyphs[count - 1]?.cursor
 
 function GoStamp({ scale, animate }: { scale: number; animate: boolean }) {
   const [progress] = useState(() => new Animated.Value(0));
-  const [settled, setSettled] = useState(false);
+  const [cue, setCue] = useState(0);
   useEffect(() => {
     if (!animate) return;
-    const impact = timing(progress, 1, 840);
-    impact.start(({ finished }) => { if (finished) setSettled(true); });
-    return () => impact.stop();
+    progress.setValue(0);
+    setCue(0);
+    const landing = timing(progress, goBurstEndsAt, goBurstEndsAt);
+    const cues = [impactAt, glitchEndsAt, goBurstLandsAt, stampMs, cameoEndsAt, goBurstEndsAt]
+      .map((at) => setTimeout(() => setCue(at), at));
+    landing.start();
+    return () => {
+      cues.forEach(clearTimeout);
+      landing.stop();
+    };
   }, [animate, progress]);
 
   const width = goWidth * scale;
   const height = viewBox.height * scale;
-  const impact = animate && !settled;
+  const impact = animate && cue < stampMs;
+  const glitch = animate && cue >= impactAt && cue < glitchEndsAt;
+  const cameo = animate && cue >= impactAt && cue < cameoEndsAt;
   const track = (inputRange: number[], outputRange: number[]) =>
     progress.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+  const stampTrack = (stops: number[], values: number[]) => track(stops.map((stop) => stop * stampMs), values);
   const center = { x: width / 2, y: (139 - viewBox.y) * scale };
   const diameter = width * .88;
   const halo = { position: 'absolute', left: center.x - diameter / 2, top: center.y - diameter / 2,
     width: diameter, height: diameter, borderRadius: diameter / 2 } as const;
+  const cameoWidth = width * .57;
+  const cameoHeight = cameoWidth * cameoArt.height / cameoArt.width;
+  const peek = cameoHeight * .4;
+  const glyphs = (ink?: string) => (
+    <Svg width={width} height={height} viewBox={`${goX} ${viewBox.y} ${goWidth} ${viewBox.height}`}>
+      {goGlyphs.map(({ x, y, fill, d }) => (
+        <G key={x} transform={`translate(${x} ${y})`}><Path d={d} fill={ink ?? fill} /></G>
+      ))}
+    </Svg>
+  );
 
   return (
     <View style={{ position: 'absolute', left: wordmarkOffset(goX, scale), top: 0, width, height }}>
       {impact && <>
         <Animated.View style={[halo, {
-          opacity: track([0, .14, .42, .84, 1], [.2, .84, .24, 0, 0]),
-          transform: [{ scale: track([0, .18, .8, 1], [.65, 1.55, 2, 2]) }],
+          opacity: stampTrack([0, .14, .42, .84, 1], [.2, .84, .24, 0, 0]),
+          transform: [{ scale: stampTrack([0, .18, .8, 1], [.65, 1.55, 2, 2]) }],
         }]}>
           <Svg width={diameter} height={diameter} viewBox="0 0 100 100">
             <Defs><RadialGradient id="intro-go-flare">
@@ -66,25 +94,39 @@ function GoStamp({ scale, animate }: { scale: number; animate: boolean }) {
           </Svg>
         </Animated.View>
         <Animated.View style={[halo, { borderColor: '#7dcfff', borderWidth: 1.5,
-          opacity: track([0, .12, .64, .9, 1], [0, .8, .07, 0, 0]),
-          transform: [{ scale: track([0, .12, .44, .9, 1], [.65, .85, 1.63, 2.05, 2.05]) }],
+          opacity: stampTrack([0, .12, .64, .9, 1], [0, .8, .07, 0, 0]),
+          transform: [{ scale: stampTrack([0, .12, .44, .9, 1], [.65, .85, 1.63, 2.05, 2.05]) }],
         }]} />
-        {goBurst.map((angle, i) => (
-          <BrandParticle key={angle} index={20 + i} x={center.x} y={center.y} scale={width / 40} delay={0} burstAngle={angle} />
-        ))}
       </>}
+      {animate && cue < goBurstEndsAt && (
+        <GoBurst x={center.x} y={center.y} scale={width / 40} progress={progress} connected={cue >= goBurstLandsAt} />
+      )}
+      {cameo && (
+        <View style={{ position: 'absolute', left: width * .36 - cameoWidth / 2, top: 35 * scale - peek,
+          width: cameoWidth, height: peek, overflow: 'hidden' }}>
+          <Animated.View style={{ transform: [{ translateY: track([impactAt, 200, 285, 880, 1000, cameoEndsAt],
+            [peek, peek * .35, 0, 0, peek * .35, peek]) }] }}>
+            <Svg width={cameoWidth} height={cameoHeight} viewBox={`0 0 ${cameoArt.width} ${cameoArt.height}`}>
+              <Path d={cameoArt.body} fill="#403259" />
+              <Path d={cameoArt.rim} fill="#ff86e5" fillOpacity={.65} />
+            </Svg>
+          </Animated.View>
+        </View>
+      )}
       <Animated.View style={impact ? {
-        opacity: track([0, .13, 1], [.32, 1, 1]),
+        opacity: stampTrack([0, .13, 1], [.32, 1, 1]),
         transform: [
-          { translateY: track([0, .15, .31, .53, 1], [-width * .28, 0, -width * .045, 0, 0]) },
-          { scale: track([0, .15, .3, .44, .61, 1], [.64, 1.23, .94, 1.035, 1, 1]) },
+          { translateY: stampTrack([0, .15, .31, .53, 1], [-width * .28, 0, -width * .045, 0, 0]) },
+          { scale: stampTrack([0, .15, .3, .44, .61, 1], [.64, 1.23, .94, 1.035, 1, 1]) },
         ],
       } : undefined}>
-        <Svg width={width} height={height} viewBox={`${goX} ${viewBox.y} ${goWidth} ${viewBox.height}`}>
-          {goGlyphs.map(({ x, y, fill, d }) => (
-            <G key={x} transform={`translate(${x} ${y})`}><Path d={d} fill={fill} /></G>
-          ))}
-        </Svg>
+        {glitch && channelColors.map((ink, i) => (
+          <Animated.View key={ink} style={{ position: 'absolute', left: 0, top: 0,
+            opacity: track([impactAt, 175, 310, glitchEndsAt], [.9, .8, .58, 0]),
+            transform: [{ translateX: track(glitchFrames, glitchOffsets.map((offset) => offset * width * (i ? -1 : 1))) }],
+          }}>{glyphs(ink)}</Animated.View>
+        ))}
+        {glyphs()}
       </Animated.View>
     </View>
   );

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'test-renderer';
 import { DesktopsScreen } from '../../screens/DesktopsScreen';
 import { AnimatedBanner, AnimatedLogo } from '../Brand';
 import { Intro } from '../Intro';
+import { raccoon } from '../backdrop/raccoon';
 import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
 import { useReducedMotion } from '../useReducedMotion';
 
@@ -70,7 +71,19 @@ const labels = () => find('Text').map((node) => node.children.join(''));
 const paths = () => find('RNSVGPath').map((node) => node.props.d);
 const introWordmark = () => find('View').find(({ props }) => props.accessibilityLabel === 'Osdy Code Go');
 const baseWordmark = () => find('RNSVGSvgViewAndroid').find(({ props }) => props.minX === 4 && props.minY === 45);
-const introGlyphs = () => (introWordmark() ?? baseWordmark())?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
+const glyphInk = ['#7aa2f7', '#bb9af7', '#f7768e', '#7dcfff'].map(processColor);
+const glitchInk = ['#ff405d', '#36f7ff'].map(processColor);
+const wordmarkPaths = () => (introWordmark() ?? baseWordmark())?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
+const introGlyphs = () => wordmarkPaths().filter(({ props }) => glyphInk.includes(props.fill?.payload));
+const glitchGlyphs = () => wordmarkPaths().filter(({ props }) => glitchInk.includes(props.fill?.payload));
+const cameoArt = raccoon(32);
+const cameoPaths = () => wordmarkPaths().filter(({ props }) => props.d === cameoArt.body || props.d === cameoArt.rim);
+const constellation = () => wordmarkPaths().find(({ props }) => props.testID === 'intro-go-constellation');
+const expectNoGoExtras = () => {
+  expect(glitchGlyphs()).toHaveLength(0);
+  expect(cameoPaths()).toHaveLength(0);
+  expect(constellation()).toBeUndefined();
+};
 const wordmarkParticles = () => introWordmark()?.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)) ?? [];
 const sky = () => root.container.queryAll((node) => node.props.testID === 'intro-sky')[0];
@@ -142,6 +155,7 @@ test('the intro holds the Spanish finale after 4.6 seconds until tapped', () => 
   expect(labels()).not.toContain(title);
   expect(introGlyphs()).toHaveLength(10);
   expect(wordmarkParticles()).toHaveLength(0);
+  expectNoGoExtras();
   expect(find('Pressable')[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Tocá para empezar' });
   advance(5000);
   expect(onDone).not.toHaveBeenCalled();
@@ -242,6 +256,31 @@ test('typing and landing emit SVG paw and note pixels instead of text glyphs', (
   expect(particlePixels()).toHaveLength(0);
 });
 
+test('skipping while the Go constellation floats removes the extras and still completes once', () => {
+  const onDone = openIntro('en');
+  layout();
+  advance(1850);
+  advance(800);
+  expect(constellation()).toBeDefined();
+  expect(cameoPaths()).toHaveLength(2);
+  expect(find('Pressable')[0].props.accessibilityLabel).toBe('Skip intro');
+  press();
+  expectNoGoExtras();
+  expect(wordmarkParticles()).toHaveLength(0);
+  expect(introGlyphs()).toHaveLength(10);
+  expect(find('Pressable')[0].props.accessibilityLabel).toBe('Tap to start');
+  expect(onDone).not.toHaveBeenCalled();
+
+  press();
+  advance(599);
+  expect(onDone).not.toHaveBeenCalled();
+  advance(1);
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(introWordmark()).toBeUndefined();
+  advance(5000);
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
 test('the separate badge button releases a burst without skipping or starting, including on the finale', () => {
   const onDone = openIntro('en');
   layout();
@@ -314,7 +353,9 @@ test('reduced motion shows the static finale and hint until one tap completes it
   expect(introGlyphs()).toHaveLength(10);
   layout();
   expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
+  expectNoGoExtras();
   advance(5000);
+  expectNoGoExtras();
   expect(onDone).not.toHaveBeenCalled();
   expect(petals()).toHaveLength(16);
   expect(sparks()).toHaveLength(28);
@@ -333,7 +374,10 @@ test('the app motion setting off also shows the final lockup immediately without
   setBackgroundMotion('off');
   const onDone = openIntro();
   expect(introGlyphs()).toHaveLength(10);
+  expectNoGoExtras();
   layout();
+  advance(2650);
+  expectNoGoExtras();
   expect(Animated.timing).not.toHaveBeenCalled();
   expect(Animated.loop).not.toHaveBeenCalled();
   expect(find('Pressable')[0].props.accessibilityLabel).toBe('Tocá para empezar');
@@ -367,6 +411,58 @@ test('Osdy Code holds fully typed before Go lands with a separate burst', () => 
   advance(2750);
   expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
   expect(wordmarkParticles()).toHaveLength(0);
+});
+
+test('Go splits into red and cyan copies on impact and then returns to the normal glyphs', () => {
+  openIntro();
+  layout();
+  advance(1850);
+  const lockup = introGlyphs().map(({ props }) => props.d);
+  expect(glitchGlyphs()).toHaveLength(0);
+  advance(120);
+  for (const ink of glitchInk) {
+    expect(glitchGlyphs().filter(({ props }) => props.fill.payload === ink).map(({ props }) => props.d))
+      .toEqual(lockup.slice(-2));
+  }
+  advance(250);
+  expect(glitchGlyphs()).toHaveLength(0);
+  expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
+});
+
+test('the backdrop raccoon peeks behind Go after Osdy Code is fully typed and then hides', () => {
+  openIntro();
+  layout();
+  advance(1450);
+  expect(introGlyphs()).toHaveLength(8);
+  expect(cameoPaths()).toHaveLength(0);
+  advance(400);
+  advance(120);
+  expect(cameoPaths().map(({ props }) => props.d)).toEqual([cameoArt.body, cameoArt.rim]);
+  advance(999);
+  expect(cameoPaths()).toHaveLength(2);
+  advance(1);
+  expect(cameoPaths()).toHaveLength(0);
+  expect(introGlyphs()).toHaveLength(10);
+});
+
+test('the existing paws and notes form a small line network after the burst and fade away', () => {
+  openIntro();
+  layout();
+  advance(1850);
+  const burstPixels = wordmarkParticles().length;
+  expect(burstPixels).toBeGreaterThan(0);
+  expect(constellation()).toBeUndefined();
+  advance(719);
+  expect(constellation()).toBeUndefined();
+  advance(81);
+  const lines = constellation();
+  expect(lines?.props).toMatchObject({ strokeWidth: .75 });
+  expect(lines?.props.d.match(/L/g)).toHaveLength(7);
+  expect(wordmarkParticles()).toHaveLength(burstPixels);
+  advance(500);
+  expect(constellation()).toBeUndefined();
+  expect(wordmarkParticles()).toHaveLength(0);
+  expect(introGlyphs()).toHaveLength(10);
 });
 
 test('the complete lockup reserves a single line inside a narrow viewport', () => {
