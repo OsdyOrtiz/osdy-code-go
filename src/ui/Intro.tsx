@@ -2,9 +2,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { feedback } from '../feedback';
+import { feedback, playIntroMusic } from '../feedback';
 import { BrandParticle } from './brand/BrandParticle';
-import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWordmark';
+import { GlyphWordmark, glyphCursorCenter, glyphCursorX, wordmarkHeight } from './brand/GlyphWordmark';
 import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
 import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
@@ -23,6 +23,29 @@ const tagline = ['Conocimiento de Senior,', 'Corazón de Junior'];
 const badgeSize = 148;
 const copyWidth = 316;
 const wordmarkGap = 18;
+const wordmarkMaxWidth = 400;
+const finaleGap = 26;
+const taglineGap = 6;
+const lineHeight = 27.5;
+const heartGap = 14;
+const heartHeight = 40;
+const overlayPaddingBottom = 40;
+const hintBottom = 34;
+const hintFontSize = 13;
+const hintClearance = 8;
+// The stage's fixed gaps, and its height per unit of art scale: badge, stacked lockup, two tagline lines and the heart.
+const stageGaps = wordmarkGap + finaleGap + taglineGap + heartGap;
+const stagePerScale = badgeSize + wordmarkHeight(wordmarkMaxWidth, true) + 2 * lineHeight + heartHeight;
+/**
+ * The largest art scale whose stage, centred above the overlay's bottom padding, ends clear of the hint:
+ * (height - padding + stage) / 2 <= height - hintBottom - hintFontSize - hintClearance.
+ */
+const fitScale = (height: number) => {
+  const room = height + overlayPaddingBottom - 2 * (hintBottom + hintFontSize + hintClearance) - stageGaps;
+  const scale = room / stagePerScale;
+  // Below its 44 touch target the badge stops shrinking, so the rest of the stage shrinks instead.
+  return badgeSize * scale >= badgeMinTarget ? scale : (room - badgeMinTarget) / (stagePerScale - badgeSize);
+};
 const readinessTimeoutMs = 1000;
 const writeAt = 150;
 const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
@@ -98,7 +121,7 @@ function PixelHeart({ play, composed, reduced, scale }: { play: boolean; compose
       <Animated.View style={beating ? { transform: [{
         scale: beat.interpolate({ inputRange: [0, .08, .16, .26, .38, 1], outputRange: [1, 1.14, 1, 1.07, 1, 1] }),
       }] } : undefined}>
-        <Svg width={44 * scale} height={40 * scale} viewBox="0 0 11 10">
+        <Svg width={44 * scale} height={heartHeight * scale} viewBox="0 0 11 10">
           <Path fill="#f7768e" d="M1 1h3v1h1v1h1V2h1V1h3v1h1v3h-1v1h-1v1H8v1H7v1H4V8H3V7H2V6H1V5H0V2h1z" />
           <Rect x={2} y={2} width={1} height={1} fill="#ffb3c1" />
         </Svg>
@@ -129,8 +152,8 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion, backgroundMotion);
   const reduced = systemReduced || motion === 'off';
   const { width, height } = useWindowDimensions();
-  const artScale = Math.min(1, Math.max(.1, (width - 32) / copyWidth), height / 485);
-  const wordmarkWidth = Math.max(1, Math.min(width - 32, 400 * artScale));
+  const artScale = Math.min(1, Math.max(.1, (width - 32) / copyWidth), fitScale(height));
+  const wordmarkWidth = Math.max(1, Math.min(width - 32, wordmarkMaxWidth * artScale));
   const logoSize = badgeSize * artScale;
   const [laidOut, setLaidOut] = useState(false);
   const [badgeSettled, setBadgeSettled] = useState(false);
@@ -179,6 +202,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
     entrance.setValue(0);
     const appear = timing(entrance, 1, 350, 0, Easing.out(Easing.cubic));
     appear.start();
+    const stopMusic = playIntroMusic();
     const timers = [
       ...keyTimes.map((time, i) => setTimeout(() => {
         if (time === landedAt) setKeyLandedAt(Date.now());
@@ -192,6 +216,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
     return () => {
       timers.forEach(clearTimeout);
       appear.stop();
+      stopMusic();
       // The next play types the wordmark from its first key.
       setStep(0);
     };
@@ -233,7 +258,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
         <View pointerEvents="none" accessible accessibilityLabel="Osdy Code Go" style={styles.wordmark}>
           <View {...decorative}>
             <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
-              go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'}
+              go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'} stacked
               cursorMode={reduced || landed ? 'hold' : 'typing'} />
           </View>
         </View>
@@ -241,14 +266,14 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
           <View style={styles.tagline}>
             {tagline.map((line, i) => (
               <RiseLine key={line} text={line} delay={taglineAt + i * lineStagger}
-                play={play} composed={composed} width={copyWidth * artScale} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
+                play={play} composed={composed} width={copyWidth * artScale} fontSize={22 * artScale} lineHeight={lineHeight * artScale} />
             ))}
           </View>
           <PixelHeart play={play} composed={composed} reduced={reduced} scale={artScale} />
         </View>
         {!reduced && <View pointerEvents="none" {...decorative} style={StyleSheet.absoluteFill}>
           {play && keyTimes.map((time, i) => {
-            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth);
+            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth, true);
             return <BrandParticle key={time} index={i} x={(width - wordmarkWidth) / 2 + cursor.x}
               y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={copyWidth * artScale / 122} delay={time} />;
           })}
@@ -260,15 +285,15 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
 }
 
 const styles = themedStyles(() => ({
-  overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, zIndex: 1, justifyContent: 'center', paddingBottom: 40 },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, zIndex: 1, justifyContent: 'center', paddingBottom: overlayPaddingBottom },
   stage: { alignItems: 'center' },
   wordmark: { marginTop: wordmarkGap },
-  finale: { alignItems: 'center', marginTop: 26 },
-  tagline: { marginTop: 6 },
+  finale: { alignItems: 'center', marginTop: finaleGap },
+  tagline: { marginTop: taglineGap },
   line: { flexDirection: 'row', justifyContent: 'center' },
   copy: { color: colors.fg, ...font.extrabold, includeFontPadding: false },
   composedCopy: { flex: 1, textAlign: 'center' },
-  heart: { marginTop: 14 },
-  hint: { position: 'absolute', bottom: 34, left: 0, right: 0 },
-  hintText: { ...font.regular, color: colors.muted, fontSize: 13, textAlign: 'center' },
+  heart: { marginTop: heartGap },
+  hint: { position: 'absolute', bottom: hintBottom, left: 0, right: 0 },
+  hintText: { ...font.regular, color: colors.muted, fontSize: hintFontSize, textAlign: 'center' },
 }));

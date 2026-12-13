@@ -54,15 +54,19 @@ function haptic(kind: FeedbackKind): Promise<void> | undefined {
 let audioMode: Promise<boolean> | undefined;
 const players = new Map<SoundKind, AudioPlayer>();
 
-function playSound(kind: SoundKind) {
-  const Audio = require('expo-audio') as typeof import('expo-audio');
-  // UI sounds mix with the user's music and stay quiet when the phone is in silent mode.
-  const mode = audioMode ??= Audio.setAudioModeAsync({
+// UI sounds mix with the user's music and stay quiet when the phone is in silent mode.
+function audioSession(Audio: typeof import('expo-audio')): Promise<boolean> {
+  return audioMode ??= Audio.setAudioModeAsync({
     playsInSilentMode: false, interruptionMode: 'mixWithOthers', shouldPlayInBackground: false,
   }).then(() => true, () => {
     audioMode = undefined;
     return false;
   });
+}
+
+function playSound(kind: SoundKind) {
+  const Audio = require('expo-audio') as typeof import('expo-audio');
+  const mode = audioSession(Audio);
   let player = players.get(kind);
   if (!player) {
     player = Audio.createAudioPlayer(sounds[kind]);
@@ -76,6 +80,45 @@ function playSound(kind: SoundKind) {
     await ready.seekTo(0);
     if (feedbackPreferences().sound) ready.play();
   }).catch(() => {});
+}
+
+/**
+ * Starts the intro music once, in the same session as the cues and only while Sounds is on; no haptics.
+ * Returns the cleanup for skip, end and unmount: it stops the music, releases its player and
+ * keeps a still-pending setup from playing late. Never throws.
+ */
+export function playIntroMusic(): () => void {
+  let stopped = false;
+  let player: AudioPlayer | undefined;
+  const stop = () => {
+    stopped = true;
+    const done = player;
+    player = undefined;
+    // remove() only frees the player; the native sound keeps going unless it is paused first.
+    try {
+      done?.pause();
+    } catch {
+      // Already stopped by the platform.
+    }
+    try {
+      done?.remove();
+    } catch {
+      // Already released by the platform.
+    }
+  };
+  if (!feedbackPreferences().sound) return stop;
+  try {
+    const Audio = require('expo-audio') as typeof import('expo-audio');
+    const mode = audioSession(Audio);
+    const intro = Audio.createAudioPlayer(require('../../assets/sounds/intro.wav'));
+    player = intro;
+    void mode.then((assured) => {
+      if (assured && !stopped && feedbackPreferences().sound) intro.play();
+    }).catch(() => {});
+  } catch {
+    // No audio on this device or build.
+  }
+  return stop;
 }
 
 /** Plays the sound and haptic for an app moment on the channels that are on. Never throws, never waits. */

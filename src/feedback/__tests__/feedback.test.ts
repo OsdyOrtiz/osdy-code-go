@@ -14,7 +14,17 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success', Error: 'error' },
 }));
 jest.mock('expo-audio', () => ({
-  createAudioPlayer: jest.fn(() => ({ play: jest.fn(), seekTo: jest.fn(() => Promise.resolve()) })),
+  // Like the native player: play and pause drive `playing`; remove only frees memory and does not stop the sound.
+  createAudioPlayer: jest.fn(() => {
+    const player = {
+      playing: false,
+      play: jest.fn(() => { player.playing = true; }),
+      pause: jest.fn(() => { player.playing = false; }),
+      remove: jest.fn(),
+      seekTo: jest.fn(() => Promise.resolve()),
+    };
+    return player;
+  }),
   setAudioModeAsync: jest.fn(() => Promise.resolve()),
 }));
 
@@ -256,6 +266,108 @@ test('no sound plays while silent mode cannot be assured; the next moment tries 
   await flush();
   expect(audio.setAudioModeAsync).toHaveBeenCalledTimes(2);
   expect(player.play).toHaveBeenCalledTimes(1);
+});
+
+test('the intro music is a mono 16-bit PCM WAV at 22050 Hz lasting exactly the 4.6 s intro', () => {
+  const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => WavBytes }>('fs');
+  const wav = readFileSync(`${__dirname}/../../../assets/sounds/intro.wav`);
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+  expect(wav.readUInt16LE(20)).toBe(1); // PCM
+  expect(wav.readUInt16LE(22)).toBe(1); // mono
+  expect(wav.readUInt32LE(24)).toBe(22050);
+  expect(wav.readUInt16LE(34)).toBe(16);
+  expect(wav.toString('ascii', 36, 40)).toBe('data');
+  expect(wav.readUInt32LE(40) / wav.readUInt32LE(28)).toBe(4.6); // seconds
+});
+
+test('with sound off the intro music loads nothing and its cleanup is safe', async () => {
+  const { app, audio, haptics: calls } = coldStart({ feedbackSound: 'off', feedbackHaptics: 'on' });
+  const stop = app.playIntroMusic();
+  await flush();
+  expect(() => { stop(); stop(); }).not.toThrow();
+  expect(audio.createAudioPlayer).not.toHaveBeenCalled();
+  expect(audio.setAudioModeAsync).not.toHaveBeenCalled();
+  expect(calls()).toHaveLength(0);
+});
+
+test('with sound on the intro music plays once in the cue session, without haptics, and cleanup releases it', async () => {
+  const { app, audio, haptics: calls } = coldStart({ feedbackSound: 'on', feedbackHaptics: 'on' });
+  const stop = app.playIntroMusic();
+  await flush();
+  expect(audio.setAudioModeAsync).toHaveBeenCalledTimes(1);
+  expect(audio.setAudioModeAsync).toHaveBeenCalledWith({
+    playsInSilentMode: false, interruptionMode: 'mixWithOthers', shouldPlayInBackground: false,
+  });
+  expect(audio.createAudioPlayer).toHaveBeenCalledTimes(1);
+  expect(audio.createAudioPlayer.mock.calls[0][0]).toBeDefined();
+  const player = audio.createAudioPlayer.mock.results[0].value;
+  expect(player.play).toHaveBeenCalledTimes(1);
+  expect(player.playing).toBe(true);
+  expect(calls()).toHaveLength(0);
+  stop();
+  stop();
+  expect(player.playing).toBe(false);
+  expect(player.pause).toHaveBeenCalledTimes(1);
+  expect(player.remove).toHaveBeenCalledTimes(1);
+  expect(player.pause.mock.invocationCallOrder[0]).toBeLessThan(player.remove.mock.invocationCallOrder[0]);
+  // Later cues share the session and keep their own players.
+  app.feedback('send');
+  await flush();
+  expect(audio.setAudioModeAsync).toHaveBeenCalledTimes(1);
+  expect(audio.createAudioPlayer).toHaveBeenCalledTimes(2);
+  expect(player.play).toHaveBeenCalledTimes(1);
+});
+
+test('skipping the intro while the audio session is still being set up never plays late', async () => {
+  const { app, audio } = coldStart({ feedbackSound: 'on', feedbackHaptics: 'off' });
+  let ready!: () => void;
+  audio.setAudioModeAsync.mockImplementationOnce(() => new Promise<void>((done) => { ready = done; }));
+  const stop = app.playIntroMusic();
+  await flush();
+  stop();
+  ready();
+  await flush();
+  const player = audio.createAudioPlayer.mock.results[0].value;
+  expect(player.play).not.toHaveBeenCalled();
+  expect(player.playing).toBe(false);
+  expect(player.remove).toHaveBeenCalledTimes(1);
+});
+
+test('a failing pause still releases the intro player and never throws', async () => {
+  const { app, audio } = coldStart({ feedbackSound: 'on', feedbackHaptics: 'off' });
+  const stop = app.playIntroMusic();
+  await flush();
+  const player = audio.createAudioPlayer.mock.results[0].value;
+  player.pause.mockImplementationOnce(() => { throw new Error('gone'); });
+  expect(() => stop()).not.toThrow();
+  expect(player.remove).toHaveBeenCalledTimes(1);
+});
+
+test('turning Sounds off while the intro session is set up keeps the music silent', async () => {
+  const { app, audio } = coldStart({ feedbackSound: 'on', feedbackHaptics: 'off' });
+  let ready!: () => void;
+  audio.setAudioModeAsync.mockImplementationOnce(() => new Promise<void>((done) => { ready = done; }));
+  app.playIntroMusic();
+  await flush();
+  app.setFeedbackPreference('sound', false);
+  ready();
+  await flush();
+  expect(audio.createAudioPlayer.mock.results[0].value.play).not.toHaveBeenCalled();
+});
+
+test('no intro music plays while silent mode cannot be assured, and nothing throws', async () => {
+  const { app, audio } = coldStart({ feedbackSound: 'on', feedbackHaptics: 'off' });
+  audio.setAudioModeAsync.mockRejectedValueOnce(new Error('no session'));
+  const stop = app.playIntroMusic();
+  await flush();
+  expect(audio.createAudioPlayer.mock.results[0].value.play).not.toHaveBeenCalled();
+  expect(() => stop()).not.toThrow();
+  audio.createAudioPlayer.mockImplementationOnce(() => { throw new Error('no audio'); });
+  let failed!: () => void;
+  expect(() => { failed = app.playIntroMusic(); }).not.toThrow();
+  await flush();
+  expect(() => failed()).not.toThrow();
 });
 
 test('never throws or rejects when the native modules fail', async () => {
