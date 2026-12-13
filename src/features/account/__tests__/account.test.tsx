@@ -9,6 +9,7 @@ import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage, strings } from '../../../strings';
 import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
 import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
+import { themeCatalog } from '../../../ui/themeCatalog';
 import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
@@ -245,24 +246,83 @@ test('a malformed accounts feed drops the frame and keeps the last one', async (
   expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
 });
 
-test('Temas lists the desktop themes as dark and light radios and applies the pressed one', async () => {
+const originalNames = [
+  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
+  'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
+  'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
+];
+const classicNames = [
+  'Dracula', 'Nord', 'Tokyo Night', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
+  'Solarized Dark', 'Rosé Pine', 'Kanagawa', 'Everforest', 'Monokai', 'Ayu Dark', 'Night Owl', 'GitHub Dark',
+  'Material', "Synthwave '84", 'GitHub Light', 'Catppuccin Latte',
+];
+const themeGroups = () => find('View').filter(({ props }) => props.accessibilityRole === 'radiogroup');
+const themeNamesIn = (group: ReturnType<typeof themeGroups>[number]) => group.queryAll((node) =>
+  node.props.accessibilityRole === 'radio').map(({ props }) => props.accessibilityLabel);
+
+test.each([
+  ['es', 'Temas', 'Animaciones del fondo', 'Originales de Osdy Code', 'Clásicos', 'Claro', 'Oscuro'],
+  ['en', 'Themes', 'Background animations', 'Osdy Code originals', 'Classics', 'Light', 'Dark'],
+] as const)('%s theme picker shows originals then classics with light/dark marks',
+  async (locale, picker, motion, originals, classics, light, dark) => {
+    setLanguage(locale);
+    render();
+    await press(picker);
+    expect(find('Text').filter(({ props }) => props.accessibilityRole === 'header')
+      .map(({ children }) => children.join(''))).toEqual([picker, motion, originals, classics]);
+    expect(themeGroups().map(({ props }) => props.accessibilityLabel)).toEqual([originals, classics]);
+    for (const { name, light: isLight } of themeCatalog) {
+      const radio = control(name);
+      const tone = isLight ? light : dark;
+      expect(radio.props.accessibilityValue).toEqual({ text: tone });
+      expect(radio.queryAll((node) => node.type === 'Text').map(({ children }) => children.join(''))).toContain(tone);
+    }
+  });
+
+test('the two theme groups contain all S15 originals and classics in catalog order', async () => {
+  render();
+  await press('Temas');
+  expect(themeGroups().map(themeNamesIn)).toEqual([originalNames, classicNames]);
+});
+
+test('the originals and classics cover the catalog once, keeping previews and touch targets', async () => {
+  render();
+  await press('Temas');
+  expect(texts()).toContain('Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.');
+  expect(texts()).not.toContain('Cuentas Osdy');
+  const names = themeGroups().filter(({ props }) => ['Originales de Osdy Code', 'Clásicos'].includes(props.accessibilityLabel))
+    .flatMap(themeNamesIn);
+  expect(names).toHaveLength(find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio').length);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.sort()).toEqual(themeCatalog.map(({ name }) => name).sort());
+  for (const { name, palette } of themes) {
+    const radio = control(name);
+    expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+    expect(radio.queryAll(({ type, props }) => type === 'View' && props.accessible === false &&
+      props.style?.[1]?.backgroundColor === palette.bg && props.style?.[1]?.borderColor === palette.border)).toHaveLength(1);
+  }
+});
+
+test('selecting a theme from either group applies it, saves it, and keeps Settings on Temas', async () => {
   try {
     render();
     await press('Temas');
-    expect(texts()).toEqual(expect.arrayContaining(['Oscuros', 'Claros',
-      'Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.']));
-    expect(texts()).not.toContain('Cuentas Osdy');
-    const radios = find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio');
-    expect(radios.map(({ props }) => props.accessibilityLabel)).toEqual([
-      ...themes.filter(({ light }) => !light), ...themes.filter(({ light }) => light)].map(({ name }) => name));
-    expect(radios).toHaveLength(37);
-    for (const radio of radios) expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
-    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: true, checked: true });
+    const selectedGroup = (name: string) => themeGroups().find((group) => group.queryAll(({ props }) =>
+      props.accessibilityRole === 'radio' && props.accessibilityLabel === name && props.accessibilityState.selected).length > 0)
+      ?.props.accessibilityLabel;
+    expect(control(DEFAULT_THEME).props.accessibilityState).toEqual({ selected: true, checked: true });
+    await press('Studio Light');
+    expect(currentTheme().name).toBe('Studio Light');
+    expect(control('Studio Light').props.accessibilityState).toEqual({ selected: true, checked: true });
+    expect(control(DEFAULT_THEME).props.accessibilityState).toEqual({ selected: false, checked: false });
+    expect(setItemAsync).toHaveBeenLastCalledWith('theme', 'Studio Light');
+    const original = selectedGroup('Studio Light');
     await press('Dracula');
     expect(currentTheme().name).toBe('Dracula');
     expect(control('Dracula').props.accessibilityState).toEqual({ selected: true, checked: true });
-    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: false, checked: false });
+    expect(control('Studio Light').props.accessibilityState).toEqual({ selected: false, checked: false });
     expect(setItemAsync).toHaveBeenLastCalledWith('theme', 'Dracula');
+    expect([original, selectedGroup('Dracula')]).toEqual(['Originales de Osdy Code', 'Clásicos']);
     // The theme change remounts the app: Ajustes reopens on Temas once, then a fresh visit starts on the list.
     act(() => root.unmount());
     root = createRoot({ textComponentTypes: ['Text'] });
@@ -297,7 +357,7 @@ test('Temas shows the background animations as a four-step bar above the theme g
   expect(texts()).toEqual(expect.arrayContaining(['Apagadas', 'Lentas', 'Rápidas']));
   // The current level above the bar and under it.
   expect(texts().filter((text) => text === 'Normales')).toHaveLength(2);
-  expect(texts().indexOf('Animaciones del fondo')).toBeLessThan(texts().indexOf('Oscuros'));
+  expect(texts().indexOf('Animaciones del fondo')).toBeLessThan(texts().indexOf('Originales de Osdy Code'));
   for (const step of ['Apagadas', 'Lentas', 'Normales', 'Rápidas']) {
     expect(control(step).props.style[0].height).toBeGreaterThanOrEqual(44);
   }
@@ -365,7 +425,8 @@ test('Ajustes lists preferences, including Osdy Pal, without making desktop requ
     ['Osdy Pal', 'Cambia el Pal elegido en tu escritorio.'], ['Acerca de', 'Información del proyecto']]);
   for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
   expect(texts()).toEqual(expect.arrayContaining(['Preferencias', 'Español']));
-  for (const absent of ['Cuentas y modelos', 'Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo', 'Osdy Code Go']) {
+  for (const absent of ['Cuentas y modelos', 'Cuentas Osdy', 'Personal', 'Originales de Osdy Code', 'Clásicos',
+    'Animaciones del fondo', 'Osdy Code Go']) {
     expect(texts()).not.toContain(absent);
   }
   expect(request).not.toHaveBeenCalled();
@@ -533,7 +594,9 @@ test('titles and labels drawn on the backdrop keep a strong shadow', async () =>
   expect(style('Ajustes')).toMatchObject(halo);
   expect(style('Preferencias')).toMatchObject({ ...halo, color: '#9096bc' });
   await press('Temas');
-  for (const label of ['Temas', 'Animaciones del fondo', 'Oscuros']) expect(style(label)).toMatchObject(halo);
+  for (const label of ['Temas', 'Animaciones del fondo', 'Originales de Osdy Code', 'Clásicos']) {
+    expect(style(label)).toMatchObject(halo);
+  }
 });
 
 test('a setting opens on its own screen; the back button returns to the list', async () => {

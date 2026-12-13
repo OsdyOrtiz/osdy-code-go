@@ -12,7 +12,7 @@ import { backgroundMotion, setBackgroundMotion, subscribeBackgroundMotion } from
 import { Spinner } from '../../ui/Spinner';
 import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
   type Theme } from '../../ui/theme';
-import { themeCatalog } from '../../ui/themeCatalog';
+import { originalThemeNames, themeCatalog } from '../../ui/themeCatalog';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { palCopy } from '../pal/copy';
@@ -247,6 +247,10 @@ function LanguageSection() {
 }
 
 const infoOf = new Map(themeCatalog.map((source) => [source.name, source.info]));
+const themeSections = [
+  { id: 'originals', icon: 'sparkles', entries: themes.filter(({ name }) => originalThemeNames.has(name)) },
+  { id: 'classics', icon: 'grid', entries: themes.filter(({ name }) => !originalThemeNames.has(name)) },
+] as const;
 
 function ThemesSection({ reduced }: { reduced: boolean }) {
   const t = accountCopy();
@@ -260,20 +264,29 @@ function ThemesSection({ reduced }: { reduced: boolean }) {
       <MotionBar value={motion} onChange={setBackgroundMotion} reduced={reduced} />
     </View>
     <Text style={[styles.note, styles.onBackdrop]}>{t.themeHint}</Text>
-    {([false, true] as const).map((light) => {
-      const group = t.themeGroups[light ? 'light' : 'dark'];
-      return <View key={group} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
-        <SectionTitle title={group} />
+    {themeSections.map(({ id, icon, entries }) => {
+      const group = t.themeGroups[id];
+      return <View key={id} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
+        <View style={styles.themeGroupHeader}>
+          <View accessible={false} style={styles.themeGroupIcon}>
+            <Icon name={icon} size={14} color={colors.accent} />
+          </View>
+          <Text accessibilityRole="header" style={[styles.label, styles.onBackdrop]}>{group}</Text>
+        </View>
         <View style={styles.grid}>
-          {themes.filter((theme) => theme.light === light).map(({ name, palette }) => {
+          {entries.map(({ name, light, palette }) => {
             const selected = active.name === name;
+            const tone = t.themeTone[light ? 'light' : 'dark'];
             return <View key={name} style={cell}>
-              <Pressable accessibilityRole="radio" accessibilityLabel={name}
+              <Pressable accessibilityRole="radio" accessibilityLabel={name} accessibilityValue={{ text: tone }}
                 accessibilityState={{ selected, checked: selected }} onPress={() => setTheme(name)}
                 style={({ pressed }) => [styles.themeTile, selected && styles.themeSelected, pressed && styles.pressed]}>
                 <ThemePreview palette={palette} info={infoOf.get(name) ?? palette.brand} />
                 <View style={styles.themeName}>
-                  <Text numberOfLines={2} style={[styles.themeLabel, styles.grow]}>{name}</Text>
+                  <View style={styles.grow}>
+                    <Text numberOfLines={2} style={styles.themeLabel}>{name}</Text>
+                    <Text style={styles.themeTone}>{tone}</Text>
+                  </View>
                   {selected && <Icon name="check" size={16} color={colors.accent} />}
                 </View>
               </Pressable>
@@ -341,6 +354,10 @@ const styles = themedStyles(() => ({
   tileActive: { borderWidth: 1, borderColor: colors.accent },
   code: { color: colors.muted, fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.5 },
   codeActive: { color: colors.accent },
+  themeGroupHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm,
+    paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  themeGroupIcon: { width: 24, height: 24, borderRadius: radii.well, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.raised },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -spacing.xs },
   cell: { width: '50%', padding: spacing.xs },
   cellWide: { width: '33.333%', padding: spacing.xs },
@@ -349,6 +366,7 @@ const styles = themedStyles(() => ({
   themeSelected: { borderColor: colors.accent, backgroundColor: colors.raised },
   themeName: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: 2, minHeight: 20 },
   themeLabel: { color: colors.fg, fontSize: typeSize.small, ...font.semibold },
+  themeTone: { color: colors.muted, fontSize: typeSize.caption, ...font.medium },
   preview: { height: 68, overflow: 'hidden', borderRadius: radii.well, borderWidth: 1 },
   previewBar: { height: 13, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: spacing.sm },
   previewDot: { width: 5, height: 5, borderRadius: 3 },
