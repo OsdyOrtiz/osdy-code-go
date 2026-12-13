@@ -1,3 +1,4 @@
+import { SvgXml } from 'react-native-svg';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +9,7 @@ import { strings } from '../strings';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { workspaceBadge } from './workspaceBadge';
 import { timing } from '../ui/brand/motion';
 import { Touch } from '../ui/Touch';
 import { colors, font, radii, spacing, themed, themedStyles } from '../ui/theme';
@@ -250,6 +252,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
             !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : strings.noMatchingTabs}</Text>
         )}
         {connected && visible.map(({ workspace, index, tabs }) => {
+          const badge = workspaceBadge(workspace.badge);
           const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
           const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
           const pendingHere = mine && !!newSession?.pending;
@@ -262,8 +265,9 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                     setExpanded((previous) => ({ ...previous, [workspace.id]: !open }));
                     if (!open) onSelectWorkspace(workspace.id);
                   }}>
-                  <View style={[styles.avatar, { backgroundColor: avatarColors[index % avatarColors.length] }]}>
-                    <Text style={styles.avatarLetter}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>
+                  <View style={[styles.avatar, { backgroundColor: badge.color ?? avatarColors[index % avatarColors.length] }]}>
+                    {badge.xml ? <SvgXml xml={badge.xml} width={16} height={16} color={colors.onAccent} /> :
+                      <Text style={styles.avatarLetter}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>}
                   </View>
                   <Text numberOfLines={1} style={[styles.title, styles.flex]}>{workspace.name}</Text>
                   <Text style={styles.count}>{workspace.tabs.length}</Text>

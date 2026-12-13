@@ -119,9 +119,17 @@ export function DesktopScreen({
     return () => { active = false; };
   }, [desktopId]);
 
-  useEffect(() => {
+  // Each subscription starts without the previous one's inventory or failure.
+  const subscription = { connection, generation, listen, status };
+  const [subscribed, setSubscribed] = useState(subscription);
+  if (subscribed.connection !== connection || subscribed.generation !== generation ||
+    subscribed.listen !== listen || subscribed.status !== status) {
+    setSubscribed(subscription);
     setInventory(undefined);
     setLoadFailed(false);
+  }
+
+  useEffect(() => {
     if (status !== 'connected') return;
 
     let active = true;

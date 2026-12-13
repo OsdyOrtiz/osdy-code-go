@@ -1,3 +1,4 @@
+import { expo } from '../../../../app.json';
 import type { Surface } from '../../../protocol';
 import type { EventOutcome } from '../events';
 import {
@@ -53,6 +54,7 @@ test('initialize, then initialized, then the tool input and result with spec.dat
   receive({ id: 1, method: 'ui/initialize', params: {} });
   expect(posted).toHaveLength(1);
   expect(posted[0].id).toBe(1);
+  expect(posted[0].result).toMatchObject({ hostInfo: { name: 'osdy-code-go', version: expo.version } });
   const result = posted[0].result as { hostContext: unknown; hostCapabilities: { sandbox: unknown } };
   expect(result.hostContext).toEqual({ theme: 'dark' });
   expect(result.hostCapabilities.sandbox).toEqual({ csp: {} });

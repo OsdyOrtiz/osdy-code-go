@@ -43,7 +43,8 @@ function control(data: string): string {
 /** The caller must authorize entry before mounting this screen. */
 export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupported }: Props) {
   const web = useRef<WebView<object> | null>(null);
-  const page = useMemo(() => ({ ready: false, size: undefined as TerminalSize | undefined }), [terminalId]);
+  // The ready page of a terminal (its WebView remounts per terminalId), with its last reported size.
+  const page = useRef<{ terminalId: string; size?: TerminalSize }>(undefined);
   const active = useRef<{ connection: Connection; terminalId: string; session: TerminalSession } | null>(null);
   const ctrl = useRef(false);
   const [ctrlSelected, selectCtrl] = useState(false);
@@ -60,8 +61,8 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
     selectCtrl(selected);
   }, []);
   const send = useCallback((message: Parameters<typeof injectTerminalMessage>[0]) => {
-    if (page.ready) web.current?.injectJavaScript(injectTerminalMessage(message));
-  }, [page]);
+    if (page.current?.terminalId === terminalId) web.current?.injectJavaScript(injectTerminalMessage(message));
+  }, [terminalId]);
   const sendTheme = useCallback(() => {
     send({ kind: 'theme', theme: terminalTheme(theme, motionSpeed[motion]) });
   }, [motion, send, theme]);
@@ -79,12 +80,13 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
       if (next.kind !== 'attached') setCtrl(false);
     });
     active.current = { connection, terminalId, session };
-    if (page.size) session.resize(page.size);
+    const size = page.current?.terminalId === terminalId ? page.current.size : undefined;
+    if (size) session.resize(size);
     return () => {
       active.current = null;
       session.dispose();
     };
-  }, [connection, terminalId, page, send, setCtrl, onUnsupported]);
+  }, [connection, terminalId, send, setCtrl, onUnsupported]);
 
   function sendInput(data: string) {
     const input = ctrl.current ? control(data) : data;
@@ -96,13 +98,15 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
     const current = active.current;
     if (!current || current.connection !== connection || current.terminalId !== terminalId) return;
     const message = readTerminalMessage(nativeEvent.data);
+    const ready = page.current?.terminalId === terminalId;
     if (message?.kind === 'ready') {
-      page.ready = true;
+      if (!ready) page.current = { terminalId };
       sendTheme();
-    } else if (page.ready && message?.kind === 'size') {
-      page.size = { cols: message.cols, rows: message.rows };
-      current.session.resize(page.size);
-    } else if (page.ready && message?.kind === 'data') sendInput(message.data);
+    } else if (ready && message?.kind === 'size') {
+      const size = { cols: message.cols, rows: message.rows };
+      page.current = { terminalId, size };
+      current.session.resize(size);
+    } else if (ready && message?.kind === 'data') sendInput(message.data);
   }
 
   const attached = state.kind === 'attached';

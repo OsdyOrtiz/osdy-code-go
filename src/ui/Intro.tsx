@@ -75,10 +75,13 @@ function PixelHeart({ play, composed, reduced, scale }: { play: boolean; compose
   useEffect(() => {
     if (!play) return;
     drop.setValue(0);
-    setLanded(false);
     const motion = timing(drop, 1, 450, heartAt, spring);
     motion.start(({ finished }) => { if (finished) setLanded(true); });
-    return () => motion.stop();
+    return () => {
+      motion.stop();
+      // The next play drops the heart again before it beats.
+      setLanded(false);
+    };
   }, [drop, play]);
   useEffect(() => {
     if (!beating) return;
@@ -136,7 +139,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const ready = (laidOut && badgeSettled && fontsLoaded) || readinessTimedOut;
   const [phase, setPhase] = useState<'playing' | 'waiting' | 'done'>('playing');
   const [step, setStep] = useState(0);
-  const keyLandedAt = useRef(0);
+  const [keyLandedAt, setKeyLandedAt] = useState(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
   const splashHidden = useRef(false);
@@ -173,13 +176,12 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const play = ready && phase === 'playing' && !reduced;
   useEffect(() => {
     if (!play) return;
-    setStep(0);
     entrance.setValue(0);
     const appear = timing(entrance, 1, 350, 0, Easing.out(Easing.cubic));
     appear.start();
     const timers = [
       ...keyTimes.map((time, i) => setTimeout(() => {
-        if (time === landedAt) keyLandedAt.current = Date.now();
+        if (time === landedAt) setKeyLandedAt(Date.now());
         // Each key's sound shares its timer with the glyph and the paw-and-note particle delayed to the same time.
         feedback('key');
         setStep(i + 1);
@@ -190,6 +192,8 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
     return () => {
       timers.forEach(clearTimeout);
       appear.stop();
+      // The next play types the wordmark from its first key.
+      setStep(0);
     };
   }, [entrance, play]);
 
@@ -222,7 +226,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
         onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />
       <View style={styles.stage} pointerEvents="box-none">
         <InteractiveBadge size={logoSize} language={language} onLoadEnd={() => setBadgeSettled(true)} staticArt={reduced}
-          landingAt={play ? landedAt : undefined} landedOn={landed ? keyLandedAt.current : undefined}
+          landingAt={play ? landedAt : undefined} landedOn={landed ? keyLandedAt : undefined}
           artStyle={finalWordmark ? undefined : { opacity: entrance, transform: [{
             scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [.9, 1] }),
           }] }} />

@@ -88,7 +88,7 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'View', SafeAreaView: 'View',
   useSafeAreaInsets: () => ({ bottom: 12 }) }));
-jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse',
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', SvgXml: 'SvgXml', Path: 'Path', Ellipse: 'Ellipse',
   Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Stop: 'Stop' }));
 jest.mock('../../ui/brand/Badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
@@ -1773,6 +1773,40 @@ test('without enrolled biometrics the phone does not prompt or open a terminal',
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
     expect(texts()).toContain('Configura la huella digital o el reconocimiento facial en este teléfono para usar terminales.');
+  });
+});
+
+test('workspace badges follow inventory changes independently in the chip and drawer', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    const update = (badge: { color?: string; icon?: string }) => act(async () => desktop.onmessage?.({
+      data: JSON.stringify({ event: 'agents_changed', data: { workspaces: [
+        { ...terminalWorkspace, name: 'Proyecto', badge },
+        { id: 'two', root: '/two', name: 'Otro', tabs: [], badge: { color: '#007744', icon: 'star' } },
+      ] } }),
+    }));
+    const icons = () => nodes('SvgXml').map(node => node.props.xml);
+    const backgrounds = () => nodes('View').map(({ props }) => props.style?.[1]?.backgroundColor);
+    await update({ color: '#123ABC', icon: 'rocket' });
+    expect(nodes('SvgXml')[0]?.props.color).toBe('#123ABC');
+    const rocket = icons()[0];
+    expect(rocket).toContain('M12 15v5');
+    await act(async () => press(strings.switchWorkspace));
+    const star = icons().at(-1);
+    expect(star).not.toBe(rocket);
+    expect(icons().slice(-2)).toEqual([rocket, star]);
+    expect(backgrounds()).toEqual(expect.arrayContaining(['#123ABC', '#007744']));
+    await update({ color: '#FFC000', icon: 'rocket' });
+    expect(icons().slice(-2)).toEqual([rocket, star]);
+    expect(backgrounds()).toEqual(expect.arrayContaining(['#FFC000', '#007744']));
+    await update({ color: '#FFC000', icon: 'star' });
+    expect(icons().slice(-2)).toEqual([star, star]);
+    expect(backgrounds()).toEqual(expect.arrayContaining(['#FFC000', '#007744']));
+    await update({ color: '#FFC000' });
+    expect(texts()).toContain('P');
+    expect(backgrounds()).toContain('#FFC000');
+    await update({ icon: 'rocket' });
+    expect(icons().slice(-2)).toEqual([rocket, star]);
+    expect(backgrounds()).not.toContain('#FFC000');
   });
 });
 

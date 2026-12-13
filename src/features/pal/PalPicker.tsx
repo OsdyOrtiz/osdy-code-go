@@ -35,11 +35,15 @@ export function PalPicker({ connection, generation }: { connection: Connection; 
   const [operation, setOperation] = useState<Operation | null>({});
   const [failure, setFailure] = useState<Failure>();
   const selecting = !!operation && 'palId' in operation;
+  // A new operation clears the last one's failure.
+  function start(next: Operation) {
+    setFailure(undefined);
+    setOperation(next);
+  }
 
   useEffect(() => {
     if (!operation) return;
     let active = true;
-    setFailure(undefined);
     async function apply(action: Operation) {
       try {
         if ('palId' in action) {
@@ -87,7 +91,7 @@ export function PalPicker({ connection, generation }: { connection: Connection; 
         const selected = catalog.selectedId === pal.id;
         return <Pressable key={pal.id} accessibilityRole="radio" accessibilityLabel={pal.name}
           accessibilityState={{ selected, checked: selected, disabled: !!operation }} disabled={!!operation}
-          onPress={() => { if (!selected) setOperation({ palId: pal.id }); }}
+          onPress={() => { if (!selected) start({ palId: pal.id }); }}
           style={({ pressed }) => [styles.row, selected && styles.selected, pressed && styles.pressed]}>
           <View style={styles.preview}>
             <PalPreview connection={connection} preview={pal.preview} size={44}
@@ -103,7 +107,7 @@ export function PalPicker({ connection, generation }: { connection: Connection; 
     </View>
     {catalog?.nextCursor !== undefined && <Pressable accessibilityRole="button" accessibilityLabel={t.more}
       accessibilityState={{ disabled: !!operation }} disabled={!!operation}
-      onPress={() => setOperation({ cursor: catalog.nextCursor })}
+      onPress={() => start({ cursor: catalog.nextCursor })}
       style={({ pressed }) => [styles.more, pressed && styles.pressed]}>
       <Text style={styles.moreLabel}>{t.more}</Text>
       <Icon name="down" size={16} color={colors.accent} />

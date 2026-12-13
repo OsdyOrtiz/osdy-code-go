@@ -37,7 +37,6 @@ function PopulatedIsland({ tasks }: { tasks: readonly Todo[] }) {
     if (reducedMotion) {
       layout.setValue(toValue);
       visuals.setValue(toValue);
-      if (!expanded) setBodyMounted(false);
       return;
     }
 
@@ -72,7 +71,9 @@ function PopulatedIsland({ tasks }: { tasks: readonly Todo[] }) {
         accessibilityLabel={copy.count(done, total)}
         accessibilityState={{ expanded }}
         onPress={() => {
+          // Reduced motion collapses at once; otherwise the body unmounts when its closing animation ends.
           if (!expanded) setBodyMounted(true);
+          else if (reducedMotion) setBodyMounted(false);
           setExpanded(!expanded);
         }}
         style={styles.header}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, AppState, Easing } from 'react-native';
 
 const periods = [4600, 6800, 9200, 57000, 74000, 19000, 23000, 28000, 33000, 39000, 26000, 34000] as const;
@@ -19,8 +19,7 @@ export function shifted(progress: Animated.Value, phase: number) {
 
 /** Loops every clock while the app is active; `speed` divides the periods (1 = the original pace). */
 export function useSceneMotion(reduced: boolean, speed = 1) {
-  const ref = useRef<Animated.Value[] | null>(null);
-  const values = ref.current ?? (ref.current = periods.map(() => new Animated.Value(0)));
+  const [values] = useState(() => periods.map(() => new Animated.Value(0)));
 
   useEffect(() => {
     if (reduced) {

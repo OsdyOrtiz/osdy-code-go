@@ -93,15 +93,28 @@ export function AgentScreen({
   const list = useRef<FlatList<Item>>(null);
   const generation = connection.generation;
 
+  // A new connected subscription starts without the previous one's problem.
+  const subscription = { agentId, connection, generation, listen, status };
+  const [subscribed, setSubscribed] = useState(subscription);
+  if (subscribed.agentId !== agentId || subscribed.connection !== connection || subscribed.generation !== generation ||
+    subscribed.listen !== listen || subscribed.status !== status) {
+    setSubscribed(subscription);
+    if (status === 'connected') setProblem(undefined);
+  }
+  // When the newest inventory or transcript frame of this agent arrived (else the mount): a run starts at the frame that reports it.
+  const [frameAt, setFrameAt] = useState(Date.now);
+
   useEffect(() => {
     if (status !== 'connected') return;
-    setProblem(undefined);
 
     let active = true;
     let awaitingSnapshot = true;
     const unwatch = watchAgentFeedback(connection, listen);
     const unlisten = listen(connection, (frame) => {
-      if (!active || generation !== connection.generation || !isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
+      if (!active || generation !== connection.generation) return;
+      if (frame.event === 'agents_changed') setFrameAt(Date.now());
+      if (!isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
+      setFrameAt(Date.now());
       if (frame.event === 'snapshot') {
         awaitingSnapshot = false;
         setProblem(undefined);
@@ -162,7 +175,7 @@ export function AgentScreen({
   const working = running || answerStreaming(items);
   // When the current run started, for the working row's elapsed time.
   const [runningSince, setRunningSince] = useState<number>();
-  if (working && runningSince === undefined) setRunningSince(Date.now());
+  if (working && runningSince === undefined) setRunningSince(frameAt);
   if (!working && runningSince !== undefined) setRunningSince(undefined);
 
   const newestFirst = useMemo(() => items?.slice().reverse(), [items]);

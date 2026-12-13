@@ -142,12 +142,15 @@ test('the spinner only starts its animation when reduced motion is off', () => {
   jest.mocked(Animated.loop).mockReturnValue({ start, stop, reset: jest.fn() });
   jest.mocked(useRef).mockImplementation((current) => ({ current }));
   const setReducedMotion = jest.fn();
-  jest.mocked(useState).mockReturnValue([true, setReducedMotion]);
+  // useReducedMotion reads the flag; Spinner's lazy initializer creates its Animated.Value.
+  const motionState = (reduced: boolean) => (initial?: unknown): [unknown, jest.Mock] =>
+    typeof initial === 'function' ? [initial(), jest.fn()] : [reduced, setReducedMotion];
+  jest.mocked(useState).mockImplementation(motionState(true));
   Spinner({});
   jest.mocked(useEffect).mock.calls[1][0]();
   expect(Animated.loop).not.toHaveBeenCalled();
 
-  jest.mocked(useState).mockReturnValue([false, setReducedMotion]);
+  jest.mocked(useState).mockImplementation(motionState(false));
   Spinner({});
   const cleanup = jest.mocked(useEffect).mock.calls[3][0]();
   expect(start).toHaveBeenCalledTimes(1);

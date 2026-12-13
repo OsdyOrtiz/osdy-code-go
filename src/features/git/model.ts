@@ -195,10 +195,10 @@ export function useGitRead<T extends object>(session: GitSession, read: (cursor?
   const { revision, onOutdated } = session;
   const [state, setState] = useState<ReadState<T>>();
   const token = useRef<object>(null);
-  const load = useCallback((previous?: T, cursor?: string) => {
+  // Asks for a page. A new read or revision already shows as pending, so the effect only fetches.
+  const fetchPage = useCallback((previous?: T, cursor?: string) => {
     const current = {};
     token.current = current;
-    setState((old) => ({ read, revision, value: previous ?? (old?.read === read ? old.value : undefined), pending: true }));
     void (async () => {
       try {
         let value: T;
@@ -214,14 +214,19 @@ export function useGitRead<T extends object>(session: GitSession, read: (cursor?
         if (token.current !== current) return;
         const code = error instanceof RemoteError ? error.code : 'bad_response';
         if (code === 'unknown_method') onOutdated();
-        else setState((old) => ({ read, revision, value: previous ?? old?.value, error: code, pending: false }));
+        else setState((old) => ({ read, revision, value: previous ?? (old?.read === read ? old.value : undefined),
+          error: code, pending: false }));
       }
     })();
   }, [onOutdated, read, revision, merge]);
+  const load = useCallback((previous?: T, cursor?: string) => {
+    setState((old) => ({ read, revision, value: previous ?? (old?.read === read ? old.value : undefined), pending: true }));
+    fetchPage(previous, cursor);
+  }, [fetchPage, read, revision]);
   useLayoutEffect(() => {
-    load();
+    fetchPage();
     return () => { token.current = null; };
-  }, [load]);
+  }, [fetchPage]);
   const current = state?.read === read && state.revision === revision ? state : undefined;
   const value = state?.read === read ? state.value : undefined;
   const cursor = (current?.value as GitPage | undefined)?.nextCursor;

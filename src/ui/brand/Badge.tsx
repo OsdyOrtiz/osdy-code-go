@@ -145,12 +145,17 @@ export function Badge({ size = 30, onLoadEnd, landed = false, comet = false, win
     };
   }, [hop, landed, reduced]);
 
-  const [pressWink, setPressWink] = useState(false);
+  // A winkKey winks until its timer records it as finished; cleanup forgets it, so a new key or
+  // motion returning after reduced motion winks again.
+  const [unwinkedKey, setUnwinkedKey] = useState(0);
+  const pressWink = winkKey !== unwinkedKey;
   useEffect(() => {
     if (reduced || !winkKey) return;
-    setPressWink(true);
-    const unwink = setTimeout(() => setPressWink(false), 650);
-    return () => clearTimeout(unwink);
+    const unwink = setTimeout(() => setUnwinkedKey(winkKey), 650);
+    return () => {
+      clearTimeout(unwink);
+      setUnwinkedKey(0);
+    };
   }, [reduced, winkKey]);
 
   return (

@@ -152,7 +152,7 @@ export function AccountsSection({ accounts, notice: problem, actions }: {
 const settingIcons: Record<Setting, IconName> = {
   language: 'feather', themes: 'sparkles', pal: 'paw', about: 'info',
 };
-const settings = ['language', 'themes', 'pal', 'about'] as const;
+const settings = ['language', 'themes', 'pal'] as const;
 const feedbackIcons: Record<FeedbackChannel, IconName> = { sound: 'activity', haptics: 'zap' };
 const feedbackChannels = ['sound', 'haptics'] as const;
 
@@ -188,30 +188,33 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
     pal: pal.subtitle,
     about: t.aboutValue,
   };
+  const renderSetting = (setting: Setting, index = 0) => (
+    <Touch key={setting} accessibilityRole="button" accessibilityLabel={titles[setting]}
+      accessibilityValue={{ text: values[setting] }} onPress={() => onOpen(setting)}
+      style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
+      <View style={[styles.tile, styles.tileActive]}>
+        <Icon name={settingIcons[setting]} size={18} color={colors.accent} />
+      </View>
+      <View style={styles.grow}>
+        <Text style={styles.label}>{titles[setting]}</Text>
+        <Text numberOfLines={1} style={styles.note}>{values[setting]}</Text>
+      </View>
+      <Icon name="right" size={18} color={colors.faint} />
+    </Touch>
+  );
   return (
     <View style={styles.list}>
       <SectionTitle title={t.preferences} />
       <View style={styles.group}>
-        {settings.map((setting, index) => (
-          <Touch key={setting} accessibilityRole="button" accessibilityLabel={titles[setting]}
-            accessibilityValue={{ text: values[setting] }} onPress={() => onOpen(setting)}
-            style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
-            <View style={[styles.tile, styles.tileActive]}>
-              <Icon name={settingIcons[setting]} size={18} color={colors.accent} />
-            </View>
-            <View style={styles.grow}>
-              <Text style={styles.label}>{titles[setting]}</Text>
-              <Text numberOfLines={1} style={styles.note}>{values[setting]}</Text>
-            </View>
-            <Icon name="right" size={18} color={colors.faint} />
-          </Touch>
-        ))}
-        {/* Sound and haptic feedback, each with its own switch. */}
-        {feedbackChannels.map((channel) => {
+        {settings.map(renderSetting)}
+      </View>
+      <SectionTitle title={t.feedbackTitle} />
+      <View style={styles.group}>
+        {feedbackChannels.map((channel, index) => {
           const on = feedback[channel];
           return <Touch key={channel} accessibilityRole="switch" accessibilityLabel={t.feedback[channel]}
             accessibilityState={{ checked: on }} onPress={() => setFeedbackPreference(channel, !on)}
-            style={({ pressed }) => [styles.option, styles.divider, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
             <View style={[styles.tile, styles.tileActive]}>
               <Icon name={feedbackIcons[channel]} size={18} color={colors.accent} />
             </View>
@@ -222,6 +225,7 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
           </Touch>;
         })}
       </View>
+      <View style={styles.group}>{renderSetting('about')}</View>
     </View>
   );
 }

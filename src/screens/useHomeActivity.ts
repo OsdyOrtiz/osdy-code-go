@@ -17,8 +17,12 @@ export function useHomeActivity({ agentIds, status, connection, listen }: {
   const idsKey = [...new Set(agentIds)].join('\n');
   const [received, setReceived] = useState<{ generation: number; transcripts: Record<string, Transcript> }>();
   const wanted = useRef(idsKey);
-  wanted.current = idsKey;
   const sync = useRef<(idsKey: string) => void>(undefined);
+
+  // Declared before the subscription effect so its first sync reads the committed set.
+  useEffect(() => {
+    wanted.current = idsKey;
+  }, [idsKey]);
 
   useEffect(() => {
     if (status !== 'connected') return;

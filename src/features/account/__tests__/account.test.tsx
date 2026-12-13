@@ -445,7 +445,9 @@ const checked = (label: string) => toggle(label).props.accessibilityState.checke
 
 test('Ajustes has a Sonidos switch, off, and a Vibración switch, on, each saved on its own', async () => {
   render();
-  expect(texts()).toEqual(expect.arrayContaining(['Sonidos', 'Vibración']));
+  expect(texts().filter(text => ['Sonido y vibración', 'Sonidos', 'Vibración', 'Acerca de'].includes(text)))
+    .toEqual(['Sonido y vibración', 'Sonidos', 'Vibración', 'Acerca de']);
+  expect(find('Pressable').at(-1)?.props.accessibilityLabel).toBe('Acerca de');
   expect([checked('Sonidos'), checked('Vibración')]).toEqual([false, true]);
   for (const label of ['Sonidos', 'Vibración']) {
     expect(toggle(label).props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
@@ -466,7 +468,7 @@ test('Ajustes has a Sonidos switch, off, and a Vibración switch, on, each saved
 test('the sound and vibration switches read in English too', () => {
   setLanguage('en');
   render();
-  expect(texts()).toEqual(expect.arrayContaining(['Sounds', 'Vibration']));
+  expect(texts()).toEqual(expect.arrayContaining(['Sound and vibration', 'Sounds', 'Vibration']));
   expect([checked('Sounds'), checked('Vibration')]).toEqual([false, true]);
 });
 

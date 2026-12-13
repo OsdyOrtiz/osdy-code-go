@@ -683,7 +683,10 @@ export type GenUiEventParams = {
   note?: string;
 };
 
-export type Workspace = { id: string; name: string; root: string; tabs: Tab[] };
+export type Workspace = {
+  id: string; name: string; root: string; tabs: Tab[];
+  badge?: { color?: string; icon?: string };
+};
 
 /** A restored tab not opened yet has `started: false` and no agents. */
 export type Tab = { id: string; title: string; started: boolean; agents: Agent[]; terminals?: Terminal[] };

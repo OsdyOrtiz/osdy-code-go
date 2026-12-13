@@ -1,3 +1,4 @@
+import { SvgXml } from 'react-native-svg';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, LayoutAnimation, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../connection';
@@ -8,9 +9,11 @@ import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { workspaceBadge } from './workspaceBadge';
 import { alpha } from '../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { Touch } from '../ui/Touch';
+import { useMinuteClock } from '../ui/useMinuteClock';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
 import { homeCopy } from './homeCopy';
@@ -83,6 +86,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const recentKey = connected && workspaces ? JSON.stringify(workspaces.map(({ id, tabs }) =>
     [id, ...tabs.filter(({ started }) => started).map((tab) => tab.id)])) : undefined;
   const [recent, setRecent] = useState<{ generation: number; sessions: RecentSession[]; failed: boolean }>();
+  const now = useMinuteClock();
   useEffect(() => {
     if (recentKey === undefined) return;
     let active = true;
@@ -128,7 +132,6 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       resuming.current = false;
     }
   }
-  const now = Date.now();
   const when = (date: Date) => {
     const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60000));
     return minutes < 7 * 1440 ? copy.ago(minutes) : strings.historyDay(date);
@@ -163,6 +166,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
     return () => { loop.stop(); pulse.setValue(1); };
   }, [hasLive, pulse, reducedMotion]);
 
+  const badge = workspaceBadge(workspace?.badge);
   const inProgressLight = (light: Agent['light']) => light === 'working' || light === 'subagents' || light === 'jobs';
 
   return (
@@ -170,7 +174,8 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       <View style={styles.top}>
         <Touch accessibilityRole="button" accessibilityLabel={strings.switchWorkspace} onPress={onOpenDrawer}
           style={styles.workspaceChip}>
-          <Icon name="folder" size={20} color={colors.accent} />
+          {badge.xml ? <SvgXml xml={badge.xml} width={20} height={20} color={badge.color ?? colors.accent} /> :
+            <Icon name="folder" size={20} color={badge.color ?? colors.accent} />}
           <Text numberOfLines={1} style={styles.chipText}>{workspace?.name ?? strings.workspaces}</Text>
           <Icon name="down" size={14} color={colors.muted} />
         </Touch>
