@@ -22,7 +22,7 @@ const requestTimeout = 15_000;
 const pairingTimeout = 150_000;
 
 export class RemoteError extends Error {
-  constructor(public readonly code: string, message = code) {
+  constructor(public readonly code: string, message = code, public readonly data?: unknown) {
     super(message);
     this.name = 'RemoteError';
   }
@@ -241,7 +241,7 @@ export class Connection {
     if (hasError) {
       const { error: rpcError } = frame;
       if (!isObject(rpcError) || typeof rpcError.code !== 'string' || typeof rpcError.message !== 'string') return;
-      error = new RemoteError(rpcError.code, rpcError.message);
+      error = new RemoteError(rpcError.code, rpcError.message, rpcError.data);
     }
     this.pending.delete(frame.id);
     clearTimeout(call.timer);

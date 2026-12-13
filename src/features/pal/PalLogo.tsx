@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Connection } from '../../connection';
-import type { Pal } from '../../protocol';
+import type { Pal, PalChoice } from '../../protocol';
 import { palRows } from '../../screens/remoteEvents';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { palCopy } from './copy';
@@ -24,8 +24,22 @@ type Props = {
 
 /** The Pal the desktop has on screen, animated and read-only, or `fallback`. */
 export function PalLogo({ pal, connection, size, style, fallback }: Props) {
+  const { uri, onError } = usePalSheet(connection, pal?.sprite);
+  if (!pal || !uri) return fallback;
+  return <PalSprite key={uri} pal={pal} uri={uri} size={size} style={style} onError={onError} />;
+}
+
+/** A catalog thumbnail is always the first idle cell; it does not represent the live Pal. */
+export function PalPreview({ preview, connection, size, fallback }: {
+  preview: PalChoice['preview']; connection: Connection; size: number; fallback: ReactNode;
+}) {
+  const { uri, onError } = usePalSheet(connection, preview?.sprite);
+  if (!preview || !uri) return fallback;
+  return <SpriteCell version={preview.version} uri={uri} size={size} row={0} column={0} onError={onError} />;
+}
+
+function usePalSheet(connection: Connection, sprite: string | undefined) {
   const generation = connection.generation;
-  const sprite = pal?.sprite;
   const [sheet, setSheet] = useState<{ sprite: string; uri?: string }>();
 
   useEffect(() => {
@@ -33,16 +47,16 @@ export function PalLogo({ pal, connection, size, style, fallback }: Props) {
     let active = true;
     palSheet(connection, generation, sprite).then(
       (uri) => { if (active) setSheet({ sprite, uri }); },
-      // not_found: the Pal changed and its event follows; unknown_method: an older desktop. Either way, the fallback.
+      // A missing sheet or an older desktop leaves the fallback in place.
       () => { if (active) setSheet({ sprite }); },
     );
     return () => { active = false; };
   }, [connection, generation, sprite]);
 
-  const uri = sheet?.sprite === sprite ? sheet?.uri : undefined;
-  if (!pal || !uri) return fallback;
-  return <PalSprite key={uri} pal={pal} uri={uri} size={size} style={style}
-    onError={() => setSheet({ sprite: pal.sprite })} />;
+  return {
+    uri: sheet?.sprite === sprite ? sheet?.uri : undefined,
+    onError: () => { if (sprite) setSheet({ sprite }); },
+  };
 }
 
 function PalSprite({ pal, uri, size, style, onError }: {
@@ -61,16 +75,23 @@ function PalSprite({ pal, uri, size, style, onError }: {
     return () => clearTimeout(timer);
   }, [column, frames, reduced]);
 
-  const scale = size / cellHeight;
-  const width = cellWidth * scale;
   return (
     <View testID="pal-logo" accessible accessibilityRole="image" accessibilityLabel={palCopy().label(pal.name)}
       pointerEvents="none" style={style}>
-      <View style={[local.cell, { width, height: size }]}>
-        <Image source={{ uri }} resizeMode="stretch" onError={onError} style={[local.sheet, {
-          width: width * columns, height: size * palRows[pal.version], left: -column * width, top: -row * size,
-        }]} />
-      </View>
+      <SpriteCell version={pal.version} uri={uri} size={size} row={row} column={column} onError={onError} />
+    </View>
+  );
+}
+
+function SpriteCell({ version, uri, size, row, column, onError }: {
+  version: Pal['version']; uri: string; size: number; row: number; column: number; onError: () => void;
+}) {
+  const width = cellWidth * size / cellHeight;
+  return (
+    <View style={[local.cell, { width, height: size }]}>
+      <Image source={{ uri }} resizeMode="stretch" onError={onError} style={[local.sheet, {
+        width: width * columns, height: size * palRows[version], left: -column * width, top: -row * size,
+      }]} />
     </View>
   );
 }

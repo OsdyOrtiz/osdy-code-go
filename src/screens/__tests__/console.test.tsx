@@ -7,7 +7,7 @@ import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type Keybo
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
-import { forgetDesktop, listDesktops, readToken } from '../../desktops';
+import { forgetDesktop, listDesktops, readToken, saveDesktop } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Terminal, Workspace } from '../../protocol';
@@ -28,7 +28,7 @@ jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions
 
 jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
 jest.mock('../../desktops', () => ({
-  listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(),
+  listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(), saveDesktop: jest.fn(),
 }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
@@ -39,9 +39,20 @@ jest.mock('expo-constants', () => ({
 }));
 const expoToken = 'ExponentPushToken[test]';
 const mockGetExpoPushTokenAsync = jest.fn().mockResolvedValue({ data: expoToken });
+const defaultNotificationAction = 'expo.modules.notifications.actions.DEFAULT';
+const notificationResponse = (data: Record<string, unknown>, actionIdentifier = defaultNotificationAction) => ({
+  actionIdentifier, notification: { request: { identifier: 'test-push', content: { data } } },
+});
+const mockGetLastNotificationResponse = jest.fn<ReturnType<typeof notificationResponse> | null, []>();
+const mockClearLastNotificationResponse = jest.fn();
+const mockAddNotificationResponseListener = jest.fn((_listener: (response: ReturnType<typeof notificationResponse>) => void) =>
+  ({ remove: jest.fn() }));
 const mockNotificationModule = jest.fn(() => ({
   setNotificationHandler: jest.fn(),
-  addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+  DEFAULT_ACTION_IDENTIFIER: defaultNotificationAction,
+  addNotificationResponseReceivedListener: mockAddNotificationResponseListener,
+  getLastNotificationResponse: mockGetLastNotificationResponse,
+  clearLastNotificationResponse: mockClearLastNotificationResponse,
   setNotificationChannelAsync: jest.fn().mockResolvedValue(null),
   AndroidImportance: { HIGH: 4 },
   getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
@@ -65,7 +76,7 @@ jest.mock('react-native', () => ({
     return mockReact.createElement('FlatList', props);
   }), Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
-  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
+  Platform: { OS: 'android', constants: {} }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
     timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
@@ -132,6 +143,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   jest.useFakeTimers();
   jest.clearAllMocks();
+  mockGetLastNotificationResponse.mockReset().mockReturnValue(null);
   request.mockResolvedValue({ workspaces: [workspace] });
   mockWidth = 392;
   mockReducedMotion = true;
@@ -328,7 +340,7 @@ test('model, effort, compact, steer and stop send only protocol parameters', asy
 const closePanel = () => act(() => nodes('Pressable')
   .filter((node) => node.props.accessibilityLabel === strings.closeAgentPanel)[0].props.onPress());
 
-test('the panel shows one section at a time, without session history', async () => {
+test('the panel combines subagents and jobs under Activity, without session history', async () => {
   request.mockImplementation((method: string) => Promise.resolve(method === 'list_dir'
     ? { entries: [{ name: 'src', kind: 'dir' }] } : { workspaces: [workspace] }));
   renderAgent();
@@ -340,10 +352,9 @@ test('the panel shows one section at a time, without session history', async () 
   press(strings.openAgentPanel);
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
     .map((node) => node.props.accessibilityLabel)).toEqual([
-      'Subagentes', 'Tareas', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
+      'Actividad', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
     ]);
-  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2']));
-  expect(texts()).not.toContain('Tareas · 1');
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2', 'Tareas · 1', 'npm test']));
   expect(texts()).not.toContain(strings.projectFolders);
   expect(texts()).not.toContain('Historial de sesiones');
   expect(texts()).toContain('1:02');
@@ -352,15 +363,14 @@ test('the panel shows one section at a time, without session history', async () 
   press('Repository explorer');
   expect(texts()).toEqual(expect.arrayContaining(['Último paso', 'Read AgentScreen.tsx']));
 
-  press('Tareas');
-  expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'npm test']));
-  expect(texts()).not.toContain('Subagentes · 2');
+  press('Volver');
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 1', 'npm test']));
   press('Carpetas');
   await act(async () => {});
   expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
   expect(texts()).not.toContain('npm test');
   press('Git');
-  expect(texts()).toEqual(expect.arrayContaining([`${strings.gitChanges} · 3`, 'src/screens/AgentScreen.tsx']));
+  expect(texts()).toEqual(expect.arrayContaining([`${strings.gitChanges} · 3`, 'Abrir herramientas de Git']));
   expect(texts()).not.toContain(strings.projectFolders);
   closePanel();
   expect(texts()).not.toContain(strings.agentPanel);
@@ -647,7 +657,7 @@ test('the model sheet holds the real permission modes and the desktop RDD switch
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('Ajustes shows only language, themes and About and returns to the same inventory', async () => {
+test('Ajustes shows preferences and returns to the same inventory', async () => {
   function Shell() {
     const [showAccount, setShowAccount] = useState(false);
     const account = { showAccount, onAccount: () => setShowAccount(true) };
@@ -664,7 +674,7 @@ test('Ajustes shows only language, themes and About and returns to the same inve
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
   // Ajustes opens on its list of settings; each one has its own screen.
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityValue)
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Acerca de']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Osdy Pal', 'Acerca de']);
   expect(texts()).not.toContain('Cargando cuentas…');
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
@@ -931,6 +941,190 @@ test.each([
     } finally {
       globalThis.WebSocket = originalWebSocket;
     }
+  });
+});
+
+const pushDesktops = ['First Mac', 'Push Mac', 'Pairing Mac'].map((name, index) => ({
+  id: `device-${index + 1}`, name, host: `100.64.0.${index + 1}`, port: 47615,
+}));
+const pushTarget = { kind: 'needs_you', device: pushDesktops[1].id, workspaceId: workspace.id, agentId: other.id };
+const firstWorkspace: Workspace = { id: 'elsewhere', name: 'Otro proyecto', root: '/elsewhere', tabs: [] };
+const pushWorkspaces = [firstWorkspace, { ...workspace, tabs: [
+  { ...workspace.tabs[0], agents: [{ ...agent, light: 'idle' as const, running: false }] },
+  workspace.tabs[1],
+] }];
+
+class PushDesktopSocket {
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  inventory?: (workspaces: Workspace[]) => void;
+  inventoryRequests = 0;
+  subscriptions: string[] = [];
+  close = jest.fn();
+
+  constructor(private readonly desktop: (typeof pushDesktops)[number]) {}
+
+  send(frame: string) {
+    const { id, method, params } = JSON.parse(frame);
+    const reply = (result: object) => this.onmessage?.({ data: JSON.stringify({ id, result }) });
+    if (method === 'hello' || method === 'pair') {
+      reply({ device: { id: this.desktop.id }, desktop: { name: this.desktop.name, version: '1' }, token: 'fixture' });
+    } else if (method === 'list_agents') {
+      this.inventoryRequests++;
+      this.inventory = (workspaces) => reply({ workspaces });
+    } else {
+      if (method === 'subscribe') this.subscriptions.push(params.agentId);
+      reply(method === 'list_sessions' ? { sessions: [] } : {});
+    }
+  }
+}
+
+async function withPushDesktops(run: (sockets: Map<string, PushDesktopSocket>) => Promise<void>) {
+  await jest.isolateModulesAsync(async () => {
+    const sockets = new Map<string, PushDesktopSocket>();
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.WebSocket = class extends PushDesktopSocket {
+      constructor(url: string) {
+        const desktop = pushDesktops.find(({ host, port }) => url === `ws://${host}:${port}/v1`)!;
+        super(desktop);
+        sockets.set(desktop.id, this);
+      }
+    } as unknown as typeof WebSocket;
+    try {
+      jest.mocked(listDesktops).mockResolvedValueOnce(pushDesktops.slice(0, 2));
+      jest.mocked(readToken).mockResolvedValue('fixture');
+      jest.mocked(useFonts).mockReturnValue([true, null]);
+      await act(async () => root.render(<App />));
+      act(() => nodes('Intro')[0].props.onDone());
+      expect([...sockets.keys()]).toEqual(pushDesktops.slice(0, 2).map(({ id }) => id));
+      await run(sockets);
+    } finally {
+      globalThis.WebSocket = originalWebSocket;
+    }
+  });
+}
+
+const tapNotification = (data: Record<string, unknown>, action?: string) => act(async () => {
+  mockAddNotificationResponseListener.mock.calls[0][0](notificationResponse(data, action));
+});
+const workspaceChip = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.switchWorkspace)
+  .flatMap((node) => node.queryAll((child) => child.type === 'Text').map((child) => child.children.join('')));
+const agentPanelButtons = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.openAgentPanel);
+
+async function openFirstPushDesktop(sockets: Map<string, PushDesktopSocket>) {
+  const [first, target] = [...sockets.values()];
+  await act(async () => { first.onopen!(); target.onopen!(); });
+  await act(async () => press(pushDesktops[0].name));
+  await act(async () => first.inventory!([firstWorkspace]));
+  expect(workspaceChip()).toEqual([firstWorkspace.name]);
+  return { first, target };
+}
+
+test('a warm notification tap opens the matching desktop’s agent once its inventory arrives', async () => {
+  await withPushDesktops(async (sockets) => {
+    const { first, target } = await openFirstPushDesktop(sockets);
+    await tapNotification(pushTarget);
+    expect(texts()).toContain(strings.workspacesLoading);
+    expect(target.inventoryRequests).toBe(1);
+    expect(target.subscriptions).toEqual([]);
+    await act(async () => target.inventory!(pushWorkspaces));
+    expect(first.subscriptions).toEqual([]);
+    expect(target.subscriptions).toEqual([other.id]);
+    expect(agentPanelButtons()).toHaveLength(1);
+    await act(async () => hardwareBack());
+    expect(workspaceChip()).toEqual([workspace.name]);
+  });
+});
+
+test('a cold notification tap waits for the paired desktop to connect and list agents', async () => {
+  mockGetLastNotificationResponse.mockReturnValue(notificationResponse({ ...pushTarget, kind: 'finished' }));
+  await withPushDesktops(async (sockets) => {
+    const [first, target] = [...sockets.values()];
+    expect(texts()).toContain(strings.status.connecting);
+    expect(workspaceChip()).toEqual([strings.workspaces]);
+    expect(target.inventoryRequests).toBe(0);
+    await act(async () => target.onopen!());
+    expect(texts()).toContain(strings.workspacesLoading);
+    expect(target.inventoryRequests).toBe(1);
+    expect(target.subscriptions).toEqual([]);
+    await act(async () => target.inventory!(pushWorkspaces));
+    expect(first.inventoryRequests).toBe(0);
+    expect(target.subscriptions).toEqual([other.id]);
+    expect(agentPanelButtons()).toHaveLength(1);
+    // Expo can report the launch response through the listener as well.
+    await tapNotification({ ...pushTarget, kind: 'finished' });
+    expect(target.subscriptions).toEqual([other.id]);
+    expect(mockClearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  });
+});
+
+test.each([
+  ['gone agent', { agentId: 'missing' }, workspace.name],
+  ['no agent id', { agentId: undefined }, workspace.name],
+  ['gone workspace', { workspaceId: 'missing' }, firstWorkspace.name],
+] as const)('a notification with %s shows the workspace or falls back to the desktop', async (_case, data, name) => {
+  await withPushDesktops(async (sockets) => {
+    const { target } = await openFirstPushDesktop(sockets);
+    await tapNotification({ ...pushTarget, ...data });
+    expect(target.inventoryRequests).toBe(1);
+    await act(async () => target.inventory!(pushWorkspaces));
+    expect(workspaceChip()).toEqual([name]);
+    expect(agentPanelButtons()).toHaveLength(0);
+    expect(target.subscriptions).toEqual([]);
+  });
+});
+
+test.each([
+  ['unknown device', { ...pushTarget, device: 'unpaired' }],
+  ['old desktop', { kind: 'finished' }],
+] as const)('a notification from an %s still returns to Desktops', async (_case, data) => {
+  await withPushDesktops(async (sockets) => {
+    const { first, target } = await openFirstPushDesktop(sockets);
+    await tapNotification(data);
+    expect(texts()).toEqual(expect.arrayContaining([strings.desktops, pushDesktops[0].name, pushDesktops[1].name]));
+    expect(workspaceChip()).toEqual([]);
+    expect(first.inventoryRequests).toBe(1);
+    expect(target.inventoryRequests).toBe(0);
+    expect(target.subscriptions).toEqual([]);
+    expect(saveDesktop).not.toHaveBeenCalled();
+    expect(forgetDesktop).not.toHaveBeenCalled();
+  });
+});
+
+test('a non-default notification action leaves the current screen alone', async () => {
+  await withPushDesktops(async (sockets) => {
+    const { first, target } = await openFirstPushDesktop(sockets);
+    await tapNotification(pushTarget, 'dismiss');
+    expect(workspaceChip()).toEqual([firstWorkspace.name]);
+    expect(first.inventoryRequests).toBe(1);
+    expect(target.inventoryRequests).toBe(0);
+    expect(target.subscriptions).toEqual([]);
+  });
+});
+
+test('a notification tap does not interrupt a pairing save or replace its outcome', async () => {
+  await withPushDesktops(async (sockets) => {
+    let finishSave!: () => void;
+    jest.mocked(saveDesktop).mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+    jest.mocked(listDesktops).mockResolvedValueOnce(pushDesktops);
+    cameraPermission(true);
+    press(strings.pair);
+    const desktop = pushDesktops[2];
+    act(() => nodes('CameraView')[0].props.onBarcodeScanned({
+      data: `osdy-remote://pair?v=1&host=${desktop.host}&port=${desktop.port}&name=Pairing%20Mac&code=${'a'.repeat(43)}`,
+    }));
+    const pairingSocket = sockets.get(desktop.id)!;
+    await act(async () => pairingSocket.onopen!());
+    expect(texts()).toContain(strings.saving);
+    expect(jest.mocked(saveDesktop).mock.calls).toEqual([[desktop, 'fixture']]);
+    await tapNotification(pushTarget);
+    expect(texts()).toContain(strings.saving);
+    expect(pairingSocket.close).not.toHaveBeenCalled();
+    await act(async () => finishSave());
+    expect(texts()).toContain(strings.pairingWelcome);
+    expect(sockets.get(pushTarget.device)?.inventoryRequests).toBe(0);
+    expect(pairingSocket.close).not.toHaveBeenCalled();
+    expect(saveDesktop).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1332,7 +1526,7 @@ test.each([
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
   const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
-  expect(tabs).toHaveLength(8);
+  expect(tabs).toHaveLength(7);
   for (const tab of tabs) {
     await act(async () => tab.props.onPress());
     const [pill] = panel.queryAll(({ props }) => props.accessibilityLabel === label);
@@ -1372,7 +1566,26 @@ const openedTerminal: Terminal = { id: 't-new', title: 'zsh', cwd: '/workspace',
 const terminalWorkspace: Workspace = { ...workspace, tabs: [
   ...workspace.tabs, { id: 'shell-tab', title: 'Shell tab', started: true, agents: [], terminals: [existingTerminal] },
 ] };
-const newTerminalLabel = 'Nueva terminal';
+function openWorkspaceAdd() {
+  const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+  expect(drawer).toBeDefined();
+  press('Nueva sesión', drawer);
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  return modals[0];
+}
+
+async function pickTerminal() {
+  const modal = openWorkspaceAdd();
+  await act(async () => press('Terminal', modal));
+}
+
+function expectTerminalChoice(available: boolean) {
+  const modal = openWorkspaceAdd();
+  const choices = modal.queryAll(({ props }) => props.accessibilityLabel === 'Terminal');
+  expect(choices).toHaveLength(available ? 1 : 0);
+  closeSheet();
+}
 const terminalFit = { cols: 44, rows: 22 };
 const webViews = () => nodes('WebView');
 const terminalAuth = jest.mocked(LocalAuthentication.authenticateAsync);
@@ -1424,6 +1637,7 @@ class TerminalDesktopSocket {
   onclose?: (event: { code: number }) => void;
   onmessage?: (event: { data: string }) => void;
   terminalCalls: unknown[][] = [];
+  closeReply?: (error?: { code: string; message: string }) => void;
   unknown?: 'term_open' | 'term_attach';
   afterUnknown?: () => void;
 
@@ -1432,6 +1646,10 @@ class TerminalDesktopSocket {
   send(frame: string) {
     const { id, method, params } = JSON.parse(frame);
     if (method.startsWith('term_')) this.terminalCalls.push([method, params]);
+    if (method === 'term_close') {
+      this.closeReply = (error) => this.onmessage?.({ data: JSON.stringify(error ? { id, error } : { id, result: {} }) });
+      return;
+    }
     if (method === this.unknown) {
       this.onmessage?.({ data: JSON.stringify({ id, error: { code: 'unknown_method', message: 'unknown method' } }) });
       this.afterUnknown?.();
@@ -1448,13 +1666,44 @@ class TerminalDesktopSocket {
   close() {}
 }
 
-test('New terminal is available without an inventory field; it opens only after biometrics and attaches to the returned pane', async () => {
+test.each(['Android Back', 'overlay'])('the workspace + opens a two-option modal that %s can dismiss', async (dismissVia) => {
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+    const adds = drawer!.queryAll(({ props }) => props.accessibilityLabel === 'Nueva sesión');
+    expect(adds).toHaveLength(1);
+    expect(adds[0].queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+    const modal = openWorkspaceAdd();
+    const options = modal.queryAll((node) => node.type === 'Pressable' &&
+      ['Agente', 'Terminal'].includes(node.props.accessibilityLabel));
+    expect(options.map(({ props }) => props.accessibilityLabel)).toEqual(['Agente', 'Terminal']);
+    for (const option of options) {
+      expect(option.props.accessibilityRole).toBe('button');
+      expect(option.queryAll((node) => node.type === 'Svg')).toHaveLength(1);
+    }
+    if (dismissVia === 'Android Back') closeSheet();
+    else {
+      const [overlay] = modal.queryAll((node) => node.type === 'Pressable' && node.props.accessible === false);
+      act(() => overlay.props.onPress());
+    }
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(texts()).toContain(workspace.name);
+    expect(texts()).not.toContain('Nueva terminal');
+    expect(texts()).not.toContain('Terminal');
+    expect(terminalAuth).not.toHaveBeenCalled();
+    expect(desktop.terminalCalls).toEqual([]);
+  });
+});
+
+test('the Terminal choice works without an inventory field; it opens only after biometrics and attaches to the returned pane', async () => {
   await withTerminalDesktops(async ([desktop]) => {
     let approve!: () => void;
     terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
     await act(async () => press(strings.switchWorkspace));
     expect(texts()).not.toContain(existingTerminal.cwd);
-    await act(async () => press(newTerminalLabel));
+    expect(terminalAuth).not.toHaveBeenCalled();
+    await pickTerminal();
+    expect(nodes('Modal')).toHaveLength(0);
     expect(terminalAuth.mock.calls).toEqual([[{
       promptMessage: 'Confirma el acceso a la terminal', cancelLabel: strings.cancel, disableDeviceFallback: false,
     }]]);
@@ -1474,11 +1723,13 @@ test.each(['new', 'existing'] as const)('biometric cancellation leaves the drawe
   await withTerminalDesktops(async ([desktop]) => {
     terminalAuth.mockResolvedValueOnce({ success: false, error: 'user_cancel' });
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(kind === 'new' ? newTerminalLabel : existingTerminal.title));
+    if (kind === 'new') await pickTerminal();
+    else await act(async () => press(existingTerminal.title));
     expect(terminalAuth).toHaveBeenCalledTimes(1);
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
-    expect(texts()).toEqual(expect.arrayContaining([newTerminalLabel, existingTerminal.cwd]));
+    expect(texts()).toContain(existingTerminal.cwd);
+    expectTerminalChoice(true);
   });
 });
 
@@ -1486,11 +1737,58 @@ test('without enrolled biometrics the phone does not prompt or open a terminal',
   await withTerminalDesktops(async ([desktop]) => {
     jest.mocked(LocalAuthentication.isEnrolledAsync).mockResolvedValueOnce(false);
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
+    await pickTerminal();
     expect(terminalAuth).not.toHaveBeenCalled();
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
     expect(texts()).toContain('Configura la huella digital o el reconocimiento facial en este teléfono para usar terminales.');
+  });
+});
+
+test('each inventory terminal can be closed after confirmation, then leaves on agents_changed', async () => {
+  const [firstTab, secondTab, shellTab] = terminalWorkspace.tabs;
+  const currentWorkspace = { ...terminalWorkspace, tabs: [firstTab, secondTab,
+    { ...shellTab, terminals: [existingTerminal, openedTerminal] }] };
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    const closeButtons = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel?.startsWith('Cerrar terminal: '));
+    expect(closeButtons().map(({ props }) => props.accessibilityLabel)).toEqual(['Cerrar terminal: build shell', 'Cerrar terminal: zsh']);
+    press('Cerrar terminal: build shell');
+    expect(texts()).toContain('La terminal se cerrará en el escritorio.');
+    expect(desktop.terminalCalls).toEqual([]);
+    press(strings.cancel);
+    expect(texts()).not.toContain('La terminal se cerrará en el escritorio.');
+    expect(texts()).toEqual(expect.arrayContaining([existingTerminal.title, openedTerminal.title]));
+    expect(desktop.terminalCalls).toEqual([]);
+
+    press('Cerrar terminal: zsh');
+    press(strings.closeSessionConfirm);
+    expect(desktop.terminalCalls).toEqual([['term_close', { terminalId: openedTerminal.id }]]);
+    expect(terminalAuth).not.toHaveBeenCalled();
+    expect(closeButtons()[0].props.disabled).toBe(false);
+    expect(closeButtons()[1].props).toMatchObject({ disabled: true, accessibilityState: { disabled: true, busy: true } });
+    await act(async () => desktop.closeReply!());
+    expect(texts()).toContain(openedTerminal.title);
+    act(() => desktop.onmessage?.({ data: JSON.stringify({ event: 'agents_changed', data: { workspaces: [terminalWorkspace] } }) }));
+    expect(texts()).not.toContain(openedTerminal.title);
+    expect(texts()).toContain(existingTerminal.title);
+    expect(closeButtons()).toHaveLength(1);
+  }, currentWorkspace);
+});
+
+test('a terminal close failure stays on the row and allows retry', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => press(strings.switchWorkspace));
+    press('Cerrar terminal: build shell');
+    press(strings.closeSessionConfirm);
+    await act(async () => desktop.closeReply!({ code: 'not_ready', message: 'Failed to close' }));
+    expect(texts()).toContain('No se pudo cerrar la terminal.');
+    expect(texts()).toContain(existingTerminal.title);
+    press('Cerrar terminal: build shell');
+    press(strings.closeSessionConfirm);
+    expect(texts()).not.toContain('No se pudo cerrar la terminal.');
+    expect(desktop.terminalCalls).toEqual(Array(2).fill(['term_close', { terminalId: existingTerminal.id }]));
+    await act(async () => desktop.closeReply!());
   });
 });
 
@@ -1529,7 +1827,7 @@ test('leaving the drawer before biometrics completes does not create a terminal'
     let approve!: () => void;
     terminalAuth.mockImplementationOnce(() => new Promise((resolve) => { approve = () => resolve({ success: true }); }));
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
+    await pickTerminal();
     await act(async () => hardwareBack());
     await act(async () => approve());
     expect(desktop.terminalCalls).toEqual([]);
@@ -1541,7 +1839,8 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
   await withTerminalDesktops(async ([desktop, otherDesktop]) => {
     desktop.unknown = method;
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(method === 'term_open' ? newTerminalLabel : existingTerminal.title));
+    if (method === 'term_open') await pickTerminal();
+    else await act(async () => press(existingTerminal.title));
     if (method === 'term_attach') {
       await act(async () => fitTerminal());
       expect(texts()).toContain('Actualiza Osdy Code Desktop para usar terminales.');
@@ -1549,7 +1848,7 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
       await act(async () => press(strings.switchWorkspace));
     }
     expect(desktop.terminalCalls.map(([name]) => name)).toEqual([method]);
-    expect(texts()).not.toContain(newTerminalLabel);
+    expectTerminalChoice(false);
     expect(texts()).not.toContain(existingTerminal.cwd);
     expect(webViews()).toHaveLength(0);
 
@@ -1557,7 +1856,7 @@ test.each(['term_open', 'term_attach'] as const)('%s unknown_method hides termin
     await act(async () => press(strings.desktops));
     await act(async () => press('Other Mac'));
     await act(async () => press(strings.switchWorkspace));
-    expect(texts()).toContain(newTerminalLabel);
+    expectTerminalChoice(true);
     expect(otherDesktop.terminalCalls).toEqual([]);
   }, method === 'term_open' ? workspace : terminalWorkspace);
 });
@@ -1569,11 +1868,11 @@ test('Android Back invalidates terminal entry before the close render commits', 
       approve = () => resolve({ success: true });
     }));
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
+    await pickTerminal();
     await act(async () => { hardwareBack(); approve(); });
     expect(desktop.terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
-    expect(texts()).not.toContain(newTerminalLabel);
+    expect(nodes('Modal')).toHaveLength(0);
   });
 });
 
@@ -1581,13 +1880,13 @@ test('terminal actions return when an older desktop reconnects with support', as
   await withTerminalDesktops(async ([desktop], sockets) => {
     desktop.unknown = 'term_open';
     await act(async () => press(strings.switchWorkspace));
-    await act(async () => press(newTerminalLabel));
-    expect(texts()).not.toContain(newTerminalLabel);
+    await pickTerminal();
+    expectTerminalChoice(false);
     expect(texts()).toContain(strings.terminal.desktopTooOld);
     act(() => desktop.onclose!({ code: 1006 }));
     act(() => jest.advanceTimersByTime(1000));
     await act(async () => sockets[2].onopen!());
-    expect(texts()).toContain(newTerminalLabel);
+    expectTerminalChoice(true);
     expect(texts()).toContain(existingTerminal.title);
     expect(texts()).not.toContain(strings.terminal.desktopTooOld);
   });
@@ -1606,7 +1905,7 @@ test.each(['term_open', 'term_attach'] as const)('a late %s failure does not hid
     await act(async () => press(strings.switchWorkspace));
     if (method === 'term_open') {
       desktop.afterUnknown = reconnect;
-      await act(async () => press(newTerminalLabel));
+      await pickTerminal();
     } else {
       await act(async () => press(existingTerminal.title));
       await act(async () => {
@@ -1622,7 +1921,7 @@ test.each(['term_open', 'term_attach'] as const)('a late %s failure does not hid
     expect(desktop.terminalCalls.map(([name]) => name)).toEqual([method]);
     expect(sockets[2].terminalCalls).toEqual([]);
     expect(webViews()).toHaveLength(0);
-    expect(texts()).toContain(newTerminalLabel);
+    expectTerminalChoice(true);
     expect(texts()).toContain(existingTerminal.title);
     expect(texts()).not.toContain(strings.terminal.desktopTooOld);
   });

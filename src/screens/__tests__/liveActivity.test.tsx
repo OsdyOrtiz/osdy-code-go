@@ -110,7 +110,6 @@ const openPanel = () => press(strings.openAgentPanel);
 const openJob = () => {
   snapshot({ activity: realActivity });
   openPanel();
-  press('Tareas');
   expect(socket.sent.map(({ method }) => method)).toEqual(['hello', 'subscribe']);
   press('cargo test');
   expect(socket.sent.slice(2)).toEqual([{ id: '3', method: 'get_job_output', params: { agentId, jobId: 'job-7' } }]);
@@ -127,13 +126,13 @@ test('a snapshot renders only the desktop lists and running counts', () => {
   expect(texts()).toEqual(expect.arrayContaining(['0/1', 'Run tests', 'En curso', 'Check the core crate first']));
   expect(texts()).not.toContain('Simulado');
   openPanel();
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', '0:04']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', '0:04', 'Tareas · 2', 'cargo test', 'cargo fmt']));
   press('reviewer');
   expect(texts()).toEqual(expect.arrayContaining(['Modelo', 'example-model', 'Último paso', 'writing']));
   expect(texts()).not.toContain('Salida');
   expect(texts()).not.toContain('ignore me');
-  press('Tareas');
-  expect(texts()).toEqual(expect.arrayContaining(['Tareas · 2', 'cargo test', 'cargo fmt']));
+  press('Volver');
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 2', 'cargo test', 'cargo fmt']));
   expect(texts()).not.toContain('Simulado');
 });
 
@@ -149,7 +148,7 @@ test('the activity detail has a visible back control that returns to the list', 
   expect(back[0].queryAll((node) => node.type === 'Path')).toHaveLength(1);
   expect(back[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Volver']);
   press('Volver');
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', 'Tareas · 2', 'cargo test']));
   expect(texts()).not.toContain('Último paso');
 });
 
@@ -163,7 +162,6 @@ test('an activity-only patch replaces all lists without replacing transcript ite
   expect(texts()).not.toContain('reviewer');
   expect(texts()).not.toContain('Run tests');
   expect(nodes('FlatList')[0].props.data).toEqual([{ kind: 'user', text: 'Keep this message' }]);
-  press('Tareas');
   expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'cargo build']));
   expect(texts()).not.toContain('cargo test');
 });
@@ -177,16 +175,14 @@ test('a transcript-only patch keeps all activity; a different agent or epoch can
   expect(nodes('FlatList')[0].props.data[0]).toEqual({ kind: 'message', text: 'New message' });
   press('Tareas 0 de 1');
   openPanel();
-  expect(texts()).toEqual(expect.arrayContaining(['Run tests', 'reviewer']));
-  press('Tareas');
-  expect(texts()).toContain('cargo test');
+  expect(texts()).toEqual(expect.arrayContaining(['Run tests', 'reviewer', 'cargo test']));
 });
 
 test('an empty view is supported, but a later snapshot without activity removes the old view', () => {
   expect(texts()).not.toContain(notAvailable);
   snapshot({ activity: { subagents: [], jobs: [], todos: [] } });
   openPanel();
-  expect(texts()).toContain('No hay subagentes.');
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 0', 'No hay subagentes.', 'Tareas · 0', 'No hay tareas.']));
   expect(statusText()).toEqual(['0 en curso', '0']);
   snapshot({ activity: realActivity }, 3);
   expect(texts()).toContain('reviewer');
@@ -195,7 +191,6 @@ test('an empty view is supported, but a later snapshot without activity removes 
   expect(statusText()).toEqual([notAvailable]);
   expect(texts()).not.toContain('reviewer');
   expect(texts()).not.toContain('0/1');
-  press('Tareas');
   expect(texts().filter((text) => text === notAvailable)).toHaveLength(2);
   expect(texts()).not.toContain('cargo test');
 });

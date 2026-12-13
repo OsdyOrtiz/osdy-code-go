@@ -215,12 +215,25 @@ const drawerAdd = () => {
   return buttons[0];
 };
 
-test("the drawer's + opens a new session in its workspace and opens the new agent", async () => {
+async function chooseAgent() {
+  const callsBefore = request.mock.calls.length;
+  await act(async () => { drawerAdd().props.onPress(); });
+  const modals = nodes('Modal');
+  expect(modals).toHaveLength(1);
+  expect(request.mock.calls).toHaveLength(callsBefore);
+  const options = modals[0].queryAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Agente');
+  expect(options).toHaveLength(1);
+  expect(options[0].props.disabled).not.toBe(true);
+  await act(async () => { options[0].props.onPress(); });
+}
+
+test("the drawer's Agent choice opens a new session in its workspace and opens the new agent", async () => {
   desktop((method) => method === 'new_session' ? { tabId: 't9', agentIds: ['a12'] } : undefined);
   const onOpen = jest.fn();
   await act(async () => root.render(<Shell onOpen={onOpen} drawer />));
   expect(drawerAdd().props.disabled).toBe(false);
-  await act(async () => { drawerAdd().props.onPress(); });
+  await chooseAgent();
+  expect(nodes('Modal')).toHaveLength(0);
   expect(request).toHaveBeenCalledWith('new_session', { workspaceId: 'w1' }, { generation });
   expect(onOpen).toHaveBeenCalledWith({ id: 'a12', title: 'Nueva sesión', resumedGeneration: generation });
   expect(nodes('View').some(({ props }) => props.accessibilityViewIsModal)).toBe(false);
@@ -234,17 +247,17 @@ test("a failed new session shows the desktop's reason and enables + again", asyn
     : Promise.resolve({ workspaces: [workspace] }));
   const onOpen = jest.fn();
   await act(async () => root.render(<Shell onOpen={onOpen} drawer />));
-  await act(async () => { drawerAdd().props.onPress(); });
+  await chooseAgent();
   expect(drawerAdd().props.disabled).toBe(true);
   await act(async () => { answer!(); });
   expect(texts()).toContain(strings.newSessionNotReady);
   expect(drawerAdd().props.disabled).toBe(false);
   code = 'unknown_method';
-  await act(async () => { drawerAdd().props.onPress(); });
+  await chooseAgent();
   await act(async () => { answer!(); });
   expect(texts()).toContain('Actualiza Osdy Code Desktop para abrir sesiones nuevas');
   code = 'not_found';
-  await act(async () => { drawerAdd().props.onPress(); });
+  await chooseAgent();
   await act(async () => { answer!(); });
   expect(texts()).toContain(strings.workspaceGone);
   expect(onOpen).not.toHaveBeenCalled();

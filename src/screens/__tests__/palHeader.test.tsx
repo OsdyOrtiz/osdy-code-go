@@ -135,14 +135,16 @@ afterEach(() => {
   setLanguage('es');
 });
 
-function renderChat() {
+function renderDesktop(showAccount = false) {
   act(() => root.render(<DesktopScreen name="Test" status="connected" connection={connection} dialogs={new Map()}
-    selectedAgent={{ id: 'a1', title: 'Chat' }} onDropDialog={jest.fn()} onBack={jest.fn()} onOpen={jest.fn()}
+    showAccount={showAccount} selectedAgent={showAccount ? undefined : { id: 'a1', title: 'Chat' }}
+    onDropDialog={jest.fn()} onBack={jest.fn()} onOpen={jest.fn()}
     listen={(_, listener) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     }} />));
 }
+const renderChat = () => renderDesktop();
 const flush = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 const palEvent = (pal: object | null) => act(() => socket.receive({ event: 'pal', data: { pal } }));
 const spriteRequests = () => socket.sent.filter(({ method }) => method === 'pal_sprite');
@@ -295,4 +297,87 @@ test('the English label names the Pal', async () => {
   renderChat();
   await flush();
   expect(palLogo().props.accessibilityLabel).toBe('Desktop Pal: Osdy Bit');
+});
+
+const controls = (label: string) => all((node) => node.type === 'Pressable' && node.props.accessibilityLabel === label);
+const press = (label: string) => {
+  expect(controls(label)).toHaveLength(1);
+  act(() => controls(label)[0].props.onPress());
+};
+const settingsText = () => all((node) => node.type === 'Text').map((node) => node.children.join(''));
+const catalogRequests = () => socket.sent.filter(({ method }) => method === 'list_pals');
+const selectRequests = () => socket.sent.filter(({ method }) => method === 'select_pal');
+const answer = (id: string, body: object) => act(async () => socket.receive({ id, ...body }));
+
+test('Settings lists catalog pages and previews, then marks the acknowledged Pal; only pal events change the header', async () => {
+  palEvent(null);
+  renderDesktop(true);
+  press('Osdy Pal');
+  expect(settingsText()).toContain('Cargando Pals…');
+  expect(catalogRequests().map(({ params }) => params)).toEqual([{}]);
+  await answer(catalogRequests()[0].id, { result: {
+    pals: [{ id: 'first', name: 'First Pal', preview: null }], selectedId: 'first', nextCursor: 'next:page',
+  } });
+  expect(controls('First Pal')[0].props.accessibilityState.checked).toBe(true);
+  expect(settingsText()).toContain('Seleccionado');
+  expect(spriteRequests()).toHaveLength(0);
+  press('Cargar más Pals');
+  expect(catalogRequests().map(({ params }) => params)).toEqual([{}, { cursor: 'next:page' }]);
+  await answer(catalogRequests()[1].id, { result: {
+    pals: [{ id: 'other', name: 'Other Pal', preview: { version: 1, sprite: otherSprite } }],
+    selectedId: 'first', truncated: true,
+  } });
+  expect(settingsText()).toEqual(expect.arrayContaining(['First Pal', 'Other Pal', 'Algunos Pals o nombres llegaron recortados.']));
+  expect(controls('Cargar más Pals')).toHaveLength(0);
+  expect(controls('Other Pal')[0].props.accessibilityState.checked).toBe(false);
+  expect(spriteRequests().map(({ params }) => params)).toEqual([{ sprite: otherSprite, offset: 0 }]);
+  await serve(otherSheet);
+  expect(image().props.source).toEqual({ uri: `file:///cache/pal/${otherSprite}` });
+  const atlas = Object.assign({}, ...[image().props.style].flat());
+  expect([Math.abs(atlas.left), Math.abs(atlas.top)]).toEqual([0, 0]);
+
+  press('Other Pal');
+  expect(selectRequests().map(({ params }) => params)).toEqual([{ palId: 'other' }]);
+  expect(controls('First Pal')[0].props.accessibilityState.checked).toBe(true);
+  await answer(selectRequests()[0].id, { result: { selectedId: 'other' } });
+  expect(controls('Other Pal')[0].props.accessibilityState.checked).toBe(true);
+  expect(controls('First Pal')[0].props.accessibilityState.checked).toBe(false);
+
+  renderChat();
+  expect(raccoon()).toHaveLength(1);
+  expect(palLogo()).toBeUndefined();
+  palEvent({ ...bit, id: 'other', name: 'Other Pal', version: 1, sprite: otherSprite });
+  await flush();
+  expect(palLogo().props.accessibilityLabel).toBe('Pal del escritorio: Other Pal');
+  expect(spriteRequests()).toHaveLength(1);
+});
+
+test.each([
+  ['unknown_method', 'Actualiza Osdy Code Desktop para elegir un Pal.'],
+  ['not_ready', 'No se pudieron cargar los Pals.'],
+])('Settings reports a catalog %s error', async (code, message) => {
+  renderDesktop(true);
+  press('Osdy Pal');
+  await answer(catalogRequests()[0].id, { error: { code, message: 'desktop detail' } });
+  expect(settingsText()).toContain(message);
+  expect(settingsText()).not.toContain('Cargando Pals…');
+  expect(selectRequests()).toHaveLength(0);
+  expect(spriteRequests()).toHaveLength(0);
+});
+
+test.each([
+  ['unknown_method', 'Actualiza Osdy Code Desktop para elegir un Pal.'],
+  ['not_found', 'Ese Pal ya no está disponible.'],
+])('a selection %s error does not change the marked Pal', async (code, message) => {
+  renderDesktop(true);
+  press('Osdy Pal');
+  await answer(catalogRequests()[0].id, { result: { pals: [
+    { id: 'first', name: 'First Pal', preview: null }, { id: 'other', name: 'Other Pal', preview: null },
+  ], selectedId: 'first' } });
+  press('Other Pal');
+  expect(selectRequests().map(({ params }) => params)).toEqual([{ palId: 'other' }]);
+  await answer(selectRequests()[0].id, { error: { code, message: 'desktop detail' } });
+  expect(settingsText()).toContain(message);
+  expect(controls('First Pal')[0].props.accessibilityState.checked).toBe(true);
+  expect(controls('Other Pal')[0].props.accessibilityState.checked).toBe(false);
 });

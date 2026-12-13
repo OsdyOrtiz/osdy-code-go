@@ -1,8 +1,32 @@
+import type { ITheme } from '@xterm/xterm';
 import type { TerminalSize } from '../../protocol';
+import { alpha, mix } from '../../ui/palette';
+import type { Theme } from '../../ui/theme';
 import { isTerminalSize, terminalSizeLimits } from './session';
 import { fitJs, xtermCss, xtermJs } from './xtermAssets';
 
-type TerminalTheme = { background: string; foreground: string; cursor: string; selectionBackground: string };
+export function terminalTheme({ palette, light }: Theme, speed: number) {
+  const bright = (color: string) => mix(color, palette.fg, 0.3);
+  return {
+    background: palette.well, foreground: palette.fg,
+    cursor: palette.accent, cursorAccent: palette.onAccent,
+    selectionBackground: alpha(palette.accent, 0.32),
+    selectionInactiveBackground: alpha(palette.accent, 0.2),
+    scrollbarSliderBackground: alpha(palette.fg, 0.22),
+    scrollbarSliderHoverBackground: alpha(palette.accent, 0.55),
+    scrollbarSliderActiveBackground: alpha(palette.accent, 0.8),
+    black: light ? palette.fg : palette.bg,
+    red: palette.danger, green: palette.ok, yellow: palette.warn, blue: palette.brand,
+    magenta: palette.magenta, cyan: palette.teal, white: light ? palette.bg : palette.fg,
+    brightBlack: palette.muted,
+    brightRed: bright(palette.danger), brightGreen: bright(palette.ok), brightYellow: bright(palette.warn),
+    brightBlue: bright(palette.brand), brightMagenta: bright(palette.magenta), brightCyan: bright(palette.teal),
+    brightWhite: light ? '#ffffff' : mix(palette.fg, '#ffffff', 0.65),
+    blinkPeriod: speed ? 1 / speed : 0,
+  } satisfies ITheme & { blinkPeriod: number };
+}
+
+type TerminalTheme = ReturnType<typeof terminalTheme>;
 type NativeMessage =
   | { kind: 'write'; data: string }
   | ({ kind: 'reset'; snapshot: string } & TerminalSize)
@@ -27,20 +51,33 @@ export function readTerminalMessage(raw: string): PageMessage | undefined {
   }
 }
 
+const scriptJson = (value: NativeMessage | TerminalTheme) =>
+  JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
 export function injectTerminalMessage(message: NativeMessage): string {
-  const json = JSON.stringify(message).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  return `window.__osdyTerminal(${json});true;`;
+  return `window.__osdyTerminal(${scriptJson(message)});true;`;
 }
 
-const bootstrap = `(() => {
+const bootstrap = (appearance: TerminalTheme) => `(() => {
   const host = document.getElementById('terminal');
+  const { blinkPeriod, ...theme } = ${scriptJson(appearance)};
   const term = new Terminal({
-    fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13, cursorBlink: true,
+    theme,
+    fontFamily: 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Roboto Mono", "Droid Sans Mono", monospace',
+    fontSize: 14, lineHeight: 1.12, cursorStyle: 'bar', cursorWidth: 2, cursorBlink: true,
     linkHandler: { activate() {} },
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(host);
+  // Style the DOM renderer's blink without changing the cursor mode requested by the shell.
+  function setCursorMotion(period) {
+    const element = term.element;
+    if (!element) return;
+    element.classList.toggle('steady-cursor', period === 0);
+    element.style.setProperty('--cursor-blink-period', period + 's');
+  }
+  setCursorMotion(blinkPeriod);
   const post = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
   // The desktop answers the program's queries itself; the phone's emulator stays silent so only
   // what the user types or pastes reaches the shell.
@@ -77,10 +114,13 @@ const bootstrap = `(() => {
         term.resize(cols, rows);
         return write(message.snapshot);
       case 'resize': term.resize(cols, rows); break;
-      case 'theme':
-        term.options.theme = message.theme;
-        host.style.backgroundColor = message.theme.background;
+      case 'theme': {
+        const { blinkPeriod, ...theme } = message.theme;
+        term.options.theme = theme;
+        host.style.backgroundColor = theme.background;
+        setCursorMotion(blinkPeriod);
         break;
+      }
     }
   });
 
@@ -104,16 +144,22 @@ const bootstrap = `(() => {
   measure();
 })();`;
 
-/** A fixed local document. Terminal output is delivered to xterm, never interpolated into the document. */
-export function terminalDocument(): string {
+/** A local document with app-owned appearance. Terminal output is delivered to xterm, never interpolated here. */
+export function terminalDocument(appearance: TerminalTheme): string {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>${xtermCss}
   html, body { margin: 0; padding: 0; overflow: hidden; }
   #terminal { position: absolute; inset: 0; overflow: hidden; }
-  #terminal > .xterm { height: 100%; box-sizing: border-box; padding: 4px; }
+  #terminal > .xterm { height: 100%; box-sizing: border-box; padding: 8px; }
+  #terminal .xterm-scrollable-element > .scrollbar > .slider { border-radius: 999px; }
+  #terminal .xterm-cursor-blink { animation-duration: var(--cursor-blink-period, 1s) !important; }
+  #terminal .steady-cursor .xterm-cursor-blink { animation: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    #terminal .xterm-cursor-blink { animation: none !important; }
+  }
 </style></head><body><div id="terminal"></div>
-<script>${xtermJs}</script><script>${fitJs}</script><script>${bootstrap}</script>
+<script>${xtermJs}</script><script>${fitJs}</script><script>${bootstrap(appearance)}</script>
 </body></html>`;
 }

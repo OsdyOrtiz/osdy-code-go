@@ -21,15 +21,17 @@ function MouthBurst({ size, landingAt, hopTime = Infinity }: {
   });
 }
 
-export function InteractiveBadge({ size, language = appLanguage, artStyle, onLoadEnd, landingAt, landedOn }: {
+export function InteractiveBadge({ size, language = appLanguage, artStyle, onLoadEnd, landingAt, landedOn, staticArt = false }: {
   size: number;
   language?: Language;
   artStyle?: Animated.WithAnimatedValue<ViewStyle>;
   onLoadEnd?: () => void;
   landingAt?: number;
   landedOn?: number;
+  staticArt?: boolean;
 }) {
-  const reduced = useReducedMotion();
+  const systemReduced = useReducedMotion();
+  const reduced = systemReduced || staticArt;
   const [burst, setBurst] = useState<{ id: number; hopTime: number }>();
   const [winkKey, setWinkKey] = useState(0);
   return (
@@ -42,7 +44,7 @@ export function InteractiveBadge({ size, language = appLanguage, artStyle, onLoa
       }}
       onPressOut={() => { if (!reduced) setWinkKey((key) => key + 1); }}>
       <Animated.View pointerEvents="none" {...decorative} style={artStyle}>
-        <Badge size={size} onLoadEnd={onLoadEnd} landed={landedOn !== undefined} comet winkKey={winkKey} />
+        <Badge size={size} onLoadEnd={onLoadEnd} landed={landedOn !== undefined} comet winkKey={winkKey} staticArt={staticArt} />
       </Animated.View>
       {!reduced && <View pointerEvents="none" {...decorative} style={{ position: 'absolute', top: 0, width: size, height: size }}>
         {landingAt !== undefined && <MouthBurst size={size} landingAt={landingAt} />}

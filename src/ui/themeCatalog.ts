@@ -2,6 +2,13 @@
 // Scenes are not ported; `sky` keeps a scene theme's backdrop colors.
 import type { ThemeSource } from './palette';
 
+// The desktop generates the palette list below; Go's picker grouping is maintained here.
+export const originalThemeNames: ReadonlySet<string> = new Set([
+  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
+  'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
+  'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
+]);
+
 export const themeCatalog: readonly ThemeSource[] = [
   {"name": "Studio Light", "light": true, "bg": "#f7f6f3", "fg": "#1f1f1f", "accent": "#3f6a9a", "info": "#3f6a9a", "success": "#3f7d4f", "danger": "#b3423a", "warning": "#9a6b12", "amber": "#9a6b12", "teal": "#3f7d4f", "magenta": "#2f5580", "muted": "#5f5f63", "faint": "#8e8e93", "raised": "#ebe9e4", "border": "#d6d3cc"},
   {"name": "Clay Light", "light": true, "bg": "#f6f3ec", "fg": "#2b2a27", "accent": "#a95334", "info": "#9c4a2e", "success": "#4f7a43", "danger": "#b0413a", "warning": "#94661a", "amber": "#b08124", "teal": "#64945a", "magenta": "#9c4a2e", "muted": "#6b675f", "faint": "#9a958b", "raised": "#ece7dc", "border": "#dcd5c7"},

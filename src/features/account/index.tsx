@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { ConnectionStatus } from '../../connection';
+import type { Connection, ConnectionStatus } from '../../connection';
 import type { Account, Accounts, DesktopInfo } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
@@ -12,9 +12,11 @@ import { backgroundMotion, setBackgroundMotion, subscribeBackgroundMotion } from
 import { Spinner } from '../../ui/Spinner';
 import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
   type Theme } from '../../ui/theme';
-import { themeCatalog } from '../../ui/themeCatalog';
+import { originalThemeNames, themeCatalog } from '../../ui/themeCatalog';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
+import { palCopy } from '../pal/copy';
+import { PalPicker } from '../pal/PalPicker';
 import { About } from './About';
 import { accountCopy } from './copy';
 import { MotionBar } from './MotionBar';
@@ -29,14 +31,15 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: Ap
 }
 
 /** A setting's own screen; `null` is the list of settings. */
-type Setting = 'language' | 'themes' | 'about';
+type Setting = 'language' | 'themes' | 'pal' | 'about';
 // A theme change remounts every screen: reopen the screen that was showing under the previous theme.
 let remembered: { setting: Setting | null; theme: string } | undefined;
 
-export type AccountScreenProps = { status: ConnectionStatus; desktop?: DesktopInfo };
+export type AccountScreenProps = { status: ConnectionStatus; connection: Connection; desktop?: DesktopInfo };
 
-export function AccountScreen({ status, desktop }: AccountScreenProps) {
+export function AccountScreen({ status, connection, desktop }: AccountScreenProps) {
   const t = accountCopy();
+  const pal = palCopy();
   const [setting, setSetting] = useState<Setting | null>(() =>
     remembered && remembered.theme !== currentTheme().name ? remembered.setting : null);
   useEffect(() => { remembered = { setting, theme: currentTheme().name }; }, [setting]);
@@ -67,10 +70,13 @@ export function AccountScreen({ status, desktop }: AccountScreenProps) {
               <Icon name="left" size={20} color={colors.accent} />
               <Text style={[styles.backLabel, styles.onBackdrop]}>{t.back}</Text>
             </Pressable>
-            <Text accessibilityRole="header" style={styles.heading}>{t.screens[setting]}</Text>
+            <Text accessibilityRole="header" style={styles.heading}>{setting === 'pal' ? pal.title : t.screens[setting]}</Text>
           </View>
           {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
-            : <About desktop={status === 'connected' ? desktop : undefined} />}
+            : setting === 'pal' ? (status === 'connected'
+              ? <PalPicker key={connection.generation} connection={connection} generation={connection.generation} />
+              : <Text style={[styles.note, styles.onBackdrop]}>{pal.offline}</Text>)
+              : <About desktop={status === 'connected' ? desktop : undefined} />}
         </> : <>
           <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
           <SettingsList onOpen={setSetting} />
@@ -142,9 +148,9 @@ export function AccountsSection({ accounts, notice: problem, actions }: {
 }
 
 const settingIcons: Record<Setting, IconName> = {
-  language: 'feather', themes: 'sparkles', about: 'info',
+  language: 'feather', themes: 'sparkles', pal: 'paw', about: 'info',
 };
-const settings = ['language', 'themes', 'about'] as const;
+const settings = ['language', 'themes', 'pal', 'about'] as const;
 
 /** Each screen slides and fades in from its side; with reduced motion it simply appears. */
 function Enter({ from, reduced, children }: { from: number; reduced: boolean; children: ReactNode }) {
@@ -166,12 +172,15 @@ function Enter({ from, reduced, children }: { from: number; reduced: boolean; ch
 /** The preference rows: icon, title, the current value and a chevron to its own screen. */
 function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
   const t = accountCopy();
+  const pal = palCopy();
+  const titles = { ...t.screens, pal: pal.title };
   const language = useContext(AppSettingsContext)?.language ?? currentLanguage;
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
   const values: Record<Setting, string> = {
     language: strings.languageName[language],
     themes: `${theme.name} · ${t.motionValues[motion]}`,
+    pal: pal.subtitle,
     about: t.aboutValue,
   };
   return (
@@ -179,14 +188,14 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
       <SectionTitle title={t.preferences} />
       <View style={styles.group}>
         {settings.map((setting, index) => (
-          <Pressable key={setting} accessibilityRole="button" accessibilityLabel={t.screens[setting]}
+          <Pressable key={setting} accessibilityRole="button" accessibilityLabel={titles[setting]}
             accessibilityValue={{ text: values[setting] }} onPress={() => onOpen(setting)}
             style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
             <View style={[styles.tile, styles.tileActive]}>
               <Icon name={settingIcons[setting]} size={18} color={colors.accent} />
             </View>
             <View style={styles.grow}>
-              <Text style={styles.label}>{t.screens[setting]}</Text>
+              <Text style={styles.label}>{titles[setting]}</Text>
               <Text numberOfLines={1} style={styles.note}>{values[setting]}</Text>
             </View>
             <Icon name="right" size={18} color={colors.faint} />
@@ -238,6 +247,10 @@ function LanguageSection() {
 }
 
 const infoOf = new Map(themeCatalog.map((source) => [source.name, source.info]));
+const themeSections = [
+  { id: 'originals', icon: 'sparkles', entries: themes.filter(({ name }) => originalThemeNames.has(name)) },
+  { id: 'classics', icon: 'grid', entries: themes.filter(({ name }) => !originalThemeNames.has(name)) },
+] as const;
 
 function ThemesSection({ reduced }: { reduced: boolean }) {
   const t = accountCopy();
@@ -251,20 +264,29 @@ function ThemesSection({ reduced }: { reduced: boolean }) {
       <MotionBar value={motion} onChange={setBackgroundMotion} reduced={reduced} />
     </View>
     <Text style={[styles.note, styles.onBackdrop]}>{t.themeHint}</Text>
-    {([false, true] as const).map((light) => {
-      const group = t.themeGroups[light ? 'light' : 'dark'];
-      return <View key={group} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
-        <SectionTitle title={group} />
+    {themeSections.map(({ id, icon, entries }) => {
+      const group = t.themeGroups[id];
+      return <View key={id} accessibilityRole="radiogroup" accessibilityLabel={group} style={styles.list}>
+        <View style={styles.themeGroupHeader}>
+          <View accessible={false} style={styles.themeGroupIcon}>
+            <Icon name={icon} size={14} color={colors.accent} />
+          </View>
+          <Text accessibilityRole="header" style={[styles.label, styles.onBackdrop]}>{group}</Text>
+        </View>
         <View style={styles.grid}>
-          {themes.filter((theme) => theme.light === light).map(({ name, palette }) => {
+          {entries.map(({ name, light, palette }) => {
             const selected = active.name === name;
+            const tone = t.themeTone[light ? 'light' : 'dark'];
             return <View key={name} style={cell}>
-              <Pressable accessibilityRole="radio" accessibilityLabel={name}
+              <Pressable accessibilityRole="radio" accessibilityLabel={name} accessibilityValue={{ text: tone }}
                 accessibilityState={{ selected, checked: selected }} onPress={() => setTheme(name)}
                 style={({ pressed }) => [styles.themeTile, selected && styles.themeSelected, pressed && styles.pressed]}>
                 <ThemePreview palette={palette} info={infoOf.get(name) ?? palette.brand} />
                 <View style={styles.themeName}>
-                  <Text numberOfLines={2} style={[styles.themeLabel, styles.grow]}>{name}</Text>
+                  <View style={styles.grow}>
+                    <Text numberOfLines={2} style={styles.themeLabel}>{name}</Text>
+                    <Text style={styles.themeTone}>{tone}</Text>
+                  </View>
                   {selected && <Icon name="check" size={16} color={colors.accent} />}
                 </View>
               </Pressable>
@@ -332,6 +354,10 @@ const styles = themedStyles(() => ({
   tileActive: { borderWidth: 1, borderColor: colors.accent },
   code: { color: colors.muted, fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.5 },
   codeActive: { color: colors.accent },
+  themeGroupHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm,
+    paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  themeGroupIcon: { width: 24, height: 24, borderRadius: radii.well, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.raised },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -spacing.xs },
   cell: { width: '50%', padding: spacing.xs },
   cellWide: { width: '33.333%', padding: spacing.xs },
@@ -340,6 +366,7 @@ const styles = themedStyles(() => ({
   themeSelected: { borderColor: colors.accent, backgroundColor: colors.raised },
   themeName: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: 2, minHeight: 20 },
   themeLabel: { color: colors.fg, fontSize: typeSize.small, ...font.semibold },
+  themeTone: { color: colors.muted, fontSize: typeSize.caption, ...font.medium },
   preview: { height: 68, overflow: 'hidden', borderRadius: radii.well, borderWidth: 1 },
   previewBar: { height: 13, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: spacing.sm },
   previewDot: { width: 5, height: 5, borderRadius: 3 },

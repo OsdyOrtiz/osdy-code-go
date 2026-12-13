@@ -1,6 +1,6 @@
 import { setItemAsync } from 'expo-secure-store';
 import { act } from 'react';
-import { BackHandler, Linking } from 'react-native';
+import { Animated, BackHandler, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../../connection';
 import type { Accounts, DesktopInfo, Dialog } from '../../../protocol';
@@ -9,6 +9,7 @@ import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage, strings } from '../../../strings';
 import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
 import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
+import { themeCatalog } from '../../../ui/themeCatalog';
 import { AccountScreen } from '..';
 
 jest.mock('react-native', () => ({
@@ -20,10 +21,11 @@ jest.mock('react-native', () => ({
   // The bar's handlers land on its host node, so tests can drive a drag directly.
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
-    timing: () => ({ start: jest.fn(), stop: jest.fn() }), spring: () => ({ start: jest.fn() }) },
-  Easing: { cubic: jest.fn(), out: (value: unknown) => value, linear: jest.fn() },
+    timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })), spring: () => ({ start: jest.fn() }),
+    sequence: jest.fn(), loop: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) },
+  Easing: { cubic: jest.fn(), out: (value: unknown) => value, inOut: (value: unknown) => value, linear: jest.fn() },
 }));
-jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('../../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
 jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
@@ -36,6 +38,7 @@ jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsy
 jest.mock('expo-constants', () => ({ __esModule: true, default: { get expoConfig() { return mockExpoConfig; } } }));
 
 let mockExpoConfig: { version: string; android?: { versionCode: number } } | null;
+let mockReducedMotion: boolean;
 const agentId = 'a3';
 const generation = 4;
 const request = jest.fn();
@@ -57,6 +60,9 @@ beforeEach(() => {
   request.mockReset();
   request.mockResolvedValue({});
   mockExpoConfig = { version: '2.3.4', android: { versionCode: 42 } };
+  mockReducedMotion = true;
+  jest.mocked(Animated.timing).mockClear();
+  jest.mocked(Animated.loop).mockClear();
   jest.mocked(Linking.openURL).mockReset().mockResolvedValue(undefined);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
@@ -79,7 +85,7 @@ const emit = (frame: object) => act(() => { for (const listener of listeners) li
 const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
 const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
 const render = (props: { desktop?: DesktopInfo; status?: ConnectionStatus } = {}) =>
-  act(() => root.render(<AccountScreen status={props.status ?? 'connected'} desktop={props.desktop} />));
+  act(() => root.render(<AccountScreen status={props.status ?? 'connected'} connection={connection} desktop={props.desktop} />));
 const confirmation = { id: 'request', kind: 'confirm', title: '¿Cambiar de cuenta?', message: 'Osdy Gentle' } as const;
 const renderAgent = (dialog?: Dialog) =>
   act(() => root.render(<AgentScreen agentId={agentId} gone={false} status="connected" connection={connection}
@@ -240,24 +246,83 @@ test('a malformed accounts feed drops the frame and keeps the last one', async (
   expect(texts()).toEqual(expect.arrayContaining(['Work account', 'Personal', '5h 68% left · weekly 91% left']));
 });
 
-test('Temas lists the desktop themes as dark and light radios and applies the pressed one', async () => {
+const originalNames = [
+  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
+  'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
+  'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
+];
+const classicNames = [
+  'Dracula', 'Nord', 'Tokyo Night', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
+  'Solarized Dark', 'Rosé Pine', 'Kanagawa', 'Everforest', 'Monokai', 'Ayu Dark', 'Night Owl', 'GitHub Dark',
+  'Material', "Synthwave '84", 'GitHub Light', 'Catppuccin Latte',
+];
+const themeGroups = () => find('View').filter(({ props }) => props.accessibilityRole === 'radiogroup');
+const themeNamesIn = (group: ReturnType<typeof themeGroups>[number]) => group.queryAll((node) =>
+  node.props.accessibilityRole === 'radio').map(({ props }) => props.accessibilityLabel);
+
+test.each([
+  ['es', 'Temas', 'Animaciones del fondo', 'Originales de Osdy Code', 'Clásicos', 'Claro', 'Oscuro'],
+  ['en', 'Themes', 'Background animations', 'Osdy Code originals', 'Classics', 'Light', 'Dark'],
+] as const)('%s theme picker shows originals then classics with light/dark marks',
+  async (locale, picker, motion, originals, classics, light, dark) => {
+    setLanguage(locale);
+    render();
+    await press(picker);
+    expect(find('Text').filter(({ props }) => props.accessibilityRole === 'header')
+      .map(({ children }) => children.join(''))).toEqual([picker, motion, originals, classics]);
+    expect(themeGroups().map(({ props }) => props.accessibilityLabel)).toEqual([originals, classics]);
+    for (const { name, light: isLight } of themeCatalog) {
+      const radio = control(name);
+      const tone = isLight ? light : dark;
+      expect(radio.props.accessibilityValue).toEqual({ text: tone });
+      expect(radio.queryAll((node) => node.type === 'Text').map(({ children }) => children.join(''))).toContain(tone);
+    }
+  });
+
+test('the two theme groups contain all S15 originals and classics in catalog order', async () => {
+  render();
+  await press('Temas');
+  expect(themeGroups().map(themeNamesIn)).toEqual([originalNames, classicNames]);
+});
+
+test('the originals and classics cover the catalog once, keeping previews and touch targets', async () => {
+  render();
+  await press('Temas');
+  expect(texts()).toContain('Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.');
+  expect(texts()).not.toContain('Cuentas Osdy');
+  const names = themeGroups().filter(({ props }) => ['Originales de Osdy Code', 'Clásicos'].includes(props.accessibilityLabel))
+    .flatMap(themeNamesIn);
+  expect(names).toHaveLength(find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio').length);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.sort()).toEqual(themeCatalog.map(({ name }) => name).sort());
+  for (const { name, palette } of themes) {
+    const radio = control(name);
+    expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+    expect(radio.queryAll(({ type, props }) => type === 'View' && props.accessible === false &&
+      props.style?.[1]?.backgroundColor === palette.bg && props.style?.[1]?.borderColor === palette.border)).toHaveLength(1);
+  }
+});
+
+test('selecting a theme from either group applies it, saves it, and keeps Settings on Temas', async () => {
   try {
     render();
     await press('Temas');
-    expect(texts()).toEqual(expect.arrayContaining(['Oscuros', 'Claros',
-      'Los colores de Osdy Code Desktop. Los temas con escena usan sus colores y las partículas de la app.']));
-    expect(texts()).not.toContain('Cuentas Osdy');
-    const radios = find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio');
-    expect(radios.map(({ props }) => props.accessibilityLabel)).toEqual([
-      ...themes.filter(({ light }) => !light), ...themes.filter(({ light }) => light)].map(({ name }) => name));
-    expect(radios).toHaveLength(37);
-    for (const radio of radios) expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
-    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: true, checked: true });
+    const selectedGroup = (name: string) => themeGroups().find((group) => group.queryAll(({ props }) =>
+      props.accessibilityRole === 'radio' && props.accessibilityLabel === name && props.accessibilityState.selected).length > 0)
+      ?.props.accessibilityLabel;
+    expect(control(DEFAULT_THEME).props.accessibilityState).toEqual({ selected: true, checked: true });
+    await press('Studio Light');
+    expect(currentTheme().name).toBe('Studio Light');
+    expect(control('Studio Light').props.accessibilityState).toEqual({ selected: true, checked: true });
+    expect(control(DEFAULT_THEME).props.accessibilityState).toEqual({ selected: false, checked: false });
+    expect(setItemAsync).toHaveBeenLastCalledWith('theme', 'Studio Light');
+    const original = selectedGroup('Studio Light');
     await press('Dracula');
     expect(currentTheme().name).toBe('Dracula');
     expect(control('Dracula').props.accessibilityState).toEqual({ selected: true, checked: true });
-    expect(control('Mapache Neon Tokyo').props.accessibilityState).toEqual({ selected: false, checked: false });
+    expect(control('Studio Light').props.accessibilityState).toEqual({ selected: false, checked: false });
     expect(setItemAsync).toHaveBeenLastCalledWith('theme', 'Dracula');
+    expect([original, selectedGroup('Dracula')]).toEqual(['Originales de Osdy Code', 'Clásicos']);
     // The theme change remounts the app: Ajustes reopens on Temas once, then a fresh visit starts on the list.
     act(() => root.unmount());
     root = createRoot({ textComponentTypes: ['Text'] });
@@ -292,7 +357,7 @@ test('Temas shows the background animations as a four-step bar above the theme g
   expect(texts()).toEqual(expect.arrayContaining(['Apagadas', 'Lentas', 'Rápidas']));
   // The current level above the bar and under it.
   expect(texts().filter((text) => text === 'Normales')).toHaveLength(2);
-  expect(texts().indexOf('Animaciones del fondo')).toBeLessThan(texts().indexOf('Oscuros'));
+  expect(texts().indexOf('Animaciones del fondo')).toBeLessThan(texts().indexOf('Originales de Osdy Code'));
   for (const step of ['Apagadas', 'Lentas', 'Normales', 'Rápidas']) {
     expect(control(step).props.style[0].height).toBeGreaterThanOrEqual(44);
   }
@@ -351,15 +416,17 @@ test('the bar answers the accessibility increment and decrement actions and stop
   expect(control('Temas').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Animaciones apagadas' });
 });
 
-test('Ajustes lists only language, themes and About with their current values, without reading agent data', () => {
+test('Ajustes lists preferences, including Osdy Pal, without making desktop requests', () => {
   render();
   expect(heading()).toBe('Ajustes');
   const rows = find('Pressable').filter(({ props }) => props.accessibilityRole === 'button');
   expect(rows.map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text])).toEqual([
-    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'], ['Acerca de', 'Información del proyecto']]);
+    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'],
+    ['Osdy Pal', 'Cambia el Pal elegido en tu escritorio.'], ['Acerca de', 'Información del proyecto']]);
   for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
   expect(texts()).toEqual(expect.arrayContaining(['Preferencias', 'Español']));
-  for (const absent of ['Cuentas y modelos', 'Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo', 'Osdy Code Go']) {
+  for (const absent of ['Cuentas y modelos', 'Cuentas Osdy', 'Personal', 'Originales de Osdy Code', 'Clásicos',
+    'Animaciones del fondo', 'Osdy Code Go']) {
     expect(texts()).not.toContain(absent);
   }
   expect(request).not.toHaveBeenCalled();
@@ -384,6 +451,71 @@ test('Acerca de shows the app, build, license, author and connected desktop', as
   render({ desktop, status: 'waiting' });
   expect(texts()).toContain('No conectado');
   expect(texts()).not.toContain('Osdy Code Desktop · Mac 0.8.1');
+});
+
+test('the branded About screen retains every existing detail and link', async () => {
+  setLanguage('en');
+  render({ desktop: { name: 'Osdy Code Desktop · Mac', version: '0.8.1' } });
+  await press('About');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Osdy Code Go', 'Android and iOS companion app for Osdy Code Desktop.',
+    'Version', '2.3.4 (build 42)', 'License', 'MIT', 'Author', 'Osdy Ortiz',
+    'Connected desktop', 'Osdy Code Desktop · Mac 0.8.1',
+    'Head of Development and Innovation · Full-Stack Developer · AI Software Engineer',
+    'Conocimiento de Senior, Corazón de Junior', 'Third-party licenses',
+    'The npm packages built into the app keep their own licenses.',
+  ]));
+  const links = find('Pressable').filter(({ props }) => props.accessibilityRole === 'link');
+  expect(links.map((link) => link.queryAll((node) => node.type === 'Text')
+    .map(({ children }) => children.join('')).join(''))).toEqual([
+    'Repository', 'Issues', 'License', 'Website', 'Osdy Code Desktop', 'package.json',
+  ]);
+  for (const { props } of links) expect(props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+  expect(find('BadgeArt')).toHaveLength(1);
+});
+
+test('About keeps the brand art visible when background animations are turned off', async () => {
+  mockReducedMotion = false;
+  setBackgroundMotion('off');
+  render();
+  await press('Acerca de');
+  expect(find('AnimatedLogo')).toHaveLength(0);
+  expect(find('BadgeArt')).toHaveLength(1);
+  expect(jest.mocked(Animated.loop)).not.toHaveBeenCalled();
+  expect(texts()).toContain('Osdy Code Go');
+  act(() => setBackgroundMotion('normal'));
+  expect(find('AnimatedLogo')).toHaveLength(1);
+  expect(find('BadgeArt')).toHaveLength(0);
+});
+
+test('the About glow follows the playback speed and stops for OS Reduce Motion', async () => {
+  mockReducedMotion = false;
+  setBackgroundMotion('slow');
+  render();
+  await press('Acerca de');
+  const fadeOutDuration = () => jest.mocked(Animated.timing).mock.calls
+    .filter(([, config]) => config.toValue === 0).at(-1)?.[1].duration;
+  const loops = jest.mocked(Animated.loop);
+  expect(loops).toHaveBeenCalledTimes(1);
+  const slowLoop = loops.mock.results[0].value;
+  const slowDuration = fadeOutDuration();
+  expect(slowLoop.start).toHaveBeenCalledTimes(1);
+  expect(slowDuration).toBeGreaterThan(0);
+
+  act(() => setBackgroundMotion('fast'));
+  expect(slowLoop.stop).toHaveBeenCalledTimes(1);
+  expect(fadeOutDuration()).toBeCloseTo(slowDuration! / 3.2);
+  expect(loops).toHaveBeenCalledTimes(2);
+  const fastLoop = loops.mock.results[1].value;
+  expect(fastLoop.start).toHaveBeenCalledTimes(1);
+
+  mockReducedMotion = true;
+  render();
+  expect(fastLoop.stop).toHaveBeenCalledTimes(1);
+  expect(loops).toHaveBeenCalledTimes(2);
+  expect(find('AnimatedLogo')).toHaveLength(0);
+  expect(find('BadgeArt')).toHaveLength(1);
+  expect(texts()).toContain('Osdy Code Go');
 });
 
 test('About shows a version without a build and says Not connected without desktop info', async () => {
@@ -462,7 +594,9 @@ test('titles and labels drawn on the backdrop keep a strong shadow', async () =>
   expect(style('Ajustes')).toMatchObject(halo);
   expect(style('Preferencias')).toMatchObject({ ...halo, color: '#9096bc' });
   await press('Temas');
-  for (const label of ['Temas', 'Animaciones del fondo', 'Oscuros']) expect(style(label)).toMatchObject(halo);
+  for (const label of ['Temas', 'Animaciones del fondo', 'Originales de Osdy Code', 'Clásicos']) {
+    expect(style(label)).toMatchObject(halo);
+  }
 });
 
 test('a setting opens on its own screen; the back button returns to the list', async () => {
