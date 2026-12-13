@@ -1,6 +1,6 @@
 import { setItemAsync } from 'expo-secure-store';
 import { act } from 'react';
-import { BackHandler, Linking } from 'react-native';
+import { Animated, BackHandler, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../../connection';
 import type { Accounts, DesktopInfo, Dialog } from '../../../protocol';
@@ -20,10 +20,11 @@ jest.mock('react-native', () => ({
   // The bar's handlers land on its host node, so tests can drive a drag directly.
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
-    timing: () => ({ start: jest.fn(), stop: jest.fn() }), spring: () => ({ start: jest.fn() }) },
-  Easing: { cubic: jest.fn(), out: (value: unknown) => value, linear: jest.fn() },
+    timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })), spring: () => ({ start: jest.fn() }),
+    sequence: jest.fn(), loop: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) },
+  Easing: { cubic: jest.fn(), out: (value: unknown) => value, inOut: (value: unknown) => value, linear: jest.fn() },
 }));
-jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
+jest.mock('../../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('../../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
 jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
@@ -36,6 +37,7 @@ jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsy
 jest.mock('expo-constants', () => ({ __esModule: true, default: { get expoConfig() { return mockExpoConfig; } } }));
 
 let mockExpoConfig: { version: string; android?: { versionCode: number } } | null;
+let mockReducedMotion: boolean;
 const agentId = 'a3';
 const generation = 4;
 const request = jest.fn();
@@ -57,6 +59,9 @@ beforeEach(() => {
   request.mockReset();
   request.mockResolvedValue({});
   mockExpoConfig = { version: '2.3.4', android: { versionCode: 42 } };
+  mockReducedMotion = true;
+  jest.mocked(Animated.timing).mockClear();
+  jest.mocked(Animated.loop).mockClear();
   jest.mocked(Linking.openURL).mockReset().mockResolvedValue(undefined);
   root = createRoot({ textComponentTypes: ['Text'] });
 });
@@ -384,6 +389,71 @@ test('Acerca de shows the app, build, license, author and connected desktop', as
   render({ desktop, status: 'waiting' });
   expect(texts()).toContain('No conectado');
   expect(texts()).not.toContain('Osdy Code Desktop · Mac 0.8.1');
+});
+
+test('the branded About screen retains every existing detail and link', async () => {
+  setLanguage('en');
+  render({ desktop: { name: 'Osdy Code Desktop · Mac', version: '0.8.1' } });
+  await press('About');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Osdy Code Go', 'Android and iOS companion app for Osdy Code Desktop.',
+    'Version', '2.3.4 (build 42)', 'License', 'MIT', 'Author', 'Osdy Ortiz',
+    'Connected desktop', 'Osdy Code Desktop · Mac 0.8.1',
+    'Head of Development and Innovation · Full-Stack Developer · AI Software Engineer',
+    'Conocimiento de Senior, Corazón de Junior', 'Third-party licenses',
+    'The npm packages built into the app keep their own licenses.',
+  ]));
+  const links = find('Pressable').filter(({ props }) => props.accessibilityRole === 'link');
+  expect(links.map((link) => link.queryAll((node) => node.type === 'Text')
+    .map(({ children }) => children.join('')).join(''))).toEqual([
+    'Repository', 'Issues', 'License', 'Website', 'Osdy Code Desktop', 'package.json',
+  ]);
+  for (const { props } of links) expect(props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+  expect(find('BadgeArt')).toHaveLength(1);
+});
+
+test('About keeps the brand art visible when background animations are turned off', async () => {
+  mockReducedMotion = false;
+  setBackgroundMotion('off');
+  render();
+  await press('Acerca de');
+  expect(find('AnimatedLogo')).toHaveLength(0);
+  expect(find('BadgeArt')).toHaveLength(1);
+  expect(jest.mocked(Animated.loop)).not.toHaveBeenCalled();
+  expect(texts()).toContain('Osdy Code Go');
+  act(() => setBackgroundMotion('normal'));
+  expect(find('AnimatedLogo')).toHaveLength(1);
+  expect(find('BadgeArt')).toHaveLength(0);
+});
+
+test('the About glow follows the playback speed and stops for OS Reduce Motion', async () => {
+  mockReducedMotion = false;
+  setBackgroundMotion('slow');
+  render();
+  await press('Acerca de');
+  const fadeOutDuration = () => jest.mocked(Animated.timing).mock.calls
+    .filter(([, config]) => config.toValue === 0).at(-1)?.[1].duration;
+  const loops = jest.mocked(Animated.loop);
+  expect(loops).toHaveBeenCalledTimes(1);
+  const slowLoop = loops.mock.results[0].value;
+  const slowDuration = fadeOutDuration();
+  expect(slowLoop.start).toHaveBeenCalledTimes(1);
+  expect(slowDuration).toBeGreaterThan(0);
+
+  act(() => setBackgroundMotion('fast'));
+  expect(slowLoop.stop).toHaveBeenCalledTimes(1);
+  expect(fadeOutDuration()).toBeCloseTo(slowDuration! / 3.2);
+  expect(loops).toHaveBeenCalledTimes(2);
+  const fastLoop = loops.mock.results[1].value;
+  expect(fastLoop.start).toHaveBeenCalledTimes(1);
+
+  mockReducedMotion = true;
+  render();
+  expect(fastLoop.stop).toHaveBeenCalledTimes(1);
+  expect(loops).toHaveBeenCalledTimes(2);
+  expect(find('AnimatedLogo')).toHaveLength(0);
+  expect(find('BadgeArt')).toHaveLength(1);
+  expect(texts()).toContain('Osdy Code Go');
 });
 
 test('About shows a version without a build and says Not connected without desktop info', async () => {

@@ -1,0 +1,39 @@
+# Go UI parity
+
+Phone UI refresh plus desktop parity for git, file reading and Pal selection.
+Spans two repos: `osdy-code-desktop` (protocol doc, Rust handlers) and `OsdyCodeGo` (types, screens).
+Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy-code-desktop.
+
+## Specs
+
+- S1 — "quiero mejorar como se muestra el acerca de, quiero algo mucho mas bonito y visualmente llamativo..": redesign `src/features/account/About.tsx` keeping all current information (description, version/build, license, author, connected desktop, links, motto, third-party notice), reusing the brand art (`src/ui/Brand.tsx`, `src/ui/brand/*`, `PalLogo`). L4: "tenes libre uso a usar las animaciones que quieras para que todo se vea bien" — rich animations are welcome; they still follow the app's existing motion preference setting (`src/ui/motionPreference.ts`).
+- S2 — "en el workspace para abrir la terminal quiero cambiar el flujo quiero dejar un solo boton que sea el boton de + y que levante un modal con dos opciones Agente y Terminal con sus botones e iconos.": in `WorkspaceDrawer`, one `+` button per workspace opens a modal with two options, "Agente" (sends `new_session`) and "Terminal" (the existing biometric `term_open` flow), each with its button and icon. The separate terminal button goes away.
+- S3 — "tambien me gustaria tener en el apartado de git todas las funcionalidades que tenemos en el desktop": git section of the agent panel reaches desktop parity — decided "Paridad total" (L2): changes panel (diff, stage/unstage, discard, stash, commit, commit+push) plus fetch/pull, branches (create, switch, detached checkout), tags, history (paginated log), cherry-pick, revert, reset, reword, remotes, worktrees, LFS, continue/abort. Needs new protocol methods and desktop handlers (L2: "Sí, teléfono + desktop").
+- S4 — Security (L2: "Sí, biometría"): destructive remote git actions (discard, reset, push, and other history-rewriting or remote-writing ops) require biometrics on the phone, like the terminal.
+- S5 — "en archivos quisiera tener la funcionalidad de leer los archivos.": tapping a file in the agent panel's Files tree opens a read-only viewer of its contents. Needs a new read-only protocol request with the same path rules as `list_dir` (inside `cwd`, no ignored files, no `.git`) and a size limit.
+- S6 — "en el sidemenu derecho, la seccion de tareas y subagentes podriamos dejarlo en uno solo.": the `subagents` and `jobs` tabs of `AgentPanel` become one tab (L2: "Sí, subagentes + jobs"), with both groups inside.
+- S7 — "me gustaria tambien si pudieramos llevarnos la seleccion de osdy pal y colocarlo en ajustes": phone Settings gets a Pal selection (list the desktop's Pals, choose one), applied on the desktop as its own selection does. Needs new protocol methods and desktop handlers.
+- S8 — "no tengo boton para cerrar terminal desde el workspace": each terminal row in `WorkspaceDrawer` (~line 346) gets a close button, like agent sessions have, that sends the existing `term_close` and asks for confirmation first.
+
+## Tasks
+
+| ID | Specs | Repo | Route | Status | Commit |
+|---|---|---|---|---|---|
+| T1 | S1 | app | worker | pending | — | About redesign |
+| T2 | S2, S6, S8 | app | worker | pending | — | `+` modal Agent/Terminal; merged subagents+jobs tab |
+| T3 | S3, S5, S7 | desktop | worker | pending | — | Protocol doc: `read_file`, Pal list/select, git read + action methods |
+| T4 | S5, S7 | desktop | worker | pending | — | Rust handlers for `read_file` and Pal list/select |
+| T5 | S3, S4 | desktop | worker | pending | — | Rust handlers for git read (diff, log, refs) and actions |
+| T6 | S5, S7 | app | worker | pending | — | Types + file viewer + Pal picker in Settings |
+| T7 | S3, S4 | app | worker | pending | — | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
+| T8 | S1–S7 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
+
+Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
+
+## Log
+
+- L1 — "quiero hacer ynos cambios en la Ui de go, quiero mejorar como se muestra el acerca de, quiero algo mucho mas bonito y visualmente llamativo.. en el workspace para abrir la terminal quiero cambiar el flujo quiero dejar un solo boton que sea el boton de + y que levante un modal con dos opciones Agente y Terminal con sus botones e iconos. tambien me gustaria tener en el apartado de git todas las funcionalidades que tenemos en el desktop en archivos quisiera tener la funcionalidad de leer los archivos. en el sidemenu derecho, la seccion de tareas y subagentes podriamos dejarlo en uno solo. me gustaria tambien si pudieramos llevarnos la seleccion de osdy pal y colocarlo en ajustes"
+- L2 — Decisions: repos "Sí, teléfono + desktop"; git "Paridad total"; destructive actions "Sí, biometría"; right panel "Sí, subagentes + jobs".
+- L4 — "no recuerdo haberte dicho lo de las animaciones pero tenes libre uso a usar las animaciones que quieras para que todo se vea bien"
+- L5 — "no tengo boton para cerrar terminal desde el workspace"
+- L3 — Exploration: protocol has git state only (`docs/remote-protocol.md:96–116,484–516`), no file read, Pal read-only (`src/protocol.ts:521`). Desktop git: `crates/app/src/features/git/{changes,ops,refs,log}.rs`, UI `crates/app/src/features/files/changes.rs`; viewer reader `crates/app/src/features/files/viewer.rs:1538`; remote parse `crates/core/src/remote/protocol.rs:562,622`, dispatch `crates/app/src/features/remote/server.rs:1267,1371`, `inventory.rs:940`, folders `remote/folders.rs`; Pal studio `crates/app/src/features/pets/screen.rs`.
