@@ -26,14 +26,14 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 | T1 | S1 | app | worker | done | d82cf63 | About redesign |
 | T2 | S2, S6, S8 | app | worker | done | 73b87d9 | `+` modal Agent/Terminal; merged subagents+jobs tab |
 | T3 | S3, S5, S7 | desktop | worker | done | desktop 04570d9d | Protocol doc: `read_file`, Pal list/select, git read + action methods |
-| T4 | S5, S7 | desktop | worker | in progress | — | Rust handlers for `read_file` and Pal list/select |
-| T5 | S3, S4 | desktop | worker | pending | — | Rust handlers for git read (diff, log, refs) and actions |
+| T4 | S5, S7 | desktop | worker | done | desktop 9246389a | Rust handlers for `read_file` and Pal list/select |
+| T5 | S3, S4 | desktop | worker | in progress | — | Rust handlers for git read (diff, log, refs) and actions |
 | T6 | S5, S7 | app | worker | done | a3899f3 | Types + file viewer + Pal picker in Settings |
 | T7 | S3, S4 | app | worker | done (desktop handlers pending T5) | 47f9104 | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
-| T9 | S9 | desktop | worker | pending (after T4: shares remote/**) | — | Terminal-printed URLs feed previews |
+| T9 | S9 | desktop | worker | in progress | — | Terminal-printed URLs feed previews |
 | T10 | S10 | app | worker | done | 8f9e9d4 | Terminal visual polish |
 | T11 | S11 | app | worker | done | 847e9de | Intro types Osdy Code, then a wow "Go" |
-| T12 | S12 | app | worker | in progress | — | Go landing: glitch, raccoon cameo, constellation |
+| T12 | S12 | app | worker | done | 78793af | Go landing: glitch, raccoon cameo, constellation |
 | T8 | S1–S12 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
 
 Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
