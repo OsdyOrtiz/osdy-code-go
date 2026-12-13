@@ -8,7 +8,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 export type ProfileAction = DistributiveOmit<ProfileActionParams, 'agentId'>;
 
 /** `outdated`: the desktop answered `unknown_method`. */
-export type ProfilesProblem = 'outdated' | { text: string };
+export type ProfilesProblem = 'outdated' | { text: string; uncertain?: boolean };
 
 /** The desktop's own message for the errors the protocol names; a generic one otherwise. */
 function problemOf(cause: unknown, fallback: string): ProfilesProblem {
@@ -62,7 +62,10 @@ export function useProfiles({ agentId, status, connection }: {
       const problem = problemOf(cause, profilesCopy().actionFailed);
       if (problem === 'outdated') setLoaded({ key, problem });
       // The operation may still finish on the desktop: read the screen again (remote-protocol.md, Answers).
-      else if (cause instanceof RemoteError && cause.code === 'not_ready') void load(true);
+      else if (cause instanceof RemoteError && cause.code === 'not_ready') {
+        void load(true);
+        return { ...problem, uncertain: true };
+      }
       return problem;
     } finally {
       setBusy(false);

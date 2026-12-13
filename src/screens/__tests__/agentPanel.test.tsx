@@ -86,7 +86,7 @@ test('shows accessible tabs in order and switches between one section at a time,
   }
 
   const sectionRows = ['reviewer', 'package.json', 'Abrir herramientas de Git', 'Engram · osdy', 'localhost:5173',
-    'Work', 'No hay perfiles de modelo.'];
+    'Work', 'No hay perfiles de modelo. Crea uno con «Nuevo perfil» o importa una exportación.'];
   for (const [index, visible] of sectionRows.entries()) {
     if (index > 0) await act(async () => tabs()[index].props.onPress());
     expect(tabs().map((node) => node.props.accessibilityState.selected)).toEqual(

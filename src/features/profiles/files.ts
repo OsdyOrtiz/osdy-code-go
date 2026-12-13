@@ -9,7 +9,8 @@ export async function pickProfileText(): Promise<string | null> {
   return result.canceled ? null : new File(result.assets[0].uri).text();
 }
 
-/** Hands a profile export to the system share sheet, to save or send it. */
-export async function shareProfileExport({ fileName, text }: { fileName: string; text: string }): Promise<void> {
-  await Share.share({ title: fileName, message: text });
+/** Hands a profile export to the system share sheet, to save or send it; false when the user dismissed it. */
+export async function shareProfileExport({ fileName, text }: { fileName: string; text: string }): Promise<boolean> {
+  const { action } = await Share.share({ title: fileName, message: text });
+  return action !== Share.dismissedAction;
 }
