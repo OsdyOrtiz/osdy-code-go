@@ -7,6 +7,7 @@ import { DesktopsScreen } from '../../screens/DesktopsScreen';
 import { AnimatedBanner, AnimatedLogo } from '../Brand';
 import { Intro } from '../Intro';
 import { raccoon } from '../backdrop/raccoon';
+import { DEFAULT_INTRO, setIntroPreference } from '../introPreference';
 import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPreference';
 import { useReducedMotion } from '../useReducedMotion';
 
@@ -62,6 +63,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
+  setIntroPreference(DEFAULT_INTRO);
   mockWindow.width = 390;
   mockWindow.height = 844;
   jest.useRealTimers();
@@ -965,6 +967,7 @@ test('S8: intro music starts with the animated intro and stops at 3 s, on skip, 
   expect(playIntroMusic).not.toHaveBeenCalled();
   layout();
   expect(playIntroMusic).toHaveBeenCalledTimes(1);
+  expect(playIntroMusic).toHaveBeenCalledWith('voltaje');
   advance(2999);
   expect(stopMusic).not.toHaveBeenCalled();
   advance(1);
@@ -997,6 +1000,159 @@ test('S8: intro music starts with the animated intro and stops at 3 s, on skip, 
   press();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(playIntroMusic).not.toHaveBeenCalled();
+});
+
+const remount = () => {
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+};
+const keyCount = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'key').length;
+const pulseCount = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'pulse').length;
+const clockTo = (ms: number) => jest.mocked(Animated.timing).mock.calls.find(([, config]) => config.toValue === ms);
+const bandShift = () => StyleSheet.flatten(pulseSlices()[0]?.parent?.props.style)?.transform[0].translateX;
+// Glitch slice changes after the charge at goAt: every hold until the settle at goAt + 1600.
+const expectGlitchCuts = (goAt: number, cuts: number[]) => {
+  advance(goAt);
+  advance(1180);
+  let now = 1180;
+  for (const cut of [...cuts, 1600]) {
+    const shift = bandShift();
+    expect(shift).toBeDefined();
+    advance(cut - now - 1);
+    expect(bandShift()).toBe(shift);
+    advance(1);
+    now = cut;
+  }
+  expect(pulseSlices()).toHaveLength(0);
+};
+const prismaSky = () => root.container.queryAll((node) => node.props.testID === 'prisma-sky')[0];
+const rays = () => root.container.queryAll((node) => node.type === 'AnimatedView' && node.props.testID === 'prisma-ray');
+const rayOpacity = (i: number) => StyleSheet.flatten(rays()[i].props.style).opacity;
+
+test('S1: the intro reads the saved choice once at mount; a later change waits for the next launch', () => {
+  setIntroPreference('original');
+  const onDone = openIntro();
+  layout();
+  expect(playIntroMusic).toHaveBeenCalledWith('original');
+  setIntroPreference('prisma');
+  act(() => root.render(<Intro fontsLoaded language="es" onDone={onDone} />));
+  advance(2999);
+  expect(prismaSky()).toBeUndefined();
+  expect(sky()).toBeDefined();
+  advance(1);
+  expect(labels()).not.toContain('Tocá para empezar');
+  expect(playIntroMusic).toHaveBeenCalledTimes(1);
+});
+
+test('S2: Original replays the first intro: its track, 4.6 s keys, even glitch, tagline, heart and plain sky', () => {
+  setIntroPreference('original');
+  openIntro();
+  layout();
+  expect(playIntroMusic).toHaveBeenCalledWith('original');
+  expect(clockTo(4600)).toBeUndefined();
+  expect(clockTo(3000)).toBeUndefined();
+  const spark = sky()!.queryAll((node) => node.props.testID === 'intro-sky-spark')[0];
+  expect(StyleSheet.flatten(spark.props.style).transform).toBeUndefined();
+  const calls = jest.mocked(Animated.timing).mock.calls.map(([, config]) => config);
+  expect(calls.filter(({ duration, delay }) => duration === 350 && !delay)).toHaveLength(1);
+  const rises = calls.filter(({ duration }) => duration === 500).map(({ delay }) => delay!);
+  expect([rises[0], rises[1] - rises[0], rises[tagline[0].length]]).toEqual([3260, 25, 3380]);
+  expect(calls.filter(({ duration }) => duration === 450).map(({ delay }) => delay)).toEqual([3500]);
+  let last = 0;
+  for (const [i, at] of [410, 505, 570, 640, 730, 1180, 1285, 1365, 1450].entries()) {
+    advance(at - last - 1);
+    expect(keyCount()).toBe(i);
+    advance(1);
+    last = at;
+  }
+  expect(keyCount()).toBe(9);
+  advance(1600 - 1450);
+  expectGlitchCuts(0, [1264, 1348, 1432, 1516]);
+  expect(pulseCount()).toBe(1);
+  advance(4599 - 3200);
+  expect(stopMusic).not.toHaveBeenCalled();
+  expect(labels()).not.toContain('Tocá para empezar');
+  advance(1);
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+  expect(labels()).toContain('Tocá para empezar');
+});
+
+test('S3: Voltaje stays the default with its drum-fill glitch', () => {
+  openIntro();
+  layout();
+  expect(playIntroMusic).toHaveBeenCalledWith('voltaje');
+  expect(prismaSky()).toBeUndefined();
+  expectGlitchCuts(800, [1222, 1300, 1438, 1513]);
+  expect(pulseCount()).toBe(1);
+});
+
+test('S4: Prisma splits a beam behind the logo into cyan, violet and amber rays that bloom on its chords', () => {
+  setIntroPreference('prisma');
+  const onDone = openIntro();
+  expect(sky()).toBeUndefined();
+  expect(prismaSky()?.props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants' });
+  expect(StyleSheet.flatten(prismaSky()!.props.style).backgroundColor).toBe('#000');
+  // Before layout the first frame is dark, not the fully lit finale.
+  expect(rays().map((_, i) => rayOpacity(i).__getValue())).toEqual([0, 0, 0]);
+  expect(playIntroMusic).not.toHaveBeenCalled();
+  // Each ray fades from its own ink at the logo.
+  const rgb = (color: number) => color & 0xffffff;
+  expect(rays().map((ray) => rgb(ray.queryAll(({ type }) => type === 'RNSVGLinearGradient')[0].props.gradient[1])))
+    .toEqual(['#7dcfff', '#bb9af7', '#e0af68'].map((hex) => rgb(processColor(hex) as number)));
+  layout();
+  expect(playIntroMusic).toHaveBeenCalledWith('prisma');
+  const playback = clockTo(3000);
+  expect(playback?.[1]).toMatchObject({ duration: 3000, useNativeDriver: true, isInteraction: false });
+  const sample = (ms: number, value: { __getValue(): number }) => {
+    (playback![0] as Animated.Value).setValue(ms);
+    return value.__getValue();
+  };
+  for (const [i, chord] of [800, 1600, 2400].entries()) {
+    expect(sample(chord - 100, rayOpacity(i))).toBe(0);
+    expect(sample(chord, rayOpacity(i))).toBeGreaterThan(sample(chord + 400, rayOpacity(i)));
+    expect(sample(chord + 400, rayOpacity(i))).toBeGreaterThan(.5);
+  }
+  // The keys keep Voltaje's pace; the glitch keeps even holds on Prisma's own track.
+  advance(650);
+  expect(keyCount()).toBe(9);
+  expectGlitchCuts(150, [1264, 1348, 1432, 1516]);
+  advance(599);
+  expect(stopMusic).not.toHaveBeenCalled();
+  advance(1);
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+  expect(labels()).toContain('Tocá para empezar');
+  // Composed, the rays hold still.
+  expect(typeof rayOpacity(0)).toBe('number');
+  press();
+  advance(600);
+  expect(onDone).toHaveBeenCalledTimes(1);
+
+  remount();
+  stopMusic.mockClear();
+  openIntro();
+  layout();
+  advance(1000);
+  press();
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+  expect(rays().map((_, i) => rayOpacity(i))).toEqual([.7, .7, .7]);
+});
+
+test.each([
+  ['reduced motion', () => jest.mocked(useReducedMotion).mockReturnValue(true)],
+  ['app motion off', () => setBackgroundMotion('off')],
+])('S4: with %s Prisma shows its rays still, with no clock, loop or music', (_, disable) => {
+  setIntroPreference('prisma');
+  disable();
+  const onDone = openIntro();
+  layout();
+  advance(5000);
+  expect(rays().map((_, i) => rayOpacity(i))).toEqual([.7, .7, .7]);
+  expect(Animated.timing).not.toHaveBeenCalled();
+  expect(Animated.loop).not.toHaveBeenCalled();
+  expect(playIntroMusic).not.toHaveBeenCalled();
+  expect(labels()).toContain('Tocá para empezar');
+  press();
+  expect(onDone).toHaveBeenCalledTimes(1);
 });
 
 test('the wordmark reveals one SVG glyph at each scheduled key except the space', () => {

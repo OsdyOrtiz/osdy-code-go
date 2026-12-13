@@ -49,8 +49,6 @@ const keyMs = 110;
 // The intro sizes paws and notes at 316/122 for its nominal 400-wide lockup; keep that proportion.
 const particleScale = (width: number) => width * 316 / (400 * 122);
 const pulseCues = [chargeMs, cursorGoneAt, ...[0, 1, 2, 3, 4].map((step) => pulseAt + step * pulseStepMs), settleAt];
-// The stacked intro starts Pulso at 800 ms. Keep its five frames, but cut to Voltaje's drum fill.
-const introCues = [chargeMs, cursorGoneAt, pulseAt, 1222, 1300, 1438, 1513, settleAt];
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 type CursorMode = 'typing' | 'hold';
@@ -71,7 +69,7 @@ const glyph = ({ x, y, d }: { x: number; y: number; d: string }, fill: string) =
 );
 
 /** Runs one Pulso from the underscore charge to the amber settle, with pulse feedback once at the settle. */
-function usePulso(animate: boolean, schedule: number[]) {
+function usePulso(animate: boolean, schedule: readonly number[]) {
   const [cue, setCue] = useState(0);
   const [charge] = useState(() => new Animated.Value(0));
   const [draw] = useState(() => new Animated.Value(0));
@@ -105,12 +103,14 @@ function usePulso(animate: boolean, schedule: number[]) {
  * The Pulso lockup. Pulse feedback fires once when an animated Go settles, never for the static lockup.
  * Once Go settles the underscore after it blinks, steady with reduced motion or app motion off.
  */
-export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, stacked }: {
+export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, stacked, glitch = pulseCues }: {
   width: number; visibleGlyphs?: number; cursorX?: number; cursorMode?: CursorMode;
   /** Controls the Go reveal. Omit to type Osdy Code (with paws and notes) and then play Pulso on its own. */
   go?: GoState;
   /** Intro only: Go larger on a second line, with a longer underscore. */
   stacked?: boolean;
+  /** When each Pulso cue plays, after the charge; defaults to even 84 ms glitch holds. */
+  glitch?: readonly number[];
 }) {
   const reduced = useReducedMotion();
   const motionOff = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion, backgroundMotion) === 'off';
@@ -122,7 +122,7 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, s
   const count = visibleGlyphs ?? (reduced ? wordmarkGlyphs.length : typed);
   const goState = go ?? (reduced ? 'static' : launched ? 'landing' : 'pending');
   const landing = goState === 'landing' && !reduced;
-  const { cue, charge, draw } = usePulso(landing, stacked ? introCues : pulseCues);
+  const { cue, charge, draw } = usePulso(landing, glitch);
   const mode = cursorMode ?? (autonomous && !finished ? 'typing' : 'hold');
   const animateCursor = goState === 'pending' && mode === 'typing' && count === 0;
   const charging = landing && cue < cursorGoneAt;

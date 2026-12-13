@@ -10,7 +10,7 @@ S4. “te doy libertad creativa a que armes el tuyo propio con lo que vos querra
 
 ## Tasks
 T1 · S3 · parent · clean mix done cd3bfff · 1095 tests, doctor 20/20; original choreography independent proof blocked · 0f915d5 · 1071 tests, typecheck, doctor 20/20; independent verification stopped before probes: unrelated themeCatalog.ts differs from candidate
-T2 · S1 · worker · in progress · settings picker and saved selection · 174 targeted tests passed; commit pending
+T2 · S1 · worker · done · d19659b · 174 targeted tests, 1095 suite, typecheck and doctor 20/20. Slice boundary after settings.
 T3 · S2–S4 · worker · in progress · launch the selected audiovisual sequence · commit pending
 
 ## Log
