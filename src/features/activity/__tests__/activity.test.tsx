@@ -310,3 +310,47 @@ test.each([
   expect(labels()).not.toContain('Cargando pasos…');
   expect(labels()).not.toContain('Pasos');
 });
+
+const task = 'Integrar detalle de acciones bajo demanda';
+const styleOf = (node: { props: { style?: unknown } }) => Object.assign({}, ...[node.props.style].flat(2).filter(Boolean));
+const textNode = (label: string) => nodes('Text').find((node) => node.children.join('') === label);
+const headers = () => nodes('Text').filter((node) => node.props.accessibilityRole === 'header');
+
+test('shows a subagent\'s nonblank task label instead of its role in the list, its button and its detail', () => {
+  renderWith(withReviewer({ name: 'gentle-ai-worker', label: task }));
+  expect(labels()).toContain(task);
+  expect(labels()).not.toContain('gentle-ai-worker');
+  const row = nodes('Pressable').find((node) => node.props.accessibilityRole === 'button' &&
+    node.queryAll((child) => child.type === 'Text' && child.children.join('') === task).length);
+  expect(row).toBeDefined();
+  // The row's accessible name comes from its visible title.
+  expect(row!.props.accessibilityLabel).toBeUndefined();
+  // Prominent and readable: its own full-width line that wraps, larger than a job title.
+  const title = textNode(task)!;
+  expect(title.props.numberOfLines).toBeUndefined();
+  expect(styleOf(title)).toMatchObject({ flexBasis: '100%', fontSize: 16 });
+  press(task);
+  expect(headers().map((node) => node.children.join(''))).toEqual([task]);
+  expect(headers()[0].props.numberOfLines).toBeUndefined();
+  expect(labels()).not.toContain('gentle-ai-worker');
+  expect(loadSubagentActivity).toHaveBeenCalledWith('review');
+});
+
+test.each([
+  ['an older desktop without a label', undefined],
+  ['a blank label', ' \n\t '],
+  ['an empty label', ''],
+])('falls back to the subagent role for %s', (_, label) => {
+  renderWith(withReviewer({ label }));
+  expect(labels()).toEqual(expect.arrayContaining(['reviewer', 'verifier']));
+  press('reviewer');
+  expect(headers().map((node) => node.children.join(''))).toEqual(['reviewer']);
+});
+
+test('keeps a job titled by its command in the compact monospace style', () => {
+  renderWith(withReviewer({ label: task }));
+  press('Tareas · 1');
+  const style = styleOf(textNode('test command')!);
+  expect(style).toMatchObject({ fontSize: 13, fontFamily: 'JetBrainsMono_700Bold' });
+  expect(style.flexBasis).toBeUndefined();
+});

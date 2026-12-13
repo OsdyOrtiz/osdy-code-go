@@ -279,6 +279,36 @@ test('an older desktop keeps the subagent row and asks to update for its steps',
   expect(texts()).not.toContain('Unknown method');
 });
 
+const task = 'Integrar detalle de acciones bajo demanda';
+
+test('a desktop task label titles the subagent in the list and detail, falling back to its role', () => {
+  snapshot({ activity: { ...realActivity, subagents: [
+    { ...realActivity.subagents[0], name: 'gentle-ai-worker', label: task },
+    { ...realActivity.subagents[1], label: '   ' },
+  ] } });
+  openPanel();
+  expect(texts()).toEqual(expect.arrayContaining([task, 'reader']));
+  expect(texts()).not.toContain('gentle-ai-worker');
+  press(task);
+  expect(socket.sent.slice(2)).toEqual([{ id: '3', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  const headers = nodes('Text').filter((node) => node.props.accessibilityRole === 'header')
+    .map((node) => node.children.join(''));
+  expect(headers).toContain(task);
+  expect(texts()).not.toContain('gentle-ai-worker');
+});
+
+test.each([
+  ['a number', 7],
+  ['null', null],
+  ['an object', { text: task }],
+])('a frame whose subagent label is %s is ignored and keeps the previous activity', (_, label) => {
+  snapshot({ activity: realActivity });
+  patch({ activity: { ...realActivity, subagents: [{ ...realActivity.subagents[0], label }] } });
+  openPanel();
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader']));
+  expect(texts().some((text) => text.includes(task))).toBe(false);
+});
+
 const tool = { kind: 'read', state: 'done' };
 test.each([
   ['another subagent', { subagentId: 's2', tools: [tool] }],

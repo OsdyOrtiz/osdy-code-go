@@ -18,8 +18,9 @@ export type LoadJobOutput = (jobId: string) => Promise<Results['get_job_output']
 /** Reads one subagent's redacted steps; a new function per session, so a session change reads again. */
 export type LoadSubagentActivity = (subagentId: string) => Promise<Results['get_subagent_activity']>;
 
+/** A subagent shows its nonblank task label, else its role; a job its command. */
 function title(item: ActivityItem) {
-  return item.kind === 'subagent' ? item.name : item.label;
+  return item.kind === 'job' ? item.label : item.label?.trim() ? item.label : item.name;
 }
 
 /** Formats a subagent's elapsed run time as m:ss. */
@@ -84,7 +85,7 @@ function ActivityRows({ group, items, onSelect }: {
     return (
       <Pressable key={item.id} accessibilityRole="button" onPress={() => onSelect(item.id)}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-        <Text style={[styles.rowTitle, item.kind === 'job' && styles.mono]}>{title(item)}</Text>
+        <Text style={[styles.rowTitle, item.kind === 'job' ? styles.mono : styles.subagentTitle]}>{title(item)}</Text>
         {time !== undefined && <Text style={styles.meta}>{time}</Text>}
         <ItemStatus item={item} />
       </Pressable>
@@ -293,6 +294,7 @@ const styles = themedStyles(() => ({
     borderRadius: radii.well,
   },
   rowTitle: { color: colors.fg, fontSize: typeSize.small, ...font.semibold, flexShrink: 1 },
+  subagentTitle: { fontSize: typeSize.body, flexBasis: '100%' },
   pressed: { backgroundColor: colors.hover },
   back: {
     alignSelf: 'flex-start', minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center',

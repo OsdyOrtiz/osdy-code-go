@@ -283,7 +283,10 @@ export type Activity = { subagents: Subagent[]; jobs: Job[]; todos: Todo[]; trun
 
 export type Subagent = {
   id: string;
+  /** The helper's role. */
   name: string;
+  /** Short title of what the helper is doing; may be absent or blank on older desktops. */
+  label?: string;
   status: string;
   model?: string;
   lastStep?: string;
