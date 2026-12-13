@@ -1,0 +1,18 @@
+name: Proponer una mejora
+description: Sugerí un cambio en la aplicación.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: cambio
+    attributes:
+      label: Cambio propuesto
+      description: Indicá qué querés cambiar y en qué pantalla.
+    validations:
+      required: true
+  - type: textarea
+    id: criterios
+    attributes:
+      label: Criterios de aceptación
+      description: Describí cómo comprobar que la mejora funciona.
+    validations:
+      required: true
