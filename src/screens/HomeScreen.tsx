@@ -84,6 +84,8 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   const recentKey = connected && workspaces ? JSON.stringify(workspaces.map(({ id, tabs }) =>
     [id, ...tabs.filter(({ started }) => started).map((tab) => tab.id)])) : undefined;
   const [recent, setRecent] = useState<{ generation: number; sessions: RecentSession[]; failed: boolean }>();
+  // The clock for the recent sessions' ages: set when they load and on every hint turn.
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (recentKey === undefined) return;
     let active = true;
@@ -94,6 +96,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       return result.sessions.map((session) => ({ workspaceId, session, date: new Date(session.modified) }));
     })).then((results) => {
       if (!active || generation !== connection.generation) return;
+      setNow(Date.now());
       setRecent({ generation, sessions: results.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
         .sort(byNewest), failed: results.length > 0 && results.every(({ status }) => status === 'rejected') });
     });
@@ -129,7 +132,6 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
       resuming.current = false;
     }
   }
-  const now = Date.now();
   const when = (date: Date) => {
     const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60000));
     return minutes < 7 * 1440 ? copy.ago(minutes) : strings.historyDay(date);
@@ -150,7 +152,10 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
 
   useEffect(() => {
     if (reducedMotion) return;
-    const timer = setInterval(() => setHint((i) => (i + 1) % strings.homeHints.length), 8000);
+    const timer = setInterval(() => {
+      setHint((i) => (i + 1) % strings.homeHints.length);
+      setNow(Date.now());
+    }, 8000);
     return () => clearInterval(timer);
   }, [reducedMotion]);
 

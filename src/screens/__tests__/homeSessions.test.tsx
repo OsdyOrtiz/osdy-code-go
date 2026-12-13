@@ -17,7 +17,8 @@ jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: '
   Rect: 'Rect', Circle: 'Circle', G: 'G', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Stop: 'Stop' }));
 jest.mock('../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
 jest.mock('../../ui/Icon', () => ({ Icon: 'Icon' }));
-jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
+let mockReducedMotion = true;
+jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 jest.mock('../DialogCard', () => ({ DialogCard: 'DialogCard' }));
 
 const agent = (id: string, light: Agent['light']): Agent =>
@@ -49,8 +50,12 @@ beforeEach(() => {
   });
   connection = { generation: 2, request } as unknown as Connection;
   onOpen = jest.fn();
+  mockReducedMotion = true;
 });
-afterEach(() => act(() => root.unmount()));
+afterEach(() => {
+  act(() => root.unmount());
+  jest.useRealTimers();
+});
 
 const home = (workspaces = [repo, docs]) => act(async () => root.render(<HomeScreen name="Mac" status="connected"
   connection={connection} listen={() => () => {}} loadFailed={false} workspaces={workspaces}
@@ -90,6 +95,16 @@ test('Sesiones recientes asks every workspace for its first page, merges newest 
   expect(section('Sesiones recientes')).toEqual(['Sesión d1', 'Docs · hace 1 min', 'Sesión r1', 'Repo · hace 3 min',
     'Sesión d2', 'Docs · hace 1 h', 'Sesión r2', 'Repo · hace 3 h', 'Sesión d3', 'Docs · hace 1 d']);
   expect(lines()).not.toContain('Sesión r3');
+});
+
+test('Sesiones recientes ages keep counting while Inicio stays open', async () => {
+  jest.useFakeTimers();
+  mockReducedMotion = false;
+  pages = { d: { sessions: [saved('d1', 3)] } };
+  await home([docs]);
+  expect(section('Sesiones recientes')).toEqual(['Sesión d1', 'Docs · hace 3 min']);
+  await act(async () => { jest.advanceTimersByTime(2 * 60000); });
+  expect(section('Sesiones recientes')).toEqual(['Sesión d1', 'Docs · hace 5 min']);
 });
 
 test('Sesiones recientes shows short notes while loading, when empty and when every request failed', async () => {
