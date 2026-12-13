@@ -253,12 +253,12 @@ test('a malformed accounts feed drops the frame and keeps the last one', async (
 });
 
 const originalNames = [
-  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
-  'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
+  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Tokyo Night OLED', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond',
+  'Sakura Dusk', 'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
   'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
 ];
 const classicNames = [
-  'Dracula', 'Nord', 'Tokyo Night', 'Tokyo Night OLED', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
+  'Dracula', 'Nord', 'Tokyo Night', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
   'Solarized Dark', 'Rosé Pine', 'Kanagawa', 'Everforest', 'Monokai', 'Ayu Dark', 'Night Owl', 'GitHub Dark',
   'Material', "Synthwave '84", 'GitHub Light', 'Catppuccin Latte',
 ];

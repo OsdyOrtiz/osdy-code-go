@@ -436,8 +436,146 @@ test('Mapache Neon Tokyo keeps the train on an unfolded screen, crossing the who
   expect(phone.order).toEqual(['train', 'mapache-street', 'mapache-sakura']);
 });
 
+const OLED = 'Tokyo Night OLED';
+const eclipse = (name: string) => root.container.queryAll((node) => node.props.testID === `eclipse-${name}`);
+const stills = (node: { queryAll: Root['container']['queryAll'] }) => node.queryAll((child) => child.type === 'AnimatedView');
+
+test('Tokyo Night OLED draws a midnight eclipse over Tokyo Bay in static layers on true black', () => {
+  show(OLED);
+  expect(motifs().map((node) => node.props.testID)).toEqual(['motif-eclipse']);
+  const layers = ['sky', 'moon', 'bay'].map((name) => eclipse(name)[0]);
+  for (const part of layers) {
+    expect(part.type).toBe('View');
+    expect(stills(part)).toHaveLength(0);
+    expect(part.props.style).toMatchObject({ left: 0, top: 0, width: 390, height: 844 });
+  }
+  // A pure black disc with a luminous crescent, broken by black fractures, inside a violet and pink corona.
+  const [disc] = eclipse('disc');
+  expect(disc.props.fill).toBe('#000000');
+  expect(disc.props.cx).toBeGreaterThan(390 / 2);
+  expect(disc.props.cy).toBeLessThan(844 * 0.25);
+  expect(eclipse('crescent')).toHaveLength(1);
+  const fractures = eclipse('fracture');
+  expect(fractures.length).toBeGreaterThanOrEqual(2);
+  for (const fracture of fractures) expect(fracture.props.stroke).toBe('#000000');
+  const corona = layers[0].queryAll((node) => node.props.id === 'eclipse-corona').flatMap((node) => node.queryAll((child) => child.type === 'Stop').map((stop) => stop.props.stopColor));
+  expect(corona).toEqual(expect.arrayContaining(['#bb9af7', '#ff86e5']));
+  // Tokyo Tower on the left of the bay, a cyan light trail across the sky, neon reflections below the horizon.
+  const [tower] = eclipse('tower');
+  expect(tower.props.d).toContain('Q');
+  const [trail] = eclipse('trail');
+  expect(trail.props.stroke).toBe('#7dcfff');
+  expect(eclipse('reflection').length).toBeGreaterThanOrEqual(3);
+  // Drawn from fixed positions: the same layout draws the same scene.
+  const before = layers.map(shapes);
+  show(OLED);
+  expect(['sky', 'moon', 'bay'].map((name) => shapes(eclipse(name)[0]))).toEqual(before);
+});
+
+test('Tokyo Night OLED keeps the middle of the screen clear for content', () => {
+  show(OLED);
+  const [disc] = eclipse('disc');
+  const [tower] = eclipse('tower-frame');
+  const { left, top, width, height } = tower.props.style;
+  // The eclipse in the upper right, the tower at the left, standing on the horizon of the bay at the bottom.
+  expect(disc.props.cx - disc.props.r).toBeGreaterThan(390 * 0.45);
+  expect(left + width).toBeLessThan(390 * 0.4);
+  expect(top).toBeGreaterThan(844 * 0.45);
+  expect(top + height).toBeGreaterThan(844 * 0.75);
+  expect(top + height).toBeLessThan(844 * 0.9);
+});
+
+test('Tokyo Night OLED sends a glowing head along the cyan light trail from offscreen left to offscreen right', () => {
+  show(OLED);
+  const [head] = holding('eclipse-trail-head');
+  const { opacity, transform } = head.props.style;
+  const [across, down, turn] = transform;
+  expect(head.props.style.left + Math.min(...outputs(across.translateX))).toBeLessThan(0);
+  expect(head.props.style.left + Math.max(...outputs(across.translateX))).toBeGreaterThan(390);
+  expect(Math.max(...outputs(down.translateY))).toBeLessThan(844 * 0.5);
+  expect(turn.rotate.outputRange.every((angle: string) => /^-?\d+(\.\d+)?deg$/.test(angle))).toBe(true);
+  expect(new Set(turn.rotate.outputRange).size).toBeGreaterThan(2);
+  // Dark between crossings, bright while it flies.
+  expect(Math.min(...outputs(opacity))).toBe(0);
+  expect(Math.max(...outputs(opacity))).toBe(1);
+  expect(head.props.style.shadowColor).toBe('#7dcfff');
+});
+
+test('Tokyo Night OLED turns its corona, flares a diamond ring bead and blinks the tower light', () => {
+  show(OLED);
+  const streamers = holding('eclipse-streamers');
+  expect(streamers.map((element) => element.props.style.transform[0].rotate.outputRange)).toEqual([['0deg', '360deg'], ['0deg', '-360deg']]);
+  const [bead] = holding('eclipse-bead');
+  expect(Math.max(...outputs(bead.props.style.opacity))).toBe(1);
+  expect(Math.min(...outputs(bead.props.style.opacity))).toBeLessThan(0.5);
+  const [light] = holding('eclipse-tower-light');
+  expect(light.props.style.shadowColor).toBe('#f7768e');
+  expect(Math.min(...outputs(light.props.style.opacity))).toBeLessThan(Math.max(...outputs(light.props.style.opacity)) / 2);
+});
+
+test('Tokyo Night OLED shimmers sparse neon reflections on the water and sails a lantern boat across the bay', () => {
+  show(OLED);
+  const [disc] = eclipse('disc');
+  const horizon = eclipse('horizon')[0].props.y;
+  expect(horizon).toBeGreaterThan(844 * 0.75);
+  const glints = holding('eclipse-glint');
+  expect(glints.length).toBeGreaterThanOrEqual(8);
+  expect(glints.length).toBeLessThanOrEqual(16);
+  for (const glint of glints) {
+    expect(glint.props.style.top).toBeGreaterThan(horizon);
+    expect(glint.props.style.top).toBeLessThan(844);
+    const scale = glint.props.style.transform.find((step: object) => 'scaleX' in step).scaleX;
+    expect(Math.min(...outputs(scale))).toBeLessThan(Math.max(...outputs(scale)));
+  }
+  // Some glints mirror the eclipse straight below it.
+  expect(glints.some(({ props }) => Math.abs(props.style.left + props.style.width / 2 - disc.props.cx) < 30)).toBe(true);
+  const [boat] = holding('eclipse-boat');
+  expect(boat.props.style.top).toBeGreaterThan(horizon);
+  const sail = outputs(boat.props.style.transform[0].translateX);
+  expect(boat.props.style.left + Math.min(...sail) + boat.props.style.width).toBeLessThanOrEqual(0);
+  expect(boat.props.style.left + Math.max(...sail)).toBeGreaterThanOrEqual(390);
+});
+
+test('Tokyo Night OLED nothing rises and the generic particles stay in place as sparse stars', () => {
+  show(OLED);
+  for (const element of elements()) {
+    for (const vertical of verticals(element.props.style)) {
+      const { inputRange, outputRange } = vertical as Interpolation;
+      // Only the trail head climbs, along its arc, never anything else.
+      if (element.queryAll((node) => node.props.testID === 'eclipse-trail-head').length) continue;
+      expect(rises({ inputRange, outputRange })).toBe(false);
+    }
+  }
+  const particles = root.container.queryAll((node) => node.props.testID === 'sky-particle');
+  expect(particles).toHaveLength(14);
+  for (const particle of particles) expect(verticals(Object.assign({}, ...particle.props.style))).toHaveLength(0);
+});
+
+test('Tokyo Night OLED scales for an unfolded screen, keeping its composition and element count', () => {
+  const measure = (width: number, height: number) => {
+    act(() => root.unmount());
+    root = createRoot();
+    show(OLED, width, height);
+    const [disc] = eclipse('disc');
+    const frame = eclipse('tower-frame')[0].props.style;
+    const particles = root.container.queryAll((node) => node.props.testID === 'sky-particle').length;
+    return { disc: disc.props, frame, count: elements().length, budget: particles + elements().length,
+      sky: eclipse('sky')[0].props.style };
+  };
+  const phone = measure(390, 850);
+  const wide = measure(880, 1000);
+  expect(wide.sky).toMatchObject({ width: 880, height: 1000 });
+  expect(wide.disc.r).toBeGreaterThan(phone.disc.r);
+  expect(wide.disc.r).toBeLessThanOrEqual(1000 * 0.12);
+  expect(wide.disc.cx).toBeGreaterThan(880 / 2);
+  expect(wide.frame.left + wide.frame.width).toBeLessThan(880 * 0.4);
+  expect(wide.frame.height).toBeLessThanOrEqual(1000 * 0.35);
+  expect(wide.count).toBe(phone.count);
+  for (const { budget } of [phone, wide]) expect(budget).toBeLessThanOrEqual(70);
+});
+
 test('keeps every theme within the animated element budget', () => {
-  for (const theme of ['Mapache Neon Tokyo', 'Petals', 'Snow Cabin', 'Neon Rain', 'Moonlit', 'Koi Pond', 'Leasing Atlántida']) {
+  for (const theme of ['Mapache Neon Tokyo', 'Tokyo Night OLED', 'Petals', 'Snow Cabin', 'Neon Rain', 'Moonlit', 'Koi Pond', 'Leasing Atlántida']) {
     act(() => root.unmount());
     root = createRoot();
     show(theme);
@@ -453,14 +591,14 @@ test('a theme without a scene keeps only the generic particles', () => {
   expect(root.container.queryAll((node) => node.props.testID === 'sky-particle').length).toBeGreaterThan(0);
 });
 
-test.each(['Petals', 'Mapache Neon Tokyo'])('reduced motion draws no motif for %s', (theme) => {
+test.each(['Petals', 'Mapache Neon Tokyo', 'Tokyo Night OLED'])('reduced motion draws no motif for %s', (theme) => {
   mockMotion.reduced = true;
   show(theme);
   expect(motifs()).toHaveLength(0);
   expect(elements()).toHaveLength(0);
 });
 
-test.each(['Petals', 'Mapache Neon Tokyo'])('background animations off draws no motif and no particles for %s', (theme) => {
+test.each(['Petals', 'Mapache Neon Tokyo', 'Tokyo Night OLED'])('background animations off draws no motif and no particles for %s', (theme) => {
   setBackgroundMotion('off');
   show(theme);
   expect(motifs()).toHaveLength(0);

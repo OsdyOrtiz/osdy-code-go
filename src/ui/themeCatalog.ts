@@ -2,9 +2,10 @@
 // Scenes are not ported; `sky` keeps a scene theme's backdrop colors.
 import type { ThemeSource } from './palette';
 
-// The desktop generates the palette list below; Go's picker grouping is maintained here.
+// The desktop generates the palette list below; Go's picker grouping is maintained here. Go lists Tokyo Night OLED,
+// its own eclipse scene, among the originals right after Mapache Neon Tokyo, so its entry moves up to follow it.
 export const originalThemeNames: ReadonlySet<string> = new Set([
-  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
+  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Tokyo Night OLED', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
   'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
   'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
 ]);
@@ -13,6 +14,7 @@ export const themeCatalog: readonly ThemeSource[] = [
   {"name": "Studio Light", "light": true, "bg": "#f7f6f3", "fg": "#1f1f1f", "accent": "#3f6a9a", "info": "#3f6a9a", "success": "#3f7d4f", "danger": "#b3423a", "warning": "#9a6b12", "amber": "#9a6b12", "teal": "#3f7d4f", "magenta": "#2f5580", "muted": "#5f5f63", "faint": "#8e8e93", "raised": "#ebe9e4", "border": "#d6d3cc"},
   {"name": "Clay Light", "light": true, "bg": "#f6f3ec", "fg": "#2b2a27", "accent": "#a95334", "info": "#9c4a2e", "success": "#4f7a43", "danger": "#b0413a", "warning": "#94661a", "amber": "#b08124", "teal": "#64945a", "magenta": "#9c4a2e", "muted": "#6b675f", "faint": "#9a958b", "raised": "#ece7dc", "border": "#dcd5c7"},
   {"name": "Mapache Neon Tokyo", "light": false, "bg": "#15112b", "fg": "#c0caf5", "accent": "#bb9af7", "info": "#9a9ef7", "success": "#8ccf7e", "danger": "#e06c75", "warning": "#e5c07b", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#d698e0", "sky": ["#0c0a22", "#1a1240", "#2a1a52", "#45206a", "#6a2a78"]},
+  {"name": "Tokyo Night OLED", "light": false, "bg": "#000000", "fg": "#c0caf5", "accent": "#7aa2f7", "info": "#7aa2f7", "success": "#9ece6a", "danger": "#f7768e", "warning": "#e99877", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#bb9af7", "muted": "#929dc9", "faint": "#69759f", "raised": "#101524", "border": "#273454"},
   {"name": "Aurora", "light": false, "bg": "#070a14", "fg": "#eef1f8", "accent": "#5cf2b8", "info": "#6bcad8", "success": "#8ccf7e", "danger": "#e06c75", "warning": "#e5c07b", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#a6c4c0", "sky": ["#0b1a2e", "#070a14", "#05060d"]},
   {"name": "Petals", "light": false, "bg": "#160d16", "fg": "#f7edf2", "accent": "#f4a6c6", "info": "#b7a4de", "success": "#8ccf7e", "danger": "#e06c75", "warning": "#e5c07b", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#f29ec7", "sky": ["#2a1630", "#160d16", "#0e080e"]},
   {"name": "Moonlit", "light": false, "bg": "#0d1530", "fg": "#dbe2f5", "accent": "#d9c98f", "info": "#aab6c3", "success": "#8ccf7e", "danger": "#e06c75", "warning": "#e5c07b", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#e4afac", "sky": ["#1a2a5e", "#0d1530", "#090f24"]},
@@ -31,7 +33,6 @@ export const themeCatalog: readonly ThemeSource[] = [
   {"name": "Dracula", "light": false, "bg": "#282a36", "fg": "#f8f8f2", "accent": "#bd93f9", "info": "#bd93f9", "success": "#50fa7b", "danger": "#ff5555", "warning": "#f7b876", "amber": "#f1fa8c", "teal": "#8be9fd", "magenta": "#ff79c6", "raised": "#3d3951"},
   {"name": "Nord", "light": false, "bg": "#2e3440", "fg": "#d8dee9", "accent": "#88c0d0", "info": "#81a1c1", "success": "#a3be8c", "danger": "#bf616a", "warning": "#d9a17e", "amber": "#ebcb8b", "teal": "#88c0d0", "magenta": "#b48ead", "raised": "#3b4854"},
   {"name": "Tokyo Night", "light": false, "bg": "#1a1b26", "fg": "#c0caf5", "accent": "#7aa2f7", "info": "#7aa2f7", "success": "#9ece6a", "danger": "#f7768e", "warning": "#e99877", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#bb9af7", "raised": "#272e43"},
-  {"name": "Tokyo Night OLED", "light": false, "bg": "#000000", "fg": "#c0caf5", "accent": "#7aa2f7", "info": "#7aa2f7", "success": "#9ece6a", "danger": "#f7768e", "warning": "#e99877", "amber": "#e0af68", "teal": "#7dcfff", "magenta": "#bb9af7", "muted": "#929dc9", "faint": "#69759f", "raised": "#101524", "border": "#273454"},
   {"name": "Catppuccin Mocha", "light": false, "bg": "#1e1e2e", "fg": "#cdd6f4", "accent": "#cba6f7", "info": "#89b4fa", "success": "#a6e3a1", "danger": "#f38ba8", "warning": "#f7bfac", "amber": "#f9e2af", "teal": "#94e2d5", "magenta": "#f5c2e7", "raised": "#36314a"},
   {"name": "Catppuccin Macchiato", "light": false, "bg": "#24273a", "fg": "#cad3f5", "accent": "#c6a0f6", "info": "#8aadf4", "success": "#a6da95", "danger": "#ed8796", "warning": "#eeb59b", "amber": "#eed49f", "teal": "#8bd5ca", "magenta": "#f5bde6", "raised": "#3b3854"},
   {"name": "Gruvbox Dark", "light": false, "bg": "#282828", "fg": "#ebdbb2", "accent": "#fe8019", "info": "#458588", "success": "#98971a", "danger": "#cc241d", "warning": "#d36a1f", "amber": "#d79921", "teal": "#689d6a", "magenta": "#b16286", "raised": "#463426"},
