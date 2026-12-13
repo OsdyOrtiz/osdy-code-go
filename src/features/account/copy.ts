@@ -2,7 +2,10 @@ import { language } from '../../strings';
 
 const copy = {
   es: {
-    screens: { language: 'Idioma', themes: 'Temas', about: 'Acerca de' },
+    screens: { language: 'Idioma', themes: 'Temas', intros: 'Intros', about: 'Acerca de' },
+    introGroup: 'Intro al abrir la app',
+    introHint: 'Se aplica la próxima vez que abras la app.',
+    introDurations: { original: '4,6 s', voltaje: '3 s', prisma: '3 s' },
     preferences: 'Preferencias',
     feedbackTitle: 'Sonido y vibración',
     tab: 'Cuentas',
@@ -56,7 +59,10 @@ const copy = {
     refreshFailed: 'No se pudo actualizar el uso.',
   },
   en: {
-    screens: { language: 'Language', themes: 'Themes', about: 'About' },
+    screens: { language: 'Language', themes: 'Themes', intros: 'Intros', about: 'About' },
+    introGroup: 'Intro when the app opens',
+    introHint: 'Applies the next time you open the app.',
+    introDurations: { original: '4.6 s', voltaje: '3 s', prisma: '3 s' },
     preferences: 'Preferences',
     feedbackTitle: 'Sound and vibration',
     tab: 'Accounts',

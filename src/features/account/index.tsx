@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Icon, type IconName } from '../../ui/Icon';
 import { timing } from '../../ui/brand/motion';
+import { introPreference, intros, setIntroPreference, subscribeIntroPreference, type IntroId } from '../../ui/introPreference';
 import { backgroundMotion, setBackgroundMotion, subscribeBackgroundMotion } from '../../ui/motionPreference';
 import { Spinner } from '../../ui/Spinner';
 import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
@@ -33,7 +34,7 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: Ap
 }
 
 /** A setting's own screen; `null` is the list of settings. */
-type Setting = 'language' | 'themes' | 'pal' | 'about';
+type Setting = 'language' | 'themes' | 'intros' | 'pal' | 'about';
 // A theme change remounts every screen: reopen the screen that was showing under the previous theme.
 let remembered: { setting: Setting | null; theme: string } | undefined;
 
@@ -75,6 +76,7 @@ export function AccountScreen({ status, connection, desktop }: AccountScreenProp
             <Text accessibilityRole="header" style={styles.heading}>{setting === 'pal' ? pal.title : t.screens[setting]}</Text>
           </View>
           {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
+            : setting === 'intros' ? <IntrosSection />
             : setting === 'pal' ? (status === 'connected'
               ? <PalPicker key={connection.generation} connection={connection} generation={connection.generation} />
               : <Text style={[styles.note, styles.onBackdrop]}>{pal.offline}</Text>)
@@ -150,9 +152,10 @@ export function AccountsSection({ accounts, notice: problem, actions }: {
 }
 
 const settingIcons: Record<Setting, IconName> = {
-  language: 'feather', themes: 'sparkles', pal: 'paw', about: 'info',
+  language: 'feather', themes: 'sparkles', intros: 'monitor', pal: 'paw', about: 'info',
 };
-const settings = ['language', 'themes', 'pal'] as const;
+const settings = ['language', 'themes', 'intros', 'pal'] as const;
+const introNames: Record<IntroId, string> = { original: 'Original', voltaje: 'Voltaje', prisma: 'Prisma' };
 const feedbackIcons: Record<FeedbackChannel, IconName> = { sound: 'activity', haptics: 'zap' };
 const feedbackChannels = ['sound', 'haptics'] as const;
 
@@ -181,10 +184,12 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
   const language = useContext(AppSettingsContext)?.language ?? currentLanguage;
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
+  const intro = useSyncExternalStore(subscribeIntroPreference, introPreference);
   const feedback = useFeedbackPreferences();
   const values: Record<Setting, string> = {
     language: strings.languageName[language],
     themes: `${theme.name} · ${t.motionValues[motion]}`,
+    intros: introNames[intro],
     pal: pal.subtitle,
     about: t.aboutValue,
   };
@@ -266,6 +271,35 @@ function LanguageSection() {
           </Touch>;
         })}
       </View>
+    </View>
+  );
+}
+
+/** The launch intro: one radio per sequence, with its length; the choice plays at the next launch. */
+function IntrosSection() {
+  const t = accountCopy();
+  const active = useSyncExternalStore(subscribeIntroPreference, introPreference);
+  return (
+    <View style={styles.list}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t.introGroup} style={styles.list}>
+        <SectionTitle title={t.introGroup} />
+        <View style={styles.group}>
+          {intros.map((intro, index) => {
+            const selected = active === intro;
+            return <Touch key={intro} accessibilityRole="radio" accessibilityLabel={introNames[intro]}
+              accessibilityValue={{ text: t.introDurations[intro] }} accessibilityState={{ selected, checked: selected }}
+              onPress={() => setIntroPreference(intro)}
+              style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
+              <View style={styles.grow}>
+                <Text style={styles.label}>{introNames[intro]}</Text>
+                <Text style={styles.note}>{t.introDurations[intro]}</Text>
+              </View>
+              {selected && <Icon name="check" size={20} color={colors.accent} />}
+            </Touch>;
+          })}
+        </View>
+      </View>
+      <Text style={[styles.note, styles.onBackdrop]}>{t.introHint}</Text>
     </View>
   );
 }
