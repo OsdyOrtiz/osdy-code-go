@@ -1,0 +1,45 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": 0,
+      "y": 0
+    },
+    "01-base-actual.html": {
+      "x": 0,
+      "y": 1343
+    },
+    "02-lluvia-de-codigo.html": {
+      "x": 0,
+      "y": 2312
+    },
+    "03-sakura.html": {
+      "x": 0,
+      "y": 3297
+    },
+    "04-chispas-electricas.html": {
+      "x": 114,
+      "y": 4031
+    },
+    "05-estela-de-velocidad.html": {
+      "x": 99,
+      "y": 4379
+    },
+    "06-glitch.html": {
+      "x": 8,
+      "y": 6108
+    },
+    "07-mapachito.html": {
+      "x": 0,
+      "y": 7189
+    },
+    "08-constelacion.html": {
+      "x": 0,
+      "y": 8158
+    },
+    "09-combo-5-6-7.html": {
+      "x": 0,
+      "y": 9127
+    }
+  }
+}

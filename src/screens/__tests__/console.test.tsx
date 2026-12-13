@@ -3,7 +3,7 @@ import { useFonts } from 'expo-font';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { act, createElement, Fragment, useEffect, useImperativeHandle, useState } from 'react';
-import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
+import { Alert, Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
@@ -68,6 +68,7 @@ const mockScrollToEnd = jest.fn();
 const mockScrollToOffset = jest.fn();
 const mockReact = { createElement, useImperativeHandle };
 jest.mock('react-native', () => ({
+  Alert: { alert: jest.fn() },
   AppState: { addEventListener: () => ({ remove: jest.fn() }) },
   BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
   Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
@@ -842,6 +843,16 @@ test('Escritorios shows the hero and known status without changing open, forget,
   const forget = nodes('Pressable').find((node) => node.props.accessibilityRole === 'button' &&
     node.props.accessibilityLabel === 'Desvincular: PC');
   act(() => forget?.props.onPress());
+  expect(onForget).not.toHaveBeenCalled();
+  const alerts = jest.mocked(Alert.alert).mock.calls;
+  expect(alerts[0]).toEqual([
+    '¿Desvincular «PC»?', 'Para volver a conectarte, vas a tener que vincular este escritorio de nuevo.',
+    [{ text: 'Cancelar', style: 'cancel' }, { text: 'Desvincular', style: 'destructive', onPress: expect.any(Function) }],
+  ]);
+  act(() => alerts[0][2]![0].onPress?.());
+  expect(onForget).not.toHaveBeenCalled();
+  press('Desvincular: PC');
+  act(() => alerts[1][2]![1].onPress!());
   press('Vincular un escritorio');
   expect(onOpen.mock.calls).toEqual([['d']]);
   expect(onForget.mock.calls).toEqual([['p']]);
@@ -956,6 +967,8 @@ test.each([
 
       press('Escritorios');
       press('Desvincular: Second');
+      expect(registrations()).toEqual([[en, es], [en, es], []]);
+      act(() => jest.mocked(Alert.alert).mock.calls[0][2]![1].onPress!());
       const cleared = { expoToken: null };
       expect(registrations()).toEqual([[en, es], [en, es, cleared], []]);
       expect(forgetDesktop).not.toHaveBeenCalled();

@@ -1,0 +1,17 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": 0,
+      "y": 229
+    },
+    "01-impacto.html": {
+      "x": 1807,
+      "y": 0
+    },
+    "02-senal.html": {
+      "x": 2358,
+      "y": 16
+    }
+  }
+}

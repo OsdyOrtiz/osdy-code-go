@@ -1,4 +1,4 @@
-import { Linking, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
@@ -119,7 +119,11 @@ export function DesktopsScreen({
               <Icon name="right" size={17} color={colors.faint} />
             </Pressable> : <View style={local.details}>{details}</View>}
             <Pressable accessibilityRole="button" accessibilityLabel={strings.forgetDesktop(desktop.name)}
-              accessibilityState={{ disabled }} disabled={disabled} onPress={() => onForget(desktop.id)}
+              accessibilityState={{ disabled }} disabled={disabled}
+              onPress={() => Alert.alert(strings.confirmForget(desktop.name), strings.forgetMessage, [
+                { text: strings.cancel, style: 'cancel' },
+                { text: strings.forget, style: 'destructive', onPress: () => onForget(desktop.id) },
+              ])}
               style={({ pressed }) => [local.forget, disabled && local.disabled, pressed && local.pressed]}>
               <Text style={local.forgetLabel}>{strings.forget}</Text>
             </Pressable>
