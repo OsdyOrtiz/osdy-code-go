@@ -7,18 +7,32 @@ export {
 } from './preferences';
 
 /** The app moments that give feedback. */
-export type FeedbackKind = 'pulse' | 'badge' | 'send' | 'success' | 'error';
+export type FeedbackKind =
+  | 'pulse' | 'badge' | 'send' | 'success' | 'error'
+  | 'tap' | 'effortLight' | 'effortMedium' | 'effortHeavy'
+  | 'connected' | 'created' | 'approval' | 'attention' | 'key';
 
-const sounds: Record<FeedbackKind, number> = {
+/** Touches and the effort slider only vibrate. */
+type SoundKind = Exclude<FeedbackKind, 'tap' | 'effortLight' | 'effortMedium' | 'effortHeavy'>;
+
+const sounds: Record<SoundKind, number> = {
   pulse: require('../../assets/sounds/pulse.wav'),
   badge: require('../../assets/sounds/badge.wav'),
   send: require('../../assets/sounds/send.wav'),
   success: require('../../assets/sounds/success.wav'),
   error: require('../../assets/sounds/error.wav'),
+  connected: require('../../assets/sounds/connected.wav'),
+  created: require('../../assets/sounds/created.wav'),
+  approval: require('../../assets/sounds/approval.wav'),
+  attention: require('../../assets/sounds/attention.wav'),
+  key: require('../../assets/sounds/key.wav'),
 };
+const hasSound = (kind: FeedbackKind): kind is SoundKind => kind in sounds;
 
 // Native modules are required lazily: nothing loads while a channel is off, and suites without them still run.
-function haptic(kind: FeedbackKind): Promise<void> {
+// Undefined for the sound-only cues.
+function haptic(kind: FeedbackKind): Promise<void> | undefined {
+  if (kind === 'attention' || kind === 'key') return undefined;
   const Haptics = require('expo-haptics') as typeof import('expo-haptics');
   switch (kind) {
     case 'pulse': return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -26,14 +40,21 @@ function haptic(kind: FeedbackKind): Promise<void> {
     case 'send': return Haptics.selectionAsync();
     case 'success': return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     case 'error': return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    case 'tap':
+    case 'effortLight':
+    case 'connected':
+    case 'created':
+    case 'approval': return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    case 'effortMedium': return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    case 'effortHeavy': return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
   }
 }
 
 /** Resolves true once the session mixes and follows silent mode; a failed setup is retried on the next sound. */
 let audioMode: Promise<boolean> | undefined;
-const players = new Map<FeedbackKind, AudioPlayer>();
+const players = new Map<SoundKind, AudioPlayer>();
 
-function playSound(kind: FeedbackKind) {
+function playSound(kind: SoundKind) {
   const Audio = require('expo-audio') as typeof import('expo-audio');
   // UI sounds mix with the user's music and stay quiet when the phone is in silent mode.
   const mode = audioMode ??= Audio.setAudioModeAsync({
@@ -62,12 +83,12 @@ export function feedback(kind: FeedbackKind): void {
   const { sound, haptics } = feedbackPreferences();
   if (haptics) {
     try {
-      void haptic(kind).catch(() => {});
+      void haptic(kind)?.catch(() => {});
     } catch {
       // No haptics on this device or build.
     }
   }
-  if (sound) {
+  if (sound && hasSound(kind)) {
     try {
       playSound(kind);
     } catch {

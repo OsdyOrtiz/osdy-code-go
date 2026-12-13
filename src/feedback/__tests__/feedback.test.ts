@@ -10,7 +10,7 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   notificationAsync: jest.fn(() => Promise.resolve()),
   selectionAsync: jest.fn(() => Promise.resolve()),
-  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' },
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
   NotificationFeedbackType: { Success: 'success', Error: 'error' },
 }));
 jest.mock('expo-audio', () => ({
@@ -19,8 +19,17 @@ jest.mock('expo-audio', () => ({
 }));
 
 const kinds = ['pulse', 'badge', 'send', 'success', 'error'] as const;
+const soundKinds = [...kinds, 'connected', 'created', 'approval', 'attention', 'key'] as const;
+const allKinds = [...soundKinds, 'tap', 'effortLight', 'effortMedium', 'effortHeavy'] as const;
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 const haptics = () => [impactAsync, notificationAsync, selectionAsync].map((fn) => jest.mocked(fn).mock.calls).flat();
+
+declare const __dirname: string;
+interface WavBytes {
+  toString(encoding: 'ascii' | 'base64', start?: number, end?: number): string;
+  readUInt16LE(offset: number): number;
+  readUInt32LE(offset: number): number;
+}
 
 beforeEach(() => jest.clearAllMocks());
 afterEach(() => {
@@ -71,6 +80,71 @@ test.each([
   feedback(kind);
   expect(haptics()).toHaveLength(1);
   expect(fn).toHaveBeenCalledWith(...(arg === undefined ? [] : [arg]));
+});
+
+test.each([
+  ['tap', 'light'],
+  ['effortLight', 'light'],
+  ['effortMedium', 'medium'],
+  ['effortHeavy', 'heavy'],
+  ['connected', 'light'],
+  ['created', 'light'],
+  ['approval', 'light'],
+] as const)('%s plays a %s impact while haptics are on (S1–S3)', (kind, style) => {
+  feedback(kind);
+  expect(haptics()).toHaveLength(1);
+  expect(impactAsync).toHaveBeenCalledWith(style);
+});
+
+test.each(['attention', 'key'] as const)('%s never vibrates, even with haptics on (S4, S5)', async (kind) => {
+  feedback(kind);
+  await flush();
+  expect(haptics()).toHaveLength(0);
+  expect(createAudioPlayer).not.toHaveBeenCalled();
+});
+
+test.each(['tap', 'effortLight', 'effortMedium', 'effortHeavy'] as const)(
+  '%s never plays or loads a sound, even with sound on (S1, S2)', async (kind) => {
+    setFeedbackPreference('sound', true);
+    feedback(kind);
+    await flush();
+    expect(createAudioPlayer).not.toHaveBeenCalled();
+    expect(setAudioModeAsync).not.toHaveBeenCalled();
+  });
+
+test('every sound is its own cue, played on its own player (S3–S5)', async () => {
+  const { app, audio, haptics: calls } = coldStart({ feedbackSound: 'on', feedbackHaptics: 'off' });
+  for (const kind of soundKinds) app.feedback(kind);
+  await flush();
+  expect(calls()).toHaveLength(0);
+  const assets = audio.createAudioPlayer.mock.calls.map(([source]) => source);
+  expect(assets).toHaveLength(soundKinds.length);
+  expect(assets.every((source) => source !== undefined)).toBe(true);
+  for (const { value } of audio.createAudioPlayer.mock.results) expect(value.play).toHaveBeenCalledTimes(1);
+});
+
+test('the sound files are short mono 16-bit PCM WAVs, each one different (S3–S5)', () => {
+  // The app has no Node typings; Jest runs on Node, so type the little it uses here.
+  const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => WavBytes }>('fs');
+  const files = soundKinds.map((kind) => readFileSync(`${__dirname}/../../../assets/sounds/${kind}.wav`));
+  for (const wav of files) {
+    expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+    expect(wav.readUInt16LE(20)).toBe(1); // PCM
+    expect(wav.readUInt16LE(22)).toBe(1); // mono
+    expect(wav.readUInt16LE(34)).toBe(16);
+    expect(wav.readUInt32LE(40) / wav.readUInt32LE(28)).toBeLessThanOrEqual(0.5); // seconds
+  }
+  expect(new Set(files.map((wav) => wav.toString('base64'))).size).toBe(soundKinds.length);
+});
+
+test('with both switches off no new kind plays and no audio is loaded', async () => {
+  setFeedbackPreference('haptics', false);
+  for (const kind of allKinds) feedback(kind);
+  await flush();
+  expect(haptics()).toHaveLength(0);
+  expect(createAudioPlayer).not.toHaveBeenCalled();
+  expect(setAudioModeAsync).not.toHaveBeenCalled();
 });
 
 test('with both switches off nothing plays and no audio is loaded', async () => {
