@@ -386,7 +386,8 @@ test('the panel combines subagents and jobs under Activity, without session hist
   expect(texts()).not.toContain(strings.agentPanel);
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
     ['get_subagent_activity', { agentId: agent.id, subagentId: 'explore' }, { generation }],
-    ['list_dir', { agentId: agent.id, path: '' }, { generation }]]);
+    ['list_dir', { agentId: agent.id, path: '' }, { generation }],
+    ['git_log', { agentId: agent.id, mode: 'full', scope: 'all' }, { generation }]]);
 });
 
 test('unfolded at 600 dp the full composer is available without a permission chip', () => {

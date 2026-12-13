@@ -1,5 +1,13 @@
 import { language } from '../../strings';
 
+const ageSteps = [60, 3600, 86400, 7 * 86400, 30 * 86400, 365 * 86400];
+/** Compact elapsed time for a narrow commit row: the largest whole unit, as the desktop's graph shows it. */
+function age(seconds: number, now: string, units: string[], gap: string) {
+  let step = ageSteps.length - 1;
+  while (step >= 0 && seconds < ageSteps[step]) step--;
+  return step < 0 ? now : `${Math.floor(seconds / ageSteps[step])}${gap}${units[step]}`;
+}
+
 const copy = {
   en: {
     open: 'Open Git tools', title: 'Git tools', close: 'Close Git tools', back: 'Back',
@@ -47,6 +55,7 @@ const copy = {
     pruneEmpty: 'No worktree metadata to prune.',
     logHead: 'Current branch', logAll: 'All refs', logBranch: 'Branch history', firstParent: 'First parent only', filter: 'Filter loaded commits',
     logTotal: (total: number) => `${total} commits`, logAtHead: 'Showing current history instead.',
+    graph: 'Commit graph', ago: (seconds: number) => age(seconds, 'now', ['m', 'h', 'd', 'w', 'mo', 'y'], ''),
     cherryPick: 'Cherry-pick', revert: 'Revert', resetKeep: 'Reset · keep changes', resetDiscard: 'Reset · discard changes',
     reword: 'Reword HEAD', subject: 'New subject', saveSubject: 'Save subject', explain: 'Explain with agent',
     fetch: 'Fetch all', pull: 'Pull', push: 'Push', mergePull: 'Pull · merge', fastForwardPull: 'Pull · fast-forward only', rebasePull: 'Pull · rebase',
@@ -120,6 +129,7 @@ const copy = {
     pruneEmpty: 'No hay metadatos de árboles para podar.',
     logHead: 'Rama actual', logAll: 'Todas las referencias', logBranch: 'Historial de rama', firstParent: 'Solo primer padre', filter: 'Filtrar commits cargados',
     logTotal: (total: number) => `${total} commits`, logAtHead: 'Se muestra el historial actual.',
+    graph: 'Gráfico de commits', ago: (seconds: number) => age(seconds, 'ahora', ['min', 'h', 'd', 'sem', 'mes', 'a'], ' '),
     cherryPick: 'Cherry-pick', revert: 'Revertir', resetKeep: 'Reset · conservar cambios', resetDiscard: 'Reset · descartar cambios',
     reword: 'Cambiar el asunto de HEAD', subject: 'Nuevo asunto', saveSubject: 'Guardar asunto', explain: 'Pedir una explicación al agente',
     fetch: 'Obtener todos los remotos', pull: 'Pull', push: 'Push', mergePull: 'Pull · merge', fastForwardPull: 'Pull · solo avance rápido', rebasePull: 'Pull · rebase',

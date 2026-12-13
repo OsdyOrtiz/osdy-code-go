@@ -7,6 +7,7 @@ import { accountCopy } from '../features/account/copy';
 import { ActivityPanel, type LoadJobOutput, type LoadSubagentActivity } from '../features/activity';
 import { EngramTab, engramCopy } from '../features/engram';
 import { FileViewer } from '../features/files/FileViewer';
+import { CommitGraph } from '../features/git/CommitGraph';
 import { GitScreen } from '../features/git/GitScreen';
 import { gitCopy } from '../features/git/copy';
 import type { GitScope } from '../features/git/model';
@@ -52,9 +53,9 @@ export function AgentPanel({
   agentId: string; connection: Connection; generation: number; status: ConnectionStatus;
   account: ComponentProps<typeof AccountsSection>;
   activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
-  loadJobOutput: LoadJobOutput; loadSubagentActivity: LoadSubagentActivity;
   /** The live conversation's epoch; a new one resets the activity view and its reads. */
   epoch: number | undefined;
+  loadJobOutput: LoadJobOutput; loadSubagentActivity: LoadSubagentActivity;
   onClose: () => void; reducedMotion: boolean; docked?: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
@@ -162,6 +163,8 @@ function GitSection({ scope, git, available, reducedMotion }: {
   const t = gitCopy();
   const [opened, setOpened] = useState<Connection>();
   const [legacy, setLegacy] = useState<Connection>();
+  // Bumped when Git tools close, since their actions can change history.
+  const [reads, setReads] = useState(0);
   const onOutdated = useCallback(() => { setOpened(undefined); setLegacy(connection); }, [connection]);
   return <>
     {legacy === connection && <Text accessibilityLiveRegion="polite" style={styles.meta}>{t.outdated}</Text>}
@@ -171,7 +174,12 @@ function GitSection({ scope, git, available, reducedMotion }: {
       {legacy === connection && git.changes.map((change) => <ChangeRow key={`${change.status}:${change.path}`} change={change} />)}
     </Section> : <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>}
     {available && legacy !== connection && <GitButton title={t.open} icon="branch" tone="primary" onPress={() => setOpened(connection)} />}
-    {available && opened === connection && <GitScreen {...{ scope, reducedMotion, onOutdated }} onClose={() => setOpened(undefined)} />}
+    {available && legacy !== connection && git && <Section title={t.graph}>
+      {/* The HEAD branch keys the read too, so a switch made anywhere redraws the graph. */}
+      <CommitGraph key={`${git.branch}:${reads}`} {...{ scope, onOutdated }} />
+    </Section>}
+    {available && opened === connection && <GitScreen {...{ scope, reducedMotion, onOutdated }}
+      onClose={() => { setOpened(undefined); setReads((n) => n + 1); }} />}
   </>;
 }
 
