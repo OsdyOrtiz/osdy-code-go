@@ -1,0 +1,70 @@
+{
+  "title": "Osdy Code Go — efectos de la intro",
+  "brief": "Intro que escribe \"Osdy Code\" y luego aterriza \"Go\"; comparar los 7 efectos propuestos y el combo elegido 5+6+7.",
+  "feature": "odd/tasks/go-ui-parity.md",
+  "artboards": [
+    {
+      "file": "01-base-actual.html",
+      "title": "Base actual",
+      "tradeoff": "Referencia para comparar; nada nuevo.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "02-lluvia-de-codigo.html",
+      "title": "1 · Lluvia de código",
+      "tradeoff": "Cuenta \"Code\"; puede verse cargado si se combina con mucho más.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "03-sakura.html",
+      "title": "2 · Pétalos de sakura",
+      "tradeoff": "Elegante y suave; menos energía que el resto.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "04-chispas-electricas.html",
+      "title": "3 · Chispas eléctricas",
+      "tradeoff": "Muy enérgico; el parpadeo puede cansar si se repite.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "05-estela-de-velocidad.html",
+      "title": "4 · Estela de velocidad",
+      "tradeoff": "Refuerza el significado de \"Go\"; cambia la entrada del aterrizaje.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "06-glitch.html",
+      "title": "5 · Glitch",
+      "tradeoff": "Muy tech y llamativo; dura un instante.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "07-mapachito.html",
+      "title": "6 · Mapachito cameo",
+      "tradeoff": "Mucha personalidad; compite con el logo por la atención.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "08-constelacion.html",
+      "title": "7 · Constelación",
+      "tradeoff": "Cierre calmo y memorable; alarga un poco el final.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "09-combo-5-6-7.html",
+      "title": "Combo elegido · 5 + 6 + 7",
+      "tradeoff": "La elección actual (T12); juzgá si el mapache suma o distrae.",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

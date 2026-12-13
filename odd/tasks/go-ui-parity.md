@@ -16,6 +16,8 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 - S8 — "no tengo boton para cerrar terminal desde el workspace": each terminal row in `WorkspaceDrawer` (~line 346) gets a close button, like agent sessions have, that sends the existing `term_close` and asks for confirmation first.
 - S9 — "el servidor que me ayuda a levantar las apps en mi celular no me reconoce las que abro en la terminal unicamente me reconoce las que ejecuta el agente": previews (`list_previews`/`open_preview`, desktop `crates/app/src/features/remote/preview.rs`) also list loopback `http` URLs printed by terminal panes of the same workspace, not only the agent's tool output. Doc first (`docs/remote-protocol.md` ### Previews "Which servers"), then desktop; same origin dedupe/16 newest/proxy rules.
 - S10 — "podemos mejorar el ux/ui de la terminal para que se vea mas mas bonita solo a nivel visual": visual-only polish of the terminal screen (`src/screens/TerminalScreen.tsx`, xterm page `src/features/terminal/page.ts`): header, xterm theme/colors/font/padding, extra-key row styling, states. No behavior change (input, resize, attach/reconnect, biometrics stay as they are).
+- S11 — "vamos a colocar la marca Go en la pantalla inicial.. para que aparezca como Osdy Code Go me gustaria un efecto que se escriba Osdy Code y luego Go como mas waoo": the intro (`src/ui/Intro.tsx`, which already types "Osdy Code" with `GlyphWordmark`) types "Osdy Code" and then reveals "Go" with a more spectacular effect; the result reads "Osdy Code Go".
+- S12 — Go landing extras, user chose "me gusta la 5+6+7" from the proposal: (5) glitch — on landing "Go" splits for an instant into color channels (red/cyan) and recomposes; (6) raccoon cameo — the backdrop raccoon (`src/ui/backdrop/raccoon.ts`) peeks out behind the lockup for about a second as "Go" lands; (7) constellation — the burst particles stay floating and join with thin lines into a small network before fading. Existing paws/notes burst stays. Static lockup with motion off.
 
 ## Tasks
 
@@ -27,10 +29,12 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 | T4 | S5, S7 | desktop | worker | in progress | — | Rust handlers for `read_file` and Pal list/select |
 | T5 | S3, S4 | desktop | worker | pending | — | Rust handlers for git read (diff, log, refs) and actions |
 | T6 | S5, S7 | app | worker | done | a3899f3 | Types + file viewer + Pal picker in Settings |
-| T7 | S3, S4 | app | worker | in progress | — | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
+| T7 | S3, S4 | app | worker | done (desktop handlers pending T5) | 47f9104 | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
 | T9 | S9 | desktop | worker | pending (after T4: shares remote/**) | — | Terminal-printed URLs feed previews |
 | T10 | S10 | app | worker | done | 8f9e9d4 | Terminal visual polish |
-| T8 | S1–S10 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
+| T11 | S11 | app | worker | done | 847e9de | Intro types Osdy Code, then a wow "Go" |
+| T12 | S12 | app | worker | in progress | — | Go landing: glitch, raccoon cameo, constellation |
+| T8 | S1–S12 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
 
 Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
 - Slice boundary: app d82cf63..73b87d9 (T1, T2, ~828 lines) is the first reviewable slice.
@@ -43,4 +47,7 @@ Risk: item 2 (security — remote file reads and destructive git from the phone)
 - L5 — "no tengo boton para cerrar terminal desde el workspace"
 - L6 — "hay otro detalle, el servidor que me ayuda a levantar las apps en mi celular no me reconoce las que abro en la terminal unicamente me reconoce las que ejecuta el agente". Cause: doc ### Previews says a preview is a loopback URL "the agent's tool output printed"; terminal output is not scanned.
 - L7 — "podemos mejorar el ux/ui de la terminal para que se vea mas mas bonita solo a nivel visual"
+- L8 — "quiero aprovechas a hacer algo diferente tambien, vamos a colocar la marca Go en la pantalla inicial.. para que aparezca como Osdy Code Go me gustaria un efecto que se escriba Osdy Code y luego Go como mas waoo"
+- L9 — Proposal of 7 extra effects; user: "me gusta la 5+6+7" (5 glitch, 6 mapachito cameo, 7 constelación).
+- L10 — "me podes levantar un disño con el previo con las opciones que me mencionaste?" → design `design/go-intro-effects/` with artboards 01-base-actual, 02-lluvia-de-codigo, 03-sakura, 04-chispas-electricas, 05-estela-de-velocidad, 06-glitch, 07-mapachito, 08-constelacion, 09-combo-5-6-7 (animated previews, 390×844). User has doubts about the raccoon cameo.
 - L3 — Exploration: protocol has git state only (`docs/remote-protocol.md:96–116,484–516`), no file read, Pal read-only (`src/protocol.ts:521`). Desktop git: `crates/app/src/features/git/{changes,ops,refs,log}.rs`, UI `crates/app/src/features/files/changes.rs`; viewer reader `crates/app/src/features/files/viewer.rs:1538`; remote parse `crates/core/src/remote/protocol.rs:562,622`, dispatch `crates/app/src/features/remote/server.rs:1267,1371`, `inventory.rs:940`, folders `remote/folders.rs`; Pal studio `crates/app/src/features/pets/screen.rs`.
