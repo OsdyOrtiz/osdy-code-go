@@ -24,8 +24,8 @@ afterEach(() => act(() => root.unmount()));
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
 
 test.each([
-  ['Backdrop', <Backdrop />, 'View'],
-  ['PairingSky', <PairingSky breathing />, 'AnimatedView'],
+  ['Backdrop', <Backdrop key="Backdrop" />, 'View'],
+  ['PairingSky', <PairingSky key="PairingSky" breathing />, 'AnimatedView'],
 ] as const)('%s fills the Fold after starting on the cover screen', (name, background, container) => {
   act(() => root.render(background));
   const frame = find(container)[0];

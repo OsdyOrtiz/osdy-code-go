@@ -51,7 +51,6 @@ function usePulso(animate: boolean) {
   const [draw] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (!animate) return;
-    setCue(0);
     charge.setValue(0);
     draw.setValue(0);
     const charging = timing(charge, cursorGoneAt, cursorGoneAt);
@@ -69,6 +68,8 @@ function usePulso(animate: boolean) {
       cues.forEach(clearTimeout);
       charging.stop();
       drawing.stop();
+      // The next run starts from the first cue.
+      setCue(0);
     };
   }, [animate, charge, draw]);
   return { cue, charge, draw };
