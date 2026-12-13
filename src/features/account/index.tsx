@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../../connection';
+import { setFeedbackPreference, useFeedbackPreferences, type FeedbackChannel } from '../../feedback';
 import type { Account, Accounts, DesktopInfo } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
@@ -151,6 +152,8 @@ const settingIcons: Record<Setting, IconName> = {
   language: 'feather', themes: 'sparkles', pal: 'paw', about: 'info',
 };
 const settings = ['language', 'themes', 'pal', 'about'] as const;
+const feedbackIcons: Record<FeedbackChannel, IconName> = { sound: 'activity', haptics: 'zap' };
+const feedbackChannels = ['sound', 'haptics'] as const;
 
 /** Each screen slides and fades in from its side; with reduced motion it simply appears. */
 function Enter({ from, reduced, children }: { from: number; reduced: boolean; children: ReactNode }) {
@@ -177,6 +180,7 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
   const language = useContext(AppSettingsContext)?.language ?? currentLanguage;
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
+  const feedback = useFeedbackPreferences();
   const values: Record<Setting, string> = {
     language: strings.languageName[language],
     themes: `${theme.name} · ${t.motionValues[motion]}`,
@@ -201,6 +205,21 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
             <Icon name="right" size={18} color={colors.faint} />
           </Pressable>
         ))}
+        {/* Sound and haptic feedback, each with its own switch. */}
+        {feedbackChannels.map((channel) => {
+          const on = feedback[channel];
+          return <Pressable key={channel} accessibilityRole="switch" accessibilityLabel={t.feedback[channel]}
+            accessibilityState={{ checked: on }} onPress={() => setFeedbackPreference(channel, !on)}
+            style={({ pressed }) => [styles.option, styles.divider, pressed && styles.pressed]}>
+            <View style={[styles.tile, styles.tileActive]}>
+              <Icon name={feedbackIcons[channel]} size={18} color={colors.accent} />
+            </View>
+            <Text style={[styles.label, styles.grow]}>{t.feedback[channel]}</Text>
+            <View accessible={false} style={[styles.track, on && styles.trackOn]}>
+              <View style={[styles.thumb, on && styles.thumbOn]} />
+            </View>
+          </Pressable>;
+        })}
       </View>
     </View>
   );
@@ -352,6 +371,11 @@ const styles = themedStyles(() => ({
   tile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.raised },
   tileActive: { borderWidth: 1, borderColor: colors.accent },
+  track: { width: 44, height: 26, padding: 3, borderRadius: 13, justifyContent: 'center', backgroundColor: colors.raised,
+    borderWidth: 1, borderColor: colors.border },
+  trackOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  thumb: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.muted },
+  thumbOn: { alignSelf: 'flex-end', backgroundColor: colors.bg },
   code: { color: colors.muted, fontSize: typeSize.caption, ...font.bold, letterSpacing: 0.5 },
   codeActive: { color: colors.accent },
   themeGroupHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm,

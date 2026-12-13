@@ -3,6 +3,7 @@ import { act } from 'react';
 import { Animated, BackHandler, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../../connection';
+import { DEFAULT_FEEDBACK_PREFERENCES, feedbackPreferences, setFeedbackPreference } from '../../../feedback';
 import type { Accounts, DesktopInfo, Dialog } from '../../../protocol';
 import { AgentScreen } from '../../../screens/AgentScreen';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
@@ -70,6 +71,8 @@ afterEach(() => {
   act(() => root.unmount());
   setLanguage('es');
   setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
+  setFeedbackPreference('sound', DEFAULT_FEEDBACK_PREFERENCES.sound);
+  setFeedbackPreference('haptics', DEFAULT_FEEDBACK_PREFERENCES.haptics);
 });
 
 const find = (type: string) => root.container.queryAll((node) => node.type === type);
@@ -430,6 +433,40 @@ test('Ajustes lists preferences, including Osdy Pal, without making desktop requ
     expect(texts()).not.toContain(absent);
   }
   expect(request).not.toHaveBeenCalled();
+});
+
+const toggle = (label: string) => {
+  const matches = find('Pressable').filter(({ props }) => props.accessibilityRole === 'switch' && props.accessibilityLabel === label);
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const checked = (label: string) => toggle(label).props.accessibilityState.checked;
+
+test('Ajustes has a Sonidos switch, off, and a Vibración switch, on, each saved on its own', async () => {
+  render();
+  expect(texts()).toEqual(expect.arrayContaining(['Sonidos', 'Vibración']));
+  expect([checked('Sonidos'), checked('Vibración')]).toEqual([false, true]);
+  for (const label of ['Sonidos', 'Vibración']) {
+    expect(toggle(label).props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+  }
+  await press('Sonidos');
+  expect([checked('Sonidos'), checked('Vibración')]).toEqual([true, true]);
+  expect(feedbackPreferences()).toEqual({ sound: true, haptics: true });
+  expect(setItemAsync).toHaveBeenLastCalledWith('feedbackSound', 'on');
+  await press('Vibración');
+  expect([checked('Sonidos'), checked('Vibración')]).toEqual([true, false]);
+  expect(feedbackPreferences()).toEqual({ sound: true, haptics: false });
+  expect(setItemAsync).toHaveBeenLastCalledWith('feedbackHaptics', 'off');
+  // Still on the list: a switch does not open a screen.
+  expect(heading()).toBe('Ajustes');
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('the sound and vibration switches read in English too', () => {
+  setLanguage('en');
+  render();
+  expect(texts()).toEqual(expect.arrayContaining(['Sounds', 'Vibration']));
+  expect([checked('Sounds'), checked('Vibration')]).toEqual([false, true]);
 });
 
 test('Acerca de shows the app, build, license, author and connected desktop', async () => {
