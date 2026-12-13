@@ -23,6 +23,11 @@ export function reduceDialogs(state: DialogQueues, frame: DialogEvent | { event:
   return result;
 }
 
+/** Whether an opened dialog is absent from the queues: not an update of one already shown. */
+export function isNewDialog(state: DialogQueues, { data: { agentId, dialog } }: Extract<DialogEvent, { event: 'dialog_opened' }>) {
+  return !state.get(agentId)?.some(({ id }) => id === dialog.id);
+}
+
 export type DialogReply = { value: string } | { confirmed: boolean } | { cancelled: true };
 
 export function answerParams(agentId: string, dialog: Dialog, reply: DialogReply): AnswerParams | undefined {

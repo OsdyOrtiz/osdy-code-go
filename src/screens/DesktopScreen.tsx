@@ -3,6 +3,7 @@ import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
+import { feedback } from '../feedback';
 import { resolveNotificationTarget, type NotificationTarget } from '../notificationRoute';
 import type { Agent, DesktopInfo, Workspace } from '../protocol';
 import { strings } from '../strings';
@@ -204,6 +205,7 @@ export function DesktopScreen({
       if (generation !== connection.generation) return;
       if (!isSessionResumed(result)) throw new RemoteError('bad_response');
       const [id] = result.agentIds;
+      if (id !== undefined) feedback('created');
       setNewSession(id === undefined ? { workspaceId, from, pending: false, problem: 'openingOnDesktop' } : undefined);
       return id === undefined ? undefined : { id, title: strings.newSession, resumedGeneration: generation };
     } catch (error) {

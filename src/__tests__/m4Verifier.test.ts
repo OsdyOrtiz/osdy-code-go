@@ -15,6 +15,7 @@ import { DialogCard } from '../screens/DialogCard';
 import { PermissionPicker } from '../screens/PermissionPicker';
 import { WorkspaceDrawer } from '../screens/WorkspaceDrawer';
 import { strings } from '../strings';
+import { feedback } from '../feedback';
 
 jest.mock('expo-local-authentication', () => ({ hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn() }));
 jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useRef: jest.fn(),
@@ -40,6 +41,7 @@ jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().
 jest.mock('../screens/DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
 jest.mock('../screens/PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));
 jest.mock('../screens/ScanScreen', () => ({ ScanScreen: 'ScanScreen' }));
+jest.mock('../feedback', () => ({ ...jest.requireActual('../feedback'), feedback: jest.fn() }));
 
 const hardware = jest.mocked(auth.hasHardwareAsync);
 const enrolled = jest.mocked(auth.isEnrolledAsync);
@@ -305,6 +307,156 @@ test('App clears only the reconnecting desktop queue and rebuilds it from replay
   desktop().onBack();
   desktops().onOpen('B');
   expect(title()).toBe('Only on Two');
+  for (const cleanup of mounted) cleanup?.();
+});
+
+async function mountSaved() {
+  jest.mocked(listDesktops).mockResolvedValue([{ id: 'A', host: '100.64.0.1', port: 47615, name: 'One' }]);
+  jest.mocked(readToken).mockResolvedValue('fixture');
+  const app = mountApp();
+  await flush();
+  return { ...app, socket: Socket.all[0] };
+}
+const cues = () => jest.mocked(feedback).mock.calls.map(([kind]) => kind);
+
+test('App cues once per authenticated connection, again on a genuine reconnect, never on a drop or failed hello', async () => {
+  const { render, mounted, socket } = await mountSaved();
+  expect(cues()).toEqual([]);
+  socket.onopen!();
+  socket.receive({ id: '1', result: { malformed: true } });
+  expect(cues()).toEqual([]);
+  jest.advanceTimersByTime(60_000);
+  Socket.last.opened();
+  expect(cues()).toEqual(['connected']);
+  Socket.last.onclose!({ code: 1006 });
+  expect(cues()).toEqual(['connected']);
+  jest.advanceTimersByTime(60_000);
+  Socket.last.opened();
+  expect(cues()).toEqual(['connected', 'connected']);
+  render();
+  expect(cues()).toEqual(['connected', 'connected']);
+  for (const cleanup of mounted) cleanup?.();
+  expect(cues()).toEqual(['connected', 'connected']);
+});
+
+test('App cues a new approval and a new request once, never for updates, closes, malformed or stale frames, or replay', async () => {
+  const { mounted, socket } = await mountSaved();
+  socket.opened();
+  jest.mocked(feedback).mockClear();
+  const opened = (target: Socket, agentId: string, dialog: unknown) =>
+    target.receive({ event: 'dialog_opened', data: { agentId, dialog } });
+  const input: Dialog = { id: 'ask', kind: 'input', title: 'Name' };
+  opened(socket, 'a1', confirm);
+  opened(socket, 'a1', { ...confirm, title: 'Updated' });
+  opened(socket, 'a1', input);
+  opened(socket, 'a1', { id: 'pick', kind: 'select', title: 'Pick', options: ['x'] });
+  opened(socket, 'a1', { id: 'edit', kind: 'editor', title: 'Edit' });
+  expect(cues()).toEqual(['approval', 'attention', 'attention', 'attention']);
+  opened(socket, 'a1', { id: 'bad', kind: 'confirm', title: 'No message' });
+  opened(socket, 'a1', { id: 'odd', kind: 'unknown', title: 'Unknown' });
+  socket.receive({ event: 'dialog_opened', data: { dialog: { ...confirm, id: 'orphan' } } });
+  socket.receive({ event: 'dialog_closed', data: { agentId: 'a1', requestId: 'pick' } });
+  expect(cues()).toEqual(['approval', 'attention', 'attention', 'attention']);
+  opened(socket, 'a2', confirm);
+  expect(cues()).toEqual(['approval', 'attention', 'attention', 'attention', 'approval']);
+  jest.mocked(feedback).mockClear();
+  const old = Socket.last;
+  old.onclose!({ code: 1006 });
+  opened(old, 'a1', { ...confirm, id: 'late' });
+  jest.advanceTimersByTime(60_000);
+  Socket.last.opened();
+  expect(cues()).toEqual(['connected']);
+  // The desktop replays what is still pending after hello; only a request it never showed cues.
+  opened(Socket.last, 'a1', confirm);
+  opened(Socket.last, 'a1', input);
+  opened(Socket.last, 'a2', confirm);
+  opened(Socket.last, 'a1', { ...input, id: 'fresh' });
+  opened(Socket.last, 'a1', { id: 'pick', kind: 'select', title: 'Pick', options: ['x'] });
+  expect(cues()).toEqual(['connected', 'attention', 'attention']);
+  for (const cleanup of mounted) cleanup?.();
+});
+
+const input: Dialog = { id: 'ask', kind: 'input', title: 'Name' };
+const dropAndReconnect = () => {
+  Socket.last.onclose!({ code: 1006 });
+  jest.advanceTimersByTime(60_000);
+  Socket.last.opened();
+};
+const openOn = (agentId: string, dialog: Dialog) =>
+  Socket.last.receive({ event: 'dialog_opened', data: { agentId, dialog } });
+
+test('App keeps requests pending across reconnects that dropped before any replay, and cues only fresh ones', async () => {
+  const { mounted, socket } = await mountSaved();
+  socket.opened();
+  openOn('a1', confirm);
+  openOn('a1', input);
+  jest.mocked(feedback).mockClear();
+  dropAndReconnect();
+  dropAndReconnect();
+  openOn('a1', confirm);
+  openOn('a1', input);
+  expect(cues()).toEqual(['connected', 'connected']);
+  openOn('a1', { ...input, id: 'fresh' });
+  expect(cues()).toEqual(['connected', 'connected', 'attention']);
+  for (const cleanup of mounted) cleanup?.();
+});
+
+test('App keeps the unreplayed rest of a partial replay for the next reconnect', async () => {
+  const { mounted, socket } = await mountSaved();
+  socket.opened();
+  openOn('a1', confirm);
+  openOn('a1', input);
+  jest.mocked(feedback).mockClear();
+  dropAndReconnect();
+  openOn('a1', confirm);
+  dropAndReconnect();
+  openOn('a1', confirm);
+  openOn('a1', { ...input, title: 'Replaced' });
+  expect(cues()).toEqual(['connected', 'connected']);
+  for (const cleanup of mounted) cleanup?.();
+});
+
+test('App forgets a pending request once the desktop closes it or its inventory no longer lists it', async () => {
+  const { mounted, socket } = await mountSaved();
+  socket.opened();
+  openOn('a1', confirm);
+  openOn('a1', input);
+  jest.mocked(feedback).mockClear();
+  dropAndReconnect();
+  Socket.last.receive({ event: 'dialog_closed', data: { agentId: 'a1', requestId: input.id } });
+  Socket.last.receive({ event: 'agents_changed', data: { workspaces: [{ id: 'w', name: 'W', root: '/w',
+    tabs: [{ id: 't', title: 'T', started: true, agents: [{ ...agent, dialogs: [] }] }] }] } });
+  // The same IDs opening again are new requests.
+  openOn('a1', confirm);
+  openOn('a1', input);
+  expect(cues()).toEqual(['connected', 'approval', 'attention']);
+  for (const cleanup of mounted) cleanup?.();
+});
+
+test('App keeps a pending request its inventory still lists until it is replayed', async () => {
+  const { mounted, socket } = await mountSaved();
+  socket.opened();
+  openOn('a1', confirm);
+  jest.mocked(feedback).mockClear();
+  dropAndReconnect();
+  Socket.last.receive({ event: 'agents_changed', data: { workspaces: [{ id: 'w', name: 'W', root: '/w',
+    tabs: [{ id: 't', title: 'T', started: true, agents: [{ ...agent, dialogs: [confirm] }] }] }] } });
+  openOn('a1', confirm);
+  expect(cues()).toEqual(['connected']);
+  for (const cleanup of mounted) cleanup?.();
+});
+
+test('App gives no cue when the phone drops a dialog it answered', async () => {
+  const { render, mounted, socket } = await mountSaved();
+  socket.opened();
+  socket.receive({ event: 'dialog_opened', data: { agentId: 'a1', dialog: confirm } });
+  const desktops = find(render(), (node) => node.type === DesktopsScreen)!.props as unknown as Parameters<typeof DesktopsScreen>[0];
+  desktops.onOpen('A');
+  const desktop = find(render(), (node) => node.type === DesktopScreen)!.props as unknown as Parameters<typeof DesktopScreen>[0];
+  jest.mocked(feedback).mockClear();
+  desktop.onDropDialog('a1', confirm.id, desktop.connection.generation);
+  expect(find(render(), (node) => node.type === DesktopScreen)!.props).toMatchObject({ dialogs: new Map() });
+  expect(cues()).toEqual([]);
   for (const cleanup of mounted) cleanup?.();
 });
 

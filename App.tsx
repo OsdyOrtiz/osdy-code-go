@@ -15,8 +15,9 @@ import { AppState, BackHandler, Platform } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus } from './src/connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
-import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
+import { isNewDialog, reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import { AppSettingsProvider } from './src/features/account';
+import { feedback } from './src/feedback';
 import { loadLanguage, saveLanguage } from './src/language';
 import { notificationRoute, type NotificationTarget } from './src/notificationRoute';
 import type { Agent, Terminal, Workspace } from './src/protocol';
@@ -26,7 +27,7 @@ import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
 import { PairedScreen } from './src/screens/PairedScreen';
 import { PairingScreen } from './src/screens/PairingScreen';
-import { isDialogEvent, type Listen, type RemoteFrame } from './src/screens/remoteEvents';
+import { isDialogEvent, isInventory, type Listen, type RemoteFrame } from './src/screens/remoteEvents';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { styles } from './src/screens/styles';
 import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
@@ -59,6 +60,7 @@ type Screen =
   | { kind: 'terminal'; terminal: Pick<Terminal, 'id' | 'title'> };
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
+const dialogKey = (agentId: string, requestId: string) => JSON.stringify([agentId, requestId]);
 type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
@@ -71,6 +73,10 @@ export default function App() {
   const [states, setStates] = useState(new Map<string, DesktopState>());
   const [terminalUnsupported, setTerminalUnsupported] = useState<ReadonlyMap<Connection, number>>();
   const [dialogs, setDialogs] = useState(new Map<Connection, DeliveredDialogs>());
+  // The latest queues, read outside a state updater to decide a dialog's cue.
+  const latestDialogs = useRef(dialogs);
+  // Keys of requests shown before a drop and not yet replayed or closed: the desktop replays them after hello.
+  const replayable = useRef(new WeakMap<Connection, Set<string>>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<'loadFailed' | 'forgetFailed'>();
@@ -106,27 +112,50 @@ export default function App() {
     source: Connection, event: DialogEvent | { event: 'reset' }, generation = source.generation,
   ) => {
     if (generation !== source.generation) return;
-    setDialogs((current) => {
-      const delivered = current.get(source);
-      const previous = delivered && (event.event === 'reset' || delivered.generation === generation)
-        ? delivered.queue : emptyDialogs;
-      const queue = reduceDialogs(previous, event);
-      if (queue === previous) return current;
-      const next = new Map(current);
-      if (queue.size) next.set(source, { generation, queue });
-      else next.delete(source);
-      return next;
-    });
+    const replayed = event.event !== 'reset' && !!replayable.current.get(source)?.delete(dialogKey(
+      event.data.agentId, event.event === 'dialog_opened' ? event.data.dialog.id : event.data.requestId));
+    const current = latestDialogs.current;
+    const delivered = current.get(source);
+    const previous = delivered && (event.event === 'reset' || delivered.generation === generation)
+      ? delivered.queue : emptyDialogs;
+    const queue = reduceDialogs(previous, event);
+    if (queue === previous) return;
+    const next = new Map(current);
+    if (queue.size) next.set(source, { generation, queue });
+    else next.delete(source);
+    latestDialogs.current = next;
+    setDialogs(next);
+    // Honest limit: at first connection the replay of requests already pending cannot be told from new ones, so each cues once.
+    if (event.event === 'dialog_opened' && !replayed && isNewDialog(previous, event)) {
+      feedback(event.data.dialog.kind === 'confirm' ? 'approval' : 'attention');
+    }
   }, []);
 
   const dispatch = useCallback((source: Connection, frame: RemoteFrame) => {
     if (isDialogEvent(frame)) updateDialogs(source, frame);
+    // The inventory lists every pending request, so one missing from it was closed while away.
+    const pending = replayable.current.get(source);
+    if (pending?.size && frame.event === 'agents_changed' && isInventory(frame.data)) {
+      const listed = new Set(frame.data.workspaces.flatMap(({ tabs }) => tabs.flatMap(({ agents }) =>
+        agents.flatMap(({ id, dialogs }) => dialogs.map((dialog) => dialogKey(id, dialog?.id))))));
+      for (const key of pending) if (!listed.has(key)) pending.delete(key);
+    }
     for (const listener of listeners.current) listener(source, frame);
   }, [updateDialogs]);
 
   const updateConnection = useCallback((connection: Connection, status: ConnectionStatus) => {
+    if (status === 'connected') {
+      // Shown requests join those still awaiting replay from an earlier reconnect that dropped too soon.
+      const pending = replayable.current.get(connection) ?? new Set<string>();
+      for (const [agentId, queue] of latestDialogs.current.get(connection)?.queue ?? emptyDialogs) {
+        for (const { id } of queue) pending.add(dialogKey(agentId, id));
+      }
+      replayable.current.set(connection, pending);
+    }
     if (status === 'connected' || status.startsWith('closed')) updateDialogs(connection, { event: 'reset' });
     if (status === 'connected') {
+      // `connected` follows a successful hello or pair; each one is a new authenticated generation.
+      feedback('connected');
       const generation = connection.generation;
       connected.current.set(connection, generation);
       onPushConnected.current?.(connection, generation);

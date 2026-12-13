@@ -2,6 +2,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../connection';
 import type { Agent, Results, Workspace } from '../../protocol';
+import { feedback } from '../../feedback';
 import { setLanguage, strings } from '../../strings';
 import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
@@ -32,6 +33,7 @@ jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-local-authentication', () => ({}));
 jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+jest.mock('../../feedback', () => ({ ...jest.requireActual('../../feedback'), feedback: jest.fn() }));
 
 const NOW = Date.UTC(2026, 9, 10, 12, 0);
 const generation = 3;
@@ -273,4 +275,54 @@ test("Inicio's center + opens a new session in the current workspace", async () 
   await act(async () => { add[0].props.onPress(); });
   expect(request).toHaveBeenCalledWith('new_session', { workspaceId: 'w1' }, { generation });
   expect(onOpen).toHaveBeenCalledWith({ id: 'a12', title: 'Nueva sesión', resumedGeneration: generation });
+});
+
+const created = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'created');
+
+test('a new session cues once, only after the desktop answers with the new agent', async () => {
+  let answer!: () => void;
+  request.mockImplementation((method: string) => method === 'new_session'
+    ? new Promise((resolve) => { answer = () => resolve({ tabId: 't9', agentIds: ['a12'] }); })
+    : Promise.resolve({ workspaces: [workspace] }));
+  const onOpen = jest.fn();
+  await act(async () => root.render(<Shell onOpen={onOpen} />));
+  await act(async () => { labelled('Nueva sesión')[0].props.onPress(); });
+  expect(created()).toEqual([]);
+  await act(async () => { answer(); });
+  expect(created()).toEqual([['created']]);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['no agent yet', { tabId: 't9', agentIds: [] }],
+  ['a malformed answer', { tabId: 't9', agentIds: [7] }],
+  ['a failure', new RemoteError('not_ready')],
+  ['a disconnect', new RemoteError('disconnected')],
+])('a new session gives no created cue for %s', async (_, result) => {
+  desktop((method) => method === 'new_session' ? result : undefined);
+  const onOpen = jest.fn();
+  await act(async () => root.render(<Shell onOpen={onOpen} />));
+  await act(async () => { labelled('Nueva sesión')[0].props.onPress(); });
+  expect(request).toHaveBeenCalledWith('new_session', { workspaceId: 'w1' }, { generation });
+  expect(created()).toEqual([]);
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
+test('a new session answered after a reconnect gives no created cue', async () => {
+  let answer!: () => void;
+  request.mockImplementation((method: string) => method === 'new_session'
+    ? new Promise((resolve) => { answer = () => resolve({ tabId: 't9', agentIds: ['a12'] }); })
+    : Promise.resolve({ workspaces: [workspace] }));
+  const onOpen = jest.fn();
+  await act(async () => root.render(<Shell onOpen={onOpen} />));
+  await act(async () => { labelled('Nueva sesión')[0].props.onPress(); });
+  const live = connection as unknown as { generation: number };
+  live.generation = generation + 1;
+  try {
+    await act(async () => { answer(); });
+  } finally {
+    live.generation = generation;
+  }
+  expect(created()).toEqual([]);
+  expect(onOpen).not.toHaveBeenCalled();
 });

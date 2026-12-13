@@ -1,4 +1,4 @@
-import { answerParams, reduceDialogs, type DialogQueues } from '../dialogs';
+import { answerParams, isNewDialog, reduceDialogs, type DialogQueues } from '../dialogs';
 import type { Dialog } from '../protocol';
 
 const first: Dialog = { id: 'one', kind: 'confirm', title: 'Confirm', message: 'Continue?' };
@@ -51,6 +51,16 @@ describe('dialog queues', () => {
     expect(reduceDialogs(state, { event: 'reset' })).toEqual(new Map());
     expect(state.size).toBe(2);
   });
+});
+
+test('a dialog is new unless the same request is already queued for the same agent', () => {
+  const opened = (agentId: string, dialog: Dialog) => ({ event: 'dialog_opened' as const, data: { agentId, dialog } });
+  const state = open(empty, 'a', first);
+  expect(isNewDialog(empty, opened('a', first))).toBe(true);
+  expect(isNewDialog(state, opened('a', { ...first, title: 'Updated' }))).toBe(false);
+  expect(isNewDialog(state, opened('a', second))).toBe(true);
+  expect(isNewDialog(state, opened('b', first))).toBe(true);
+  expect(isNewDialog(close(state, 'a', first.id), opened('a', first))).toBe(true);
 });
 
 describe('dialog answers', () => {
