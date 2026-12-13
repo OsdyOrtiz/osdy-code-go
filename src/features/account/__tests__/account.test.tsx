@@ -8,6 +8,7 @@ import type { Accounts, DesktopInfo, Dialog } from '../../../protocol';
 import { AgentScreen } from '../../../screens/AgentScreen';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
 import { setLanguage, strings } from '../../../strings';
+import { DEFAULT_INTRO, introPreference, setIntroPreference } from '../../../ui/introPreference';
 import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
 import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
 import { themeCatalog } from '../../../ui/themeCatalog';
@@ -72,6 +73,7 @@ afterEach(() => {
   act(() => root.unmount());
   setLanguage('es');
   setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
+  setIntroPreference(DEFAULT_INTRO);
   setFeedbackPreference('sound', DEFAULT_FEEDBACK_PREFERENCES.sound);
   setFeedbackPreference('haptics', DEFAULT_FEEDBACK_PREFERENCES.haptics);
 });
@@ -251,12 +253,12 @@ test('a malformed accounts feed drops the frame and keeps the last one', async (
 });
 
 const originalNames = [
-  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
-  'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
+  'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Tokyo Night OLED', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond',
+  'Sakura Dusk', 'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
   'Cloud Drift', 'Leasing Atlántida', 'OLED Black',
 ];
 const classicNames = [
-  'Dracula', 'Nord', 'Tokyo Night', 'Tokyo Night OLED', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
+  'Dracula', 'Nord', 'Tokyo Night', 'Catppuccin Mocha', 'Catppuccin Macchiato', 'Gruvbox Dark', 'One Dark',
   'Solarized Dark', 'Rosé Pine', 'Kanagawa', 'Everforest', 'Monokai', 'Ayu Dark', 'Night Owl', 'GitHub Dark',
   'Material', "Synthwave '84", 'GitHub Light', 'Catppuccin Latte',
 ];
@@ -425,7 +427,7 @@ test('Ajustes lists preferences, including Osdy Pal, without making desktop requ
   expect(heading()).toBe('Ajustes');
   const rows = find('Pressable').filter(({ props }) => props.accessibilityRole === 'button');
   expect(rows.map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text])).toEqual([
-    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'],
+    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'], ['Intros', 'Voltaje'],
     ['Osdy Pal', 'Cambia el Pal elegido en tu escritorio.'], ['Acerca de', 'Información del proyecto']]);
   for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
   expect(texts()).toEqual(expect.arrayContaining(['Preferencias', 'Español']));
@@ -681,6 +683,54 @@ test('the background animation options read in English too', async () => {
   await press('Back to Settings');
   expect(control('Themes').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Normal animations' });
   expect(control('Language').props.accessibilityValue).toEqual({ text: 'English' });
+});
+
+const introRadios = () => find('Pressable').filter(({ props }) => props.accessibilityRole === 'radio');
+const introStates = () => introRadios().map(({ props }) => [props.accessibilityLabel, props.accessibilityState.checked]);
+
+test.each([
+  ['es', 'Intros', 'Intro al abrir la app', 'Se aplica la próxima vez que abras la app.', '4,6 s', 'Volver a Ajustes'],
+  ['en', 'Intros', 'Intro when the app opens', 'Applies the next time you open the app.', '4.6 s', 'Back to Settings'],
+] as const)('%s Intros offers Original, Voltaje and Prisma as radio choices, Voltaje by default',
+  async (locale, title, group, hint, original, back) => {
+    setLanguage(locale);
+    render();
+    await press(title);
+    expect(heading()).toBe(title);
+    const groups = find('View').filter(({ props }) => props.accessibilityRole === 'radiogroup');
+    expect(groups.map(({ props }) => props.accessibilityLabel)).toEqual([group]);
+    expect(introRadios().map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text]))
+      .toEqual([['Original', original], ['Voltaje', '3 s'], ['Prisma', '3 s']]);
+    expect(introStates()).toEqual([['Original', false], ['Voltaje', true], ['Prisma', false]]);
+    for (const radio of introRadios()) expect(radio.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+    expect(texts()).toEqual(expect.arrayContaining(['Original', original, 'Voltaje', 'Prisma', '3 s', hint]));
+    expect(control(back).props.accessibilityRole).toBe('button');
+  });
+
+test('choosing an intro selects and saves it, and the list shows it after back and Android back', async () => {
+  render();
+  await press('Intros');
+  jest.mocked(setItemAsync).mockClear();
+  await press('Prisma');
+  expect(introPreference()).toBe('prisma');
+  expect(introStates()).toEqual([['Original', false], ['Voltaje', false], ['Prisma', true]]);
+  expect(control('Prisma').props.accessibilityState).toEqual({ selected: true, checked: true });
+  expect(heading()).toBe('Intros');
+  await act(async () => {});
+  expect(jest.mocked(setItemAsync).mock.calls).toEqual([['intro', 'prisma']]);
+  await press('Volver a Ajustes');
+  expect(heading()).toBe('Ajustes');
+  expect(control('Intros').props.accessibilityValue).toEqual({ text: 'Prisma' });
+  await press('Intros');
+  await press('Original');
+  expect(introPreference()).toBe('original');
+  let handled: boolean | null | undefined;
+  act(() => { handled = backListeners()[0]({ type: 'hardwareBackPress', timeStamp: 0 }); });
+  expect(handled).toBe(true);
+  expect(heading()).toBe('Ajustes');
+  expect(control('Intros').props.accessibilityValue).toEqual({ text: 'Original' });
+  await act(async () => {});
+  expect(setItemAsync).toHaveBeenLastCalledWith('intro', 'original');
 });
 
 const mixed: Accounts = { ...feed, claudeAccounts: [{ name: 'Studio', active: true }, { name: 'Lab', active: false }] };

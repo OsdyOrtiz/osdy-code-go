@@ -32,7 +32,21 @@ function useClocks(periods: readonly number[], reduced: boolean) {
 // Offset shared native clocks without delaying the first cycle: the sky starts populated.
 const phaseAt = (clock: Animated.Value, phase: number) => Animated.modulo(Animated.add(clock, phase), 1);
 
-export const IntroSky = memo(function IntroSky({ height, reduced }: { height: number; reduced: boolean }) {
+// A short attack and a softer decay, driven by the intro's native millisecond clock.
+function accents(score: Animated.Value | undefined, hits: number[], rest: number, peak: number) {
+  return score?.interpolate({
+    inputRange: hits.flatMap((ms) => [ms - 55, ms, ms + 190]),
+    outputRange: hits.flatMap(() => [rest, peak, rest]),
+    extrapolate: 'clamp',
+  });
+}
+
+export const IntroSky = memo(function IntroSky({ height, reduced, score }: {
+  height: number; reduced: boolean; score?: Animated.Value;
+}) {
+  // Voltaje: guitar bends and closing chord; backbeat and final downbeat.
+  const glow = accents(score, [596, 1745, 2400], 0, .28);
+  const sparkScale = accents(score, [300, 900, 1500, 2100, 2400], 1, 2.1);
   const sparkClocks = useClocks(sparkPeriods, reduced);
   const orbClocks = useClocks(orbPeriods, reduced);
   const petalClocks = useClocks(petalPeriods, reduced);
@@ -62,9 +76,10 @@ export const IntroSky = memo(function IntroSky({ height, reduced }: { height: nu
           { scale: drift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) },
         ] };
         const gradient = `intro-orb-${i}`;
+        const opacity = .15 + i % 3 * .04;
         return (
           <Animated.View key={i} style={[styles.sprite, {
-            left: `${[3, 67, 15, 53, 77][i]}%`, top: `${[16, 32, 62, 75, 10][i]}%`, opacity: .15 + i % 3 * .04,
+            left: `${[3, 67, 15, 53, 77][i]}%`, top: `${[16, 32, 62, 75, 10][i]}%`, opacity: glow ? Animated.add(glow, opacity) : opacity,
           }, motion]}>
             <Svg testID="intro-sky-orb" width={size} height={size} viewBox="0 0 100 100">
               <Defs><RadialGradient id={gradient}>
@@ -80,9 +95,10 @@ export const IntroSky = memo(function IntroSky({ height, reduced }: { height: nu
         const peak = .32 + i % 5 * .06;
         const phase = reduced ? null : phaseAt(sparkClocks[i % 5], i % 7 / 7);
         const opacity = phase ? phase.interpolate({ inputRange: [0, .5, 1], outputRange: [.1, peak, .1] }) : peak * .72;
-        return <Animated.View key={i} style={[styles.sprite, {
+        return <Animated.View key={i} testID="intro-sky-spark" style={[styles.sprite, {
           left: `${(i * 37 + 8) % 96}%`, top: `${(i * 23 + 7) % 90}%`, width: size, height: size,
           borderRadius: size / 2, backgroundColor: tint[i % 3], opacity,
+          transform: sparkScale ? [{ scale: sparkScale }] : undefined,
         }]} />;
       })}
       {Array.from({ length: 16 }, (_, i) => {

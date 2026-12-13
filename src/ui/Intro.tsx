@@ -6,8 +6,11 @@ import { feedback, playIntroMusic } from '../feedback';
 import { BrandParticle } from './brand/BrandParticle';
 import { GlyphWordmark, glyphCursorCenter, glyphCursorX, wordmarkHeight } from './brand/GlyphWordmark';
 import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
+import { introTimings } from './brand/introTimings';
 import { IntroSky } from './brand/IntroSky';
 import { timing } from './brand/motion';
+import { PrismaSky } from './brand/PrismaSky';
+import { introPreference } from './introPreference';
 import { backgroundMotion, subscribeBackgroundMotion } from './motionPreference';
 import { colors, font, themedStyles } from './theme';
 import { useReducedMotion } from './useReducedMotion';
@@ -47,35 +50,25 @@ const fitScale = (height: number) => {
   return badgeSize * scale >= badgeMinTarget ? scale : (room - badgeMinTarget) / (stagePerScale - badgeSize);
 };
 const readinessTimeoutMs = 1000;
-const writeAt = 150;
-const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
 const spaceKey = 4;
-const landedAt = keyTimes[keyTimes.length - 1];
-// Pulso (design/go-rojo/03-pulso.html): the underscore starts charging 150 ms after the last key.
-const goAt = landedAt + 150;
-// After the Pulso settle (3200), as on the artboard: tagline lines at 3260 and 3380, the heart at 3500.
-const taglineAt = 3260;
-const lineStagger = 120;
-const heartAt = 3500;
-const finalAt = 4600;
-const charDelay = 25;
 const spring = Easing.bezier(.34, 1.56, .64, 1);
 const decorative = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 const glyphCount = (keys: number) => keys - Number(keys > spaceKey);
 const cursorAt = (keys: number) => glyphCursorX(glyphCount(keys)) + (keys === spaceKey + 1 ? 60 : 0);
 
-function RiseLine({ text, delay, play, composed, width, fontSize, lineHeight }: {
-  text: string; delay: number; play: boolean; composed: boolean; width: number; fontSize: number; lineHeight: number;
+function RiseLine({ text, delay, charDelay, duration, play, composed, width, fontSize, lineHeight }: {
+  text: string; delay: number; charDelay: number; duration: number; play: boolean; composed: boolean;
+  width: number; fontSize: number; lineHeight: number;
 }) {
   const chars = [...text];
   const [values] = useState(() => chars.map(() => new Animated.Value(0)));
   useEffect(() => {
     if (!play) return;
     values.forEach((value) => value.setValue(0));
-    const rise = Animated.parallel(values.map((value, i) => timing(value, 1, 500, delay + i * charDelay, spring)));
+    const rise = Animated.parallel(values.map((value, i) => timing(value, 1, duration, delay + i * charDelay, spring)));
     rise.start();
     return () => rise.stop();
-  }, [delay, play, values]);
+  }, [charDelay, delay, duration, play, values]);
 
   const textStyle = [styles.copy, { fontSize, lineHeight }];
   return (
@@ -90,7 +83,9 @@ function RiseLine({ text, delay, play, composed, width, fontSize, lineHeight }: 
   );
 }
 
-function PixelHeart({ play, composed, reduced, scale }: { play: boolean; composed: boolean; reduced: boolean; scale: number }) {
+function PixelHeart({ at, duration, play, composed, reduced, scale }: {
+  at: number; duration: number; play: boolean; composed: boolean; reduced: boolean; scale: number;
+}) {
   const [drop] = useState(() => new Animated.Value(0));
   const [beat] = useState(() => new Animated.Value(0));
   const [landed, setLanded] = useState(false);
@@ -98,14 +93,14 @@ function PixelHeart({ play, composed, reduced, scale }: { play: boolean; compose
   useEffect(() => {
     if (!play) return;
     drop.setValue(0);
-    const motion = timing(drop, 1, 450, heartAt, spring);
+    const motion = timing(drop, 1, duration, at, spring);
     motion.start(({ finished }) => { if (finished) setLanded(true); });
     return () => {
       motion.stop();
       // The next play drops the heart again before it beats.
       setLanded(false);
     };
-  }, [drop, play]);
+  }, [at, drop, duration, play]);
   useEffect(() => {
     if (!beating) return;
     beat.setValue(0);
@@ -151,10 +146,17 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const systemReduced = useReducedMotion();
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion, backgroundMotion);
   const reduced = systemReduced || motion === 'off';
+  // The saved choice plays at launch; a change in Settings waits for the next one.
+  const [intro] = useState(introPreference);
+  const pace = introTimings[intro];
+  const keyTimes = pace.keys;
+  const landedAt = keyTimes[keyTimes.length - 1];
   const { width, height } = useWindowDimensions();
   const artScale = Math.min(1, Math.max(.1, (width - 32) / copyWidth), fitScale(height));
   const wordmarkWidth = Math.max(1, Math.min(width - 32, wordmarkMaxWidth * artScale));
   const logoSize = badgeSize * artScale;
+  const badgeHeight = Math.max(badgeMinTarget, logoSize);
+  const stageHeight = badgeHeight + stageGaps + wordmarkHeight(wordmarkWidth, true) + (2 * lineHeight + heartHeight) * artScale;
   const [laidOut, setLaidOut] = useState(false);
   const [badgeSettled, setBadgeSettled] = useState(false);
   const [readinessTimedOut, setReadinessTimedOut] = useState(false);
@@ -165,6 +167,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const [keyLandedAt, setKeyLandedAt] = useState(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
+  const [score] = useState(() => new Animated.Value(0));
   const splashHidden = useRef(false);
   const completed = useRef(false);
   const fade = useRef<Animated.CompositeAnimation | null>(null);
@@ -199,10 +202,14 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const play = ready && phase === 'playing' && !reduced;
   useEffect(() => {
     if (!play) return;
+    const { appearMs, finalAt, scored } = pace;
     entrance.setValue(0);
-    const appear = timing(entrance, 1, 350, 0, Easing.out(Easing.cubic));
+    const appear = timing(entrance, 1, appearMs, 0, Easing.out(Easing.cubic));
     appear.start();
-    const stopMusic = playIntroMusic();
+    score.setValue(0);
+    const beats = scored ? timing(score, finalAt, finalAt) : undefined;
+    const stopMusic = playIntroMusic(intro);
+    beats?.start();
     const timers = [
       ...keyTimes.map((time, i) => setTimeout(() => {
         if (time === landedAt) setKeyLandedAt(Date.now());
@@ -210,17 +217,19 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
         feedback('key');
         setStep(i + 1);
       }, time)),
-      setTimeout(() => setStep(keyTimes.length + 1), goAt),
+      // Pulso (design/go-rojo/03-pulso.html): the underscore starts charging 150 ms after the last key.
+      setTimeout(() => setStep(keyTimes.length + 1), landedAt + 150),
       setTimeout(() => setPhase('waiting'), finalAt),
     ];
     return () => {
       timers.forEach(clearTimeout);
       appear.stop();
+      beats?.stop();
       stopMusic();
       // The next play types the wordmark from its first key.
       setStep(0);
     };
-  }, [entrance, play]);
+  }, [entrance, intro, keyTimes, landedAt, pace, play, score]);
 
   useEffect(() => () => fade.current?.stop(), []);
 
@@ -245,7 +254,10 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const landed = play && key === keyTimes.length;
   return (
     <Animated.View style={[styles.overlay, { opacity }]} accessibilityViewIsModal>
-      <IntroSky height={height} reduced={reduced} />
+      {intro === 'prisma'
+        ? <PrismaSky width={width} height={height} x={width / 2} score={finalWordmark ? undefined : score}
+          y={(height - overlayPaddingBottom - stageHeight) / 2 + badgeHeight / 2} />
+        : <IntroSky height={height} reduced={reduced} score={play && pace.scored ? score : undefined} />}
       {/* Sibling buttons keep the badge independently reachable and prevent a badge press from starting the app. */}
       <Pressable accessible accessibilityRole="button" accessibilityLabel={composed ? hint : skip}
         onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />
@@ -259,23 +271,24 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
           <View {...decorative}>
             <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
               go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'} stacked
-              cursorMode={reduced || landed ? 'hold' : 'typing'} />
+              cursorMode={reduced || landed ? 'hold' : 'typing'} glitch={pace.glitch} />
           </View>
         </View>
         <View pointerEvents="none" {...decorative} style={styles.finale}>
           <View style={styles.tagline}>
             {tagline.map((line, i) => (
-              <RiseLine key={line} text={line} delay={taglineAt + i * lineStagger}
+              <RiseLine key={line} text={line} delay={pace.taglineAt + i * pace.lineStagger}
+                charDelay={pace.charDelay} duration={pace.riseMs}
                 play={play} composed={composed} width={copyWidth * artScale} fontSize={22 * artScale} lineHeight={lineHeight * artScale} />
             ))}
           </View>
-          <PixelHeart play={play} composed={composed} reduced={reduced} scale={artScale} />
+          <PixelHeart at={pace.heartAt} duration={pace.heartMs} play={play} composed={composed} reduced={reduced} scale={artScale} />
         </View>
         {!reduced && <View pointerEvents="none" {...decorative} style={StyleSheet.absoluteFill}>
           {play && keyTimes.map((time, i) => {
             const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth, true);
             return <BrandParticle key={time} index={i} x={(width - wordmarkWidth) / 2 + cursor.x}
-              y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={copyWidth * artScale / 122} delay={time} />;
+              y={badgeHeight + wordmarkGap + cursor.y} scale={copyWidth * artScale / 122} delay={time} />;
           })}
         </View>}
       </View>

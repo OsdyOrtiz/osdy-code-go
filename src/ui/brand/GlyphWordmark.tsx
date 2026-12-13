@@ -69,7 +69,7 @@ const glyph = ({ x, y, d }: { x: number; y: number; d: string }, fill: string) =
 );
 
 /** Runs one Pulso from the underscore charge to the amber settle, with pulse feedback once at the settle. */
-function usePulso(animate: boolean) {
+function usePulso(animate: boolean, schedule: readonly number[]) {
   const [cue, setCue] = useState(0);
   const [charge] = useState(() => new Animated.Value(0));
   const [draw] = useState(() => new Animated.Value(0));
@@ -84,8 +84,8 @@ function usePulso(animate: boolean) {
     });
     charging.start();
     drawing.start();
-    const cues = pulseCues.map((at) => setTimeout(() => {
-      setCue(at);
+    const cues = schedule.map((at, index) => setTimeout(() => {
+      setCue(pulseCues[index]);
       if (at === settleAt) feedback('pulse');
     }, at));
     return () => {
@@ -95,7 +95,7 @@ function usePulso(animate: boolean) {
       // The next run starts from the first cue.
       setCue(0);
     };
-  }, [animate, charge, draw]);
+  }, [animate, charge, draw, schedule]);
   return { cue, charge, draw };
 }
 
@@ -103,12 +103,14 @@ function usePulso(animate: boolean) {
  * The Pulso lockup. Pulse feedback fires once when an animated Go settles, never for the static lockup.
  * Once Go settles the underscore after it blinks, steady with reduced motion or app motion off.
  */
-export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, stacked }: {
+export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, stacked, glitch = pulseCues }: {
   width: number; visibleGlyphs?: number; cursorX?: number; cursorMode?: CursorMode;
   /** Controls the Go reveal. Omit to type Osdy Code (with paws and notes) and then play Pulso on its own. */
   go?: GoState;
   /** Intro only: Go larger on a second line, with a longer underscore. */
   stacked?: boolean;
+  /** When each Pulso cue plays, after the charge; defaults to even 84 ms glitch holds. */
+  glitch?: readonly number[];
 }) {
   const reduced = useReducedMotion();
   const motionOff = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion, backgroundMotion) === 'off';
@@ -120,7 +122,7 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, s
   const count = visibleGlyphs ?? (reduced ? wordmarkGlyphs.length : typed);
   const goState = go ?? (reduced ? 'static' : launched ? 'landing' : 'pending');
   const landing = goState === 'landing' && !reduced;
-  const { cue, charge, draw } = usePulso(landing);
+  const { cue, charge, draw } = usePulso(landing, glitch);
   const mode = cursorMode ?? (autonomous && !finished ? 'typing' : 'hold');
   const animateCursor = goState === 'pending' && mode === 'typing' && count === 0;
   const charging = landing && cue < cursorGoneAt;

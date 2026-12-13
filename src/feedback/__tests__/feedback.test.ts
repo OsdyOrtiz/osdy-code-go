@@ -27,6 +27,10 @@ jest.mock('expo-audio', () => ({
   }),
   setAudioModeAsync: jest.fn(() => Promise.resolve()),
 }));
+// The asset transformer turns every file into 1; name the intro tracks so each launch proves its own.
+jest.mock('../../../assets/sounds/intro.wav', () => 'intro.wav');
+jest.mock('../../../assets/sounds/intro-original.wav', () => 'intro-original.wav');
+jest.mock('../../../assets/sounds/intro-prisma.wav', () => 'intro-prisma.wav');
 
 const kinds = ['pulse', 'badge', 'send', 'success', 'error'] as const;
 const soundKinds = [...kinds, 'connected', 'created', 'approval', 'attention', 'key'] as const;
@@ -268,9 +272,11 @@ test('no sound plays while silent mode cannot be assured; the next moment tries 
   expect(player.play).toHaveBeenCalledTimes(1);
 });
 
-test('the intro music is a mono 16-bit PCM WAV at 22050 Hz lasting exactly the 4.6 s intro', () => {
+test.each([
+  ['intro.wav', 3], ['intro-original.wav', 4.6], ['intro-prisma.wav', 3],
+])('the intro music %s is a mono 16-bit PCM WAV at 22050 Hz lasting exactly its %s s intro', (file, seconds) => {
   const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => WavBytes }>('fs');
-  const wav = readFileSync(`${__dirname}/../../../assets/sounds/intro.wav`);
+  const wav = readFileSync(`${__dirname}/../../../assets/sounds/${file}`);
   expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
   expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
   expect(wav.readUInt16LE(20)).toBe(1); // PCM
@@ -278,7 +284,19 @@ test('the intro music is a mono 16-bit PCM WAV at 22050 Hz lasting exactly the 4
   expect(wav.readUInt32LE(24)).toBe(22050);
   expect(wav.readUInt16LE(34)).toBe(16);
   expect(wav.toString('ascii', 36, 40)).toBe('data');
-  expect(wav.readUInt32LE(40) / wav.readUInt32LE(28)).toBe(4.6); // seconds
+  expect(wav.readUInt32LE(40) / wav.readUInt32LE(28)).toBe(seconds);
+});
+
+test.each([
+  [undefined, 'intro.wav'], ['voltaje', 'intro.wav'], ['original', 'intro-original.wav'], ['prisma', 'intro-prisma.wav'],
+] as const)('the %s intro plays its own track, %s', async (intro, file) => {
+  const { app, audio } = coldStart({ feedbackSound: 'on' });
+  const stop = app.playIntroMusic(intro);
+  await flush();
+  expect(audio.createAudioPlayer).toHaveBeenCalledTimes(1);
+  expect(audio.createAudioPlayer.mock.calls[0][0]).toBe(file);
+  expect(audio.createAudioPlayer.mock.results[0].value.play).toHaveBeenCalledTimes(1);
+  stop();
 });
 
 test('with sound off the intro music loads nothing and its cleanup is safe', async () => {

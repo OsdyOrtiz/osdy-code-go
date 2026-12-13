@@ -1,4 +1,5 @@
 import { setItemAsync } from 'expo-secure-store';
+import { originalThemeNames } from '../themeCatalog';
 import { colors, currentTheme, DEFAULT_THEME, setTheme, subscribeTheme, themedStyles, themes } from '../theme';
 
 jest.mock('react-native', () => ({ StyleSheet: { create: (styles: object) => styles } }));
@@ -46,6 +47,13 @@ test('Tokyo Night OLED combines a black background with Tokyo Night colors', () 
   expect(colors.accent).toBe('#7aa2f7');
   expect(colors.magenta).toBe('#bb9af7');
   expect(colors.teal).toBe('#7dcfff');
+});
+
+test('Tokyo Night OLED is an Osdy Code original listed right after Mapache Neon Tokyo', () => {
+  const names = themes.map(({ name }) => name);
+  expect(originalThemeNames.has('Tokyo Night OLED')).toBe(true);
+  expect(names.filter((name) => originalThemeNames.has(name)).slice(2, 4)).toEqual(['Mapache Neon Tokyo', 'Tokyo Night OLED']);
+  expect(names.indexOf('Tokyo Night OLED')).toBe(names.indexOf('Mapache Neon Tokyo') + 1);
 });
 
 test('the catalog has 38 themes with unique names', () => {

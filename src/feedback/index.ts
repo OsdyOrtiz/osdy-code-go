@@ -1,4 +1,5 @@
 import type { AudioPlayer } from 'expo-audio';
+import type { IntroId } from '../ui/introPreference';
 import { feedbackPreferences } from './preferences';
 
 export {
@@ -28,6 +29,11 @@ const sounds: Record<SoundKind, number> = {
   key: require('../../assets/sounds/key.wav'),
 };
 const hasSound = (kind: FeedbackKind): kind is SoundKind => kind in sounds;
+const introTracks: Record<IntroId, number> = {
+  original: require('../../assets/sounds/intro-original.wav'),
+  voltaje: require('../../assets/sounds/intro.wav'),
+  prisma: require('../../assets/sounds/intro-prisma.wav'),
+};
 
 // Native modules are required lazily: nothing loads while a channel is off, and suites without them still run.
 // Undefined for the sound-only cues.
@@ -83,11 +89,11 @@ function playSound(kind: SoundKind) {
 }
 
 /**
- * Starts the intro music once, in the same session as the cues and only while Sounds is on; no haptics.
+ * Starts the chosen intro's music once, in the same session as the cues and only while Sounds is on; no haptics.
  * Returns the cleanup for skip, end and unmount: it stops the music, releases its player and
  * keeps a still-pending setup from playing late. Never throws.
  */
-export function playIntroMusic(): () => void {
+export function playIntroMusic(track: IntroId = 'voltaje'): () => void {
   let stopped = false;
   let player: AudioPlayer | undefined;
   const stop = () => {
@@ -110,7 +116,7 @@ export function playIntroMusic(): () => void {
   try {
     const Audio = require('expo-audio') as typeof import('expo-audio');
     const mode = audioSession(Audio);
-    const intro = Audio.createAudioPlayer(require('../../assets/sounds/intro.wav'));
+    const intro = Audio.createAudioPlayer(introTracks[track]);
     player = intro;
     void mode.then((assured) => {
       if (assured && !stopped && feedbackPreferences().sound) intro.play();

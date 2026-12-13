@@ -713,7 +713,7 @@ test('Ajustes shows preferences and returns to the same inventory', async () => 
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
   // Ajustes opens on its list of settings; each one has its own screen.
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityValue)
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Osdy Pal', 'Acerca de']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Intros', 'Osdy Pal', 'Acerca de']);
   expect(texts()).not.toContain('Cargando cuentas…');
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');
