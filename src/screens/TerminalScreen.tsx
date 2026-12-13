@@ -1,13 +1,18 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { Connection } from '../connection';
 import { toBase64 } from '../features/composer/uploads';
-import { injectTerminalMessage, readTerminalMessage, terminalDocument } from '../features/terminal/page';
+import { injectTerminalMessage, readTerminalMessage, terminalDocument, terminalTheme } from '../features/terminal/page';
 import { TerminalSession, type TerminalState } from '../features/terminal/session';
 import type { TerminalSize } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
+import { Chip, type ChipTone } from '../ui/Chip';
+import { Glass } from '../ui/Glass';
+import { Icon } from '../ui/Icon';
+import { backgroundMotion, motionSpeed, subscribeBackgroundMotion } from '../ui/motionPreference';
+import { mix } from '../ui/palette';
 import { colors, currentTheme, font, radii, spacing, subscribeTheme, themedStyles, typeSize } from '../ui/theme';
 
 type Props = {
@@ -43,7 +48,11 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
   const [ctrlSelected, selectCtrl] = useState(false);
   const [state, setState] = useState<TerminalState>({ kind: 'connecting' });
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
-  const source = useMemo(() => ({ html: terminalDocument(), baseUrl: 'about:blank' }), []);
+  const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
+  // Seed the first paint without rebuilding the page on later appearance changes.
+  const source = useMemo(() => ({
+    html: terminalDocument(terminalTheme(currentTheme(), motionSpeed[backgroundMotion()])), baseUrl: 'about:blank',
+  }), []);
 
   const setCtrl = useCallback((selected: boolean) => {
     ctrl.current = selected;
@@ -53,11 +62,9 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
     if (page.ready) web.current?.injectJavaScript(injectTerminalMessage(message));
   }, [page]);
   const sendTheme = useCallback(() => {
-    const palette = currentTheme().palette;
-    send({ kind: 'theme', theme: { background: palette.well, foreground: palette.fg,
-      cursor: palette.accent, selectionBackground: palette.hover } });
-  }, [send]);
-  useLayoutEffect(() => { sendTheme(); }, [theme, sendTheme]);
+    send({ kind: 'theme', theme: terminalTheme(theme, motionSpeed[motion]) });
+  }, [motion, send, theme]);
+  useLayoutEffect(() => { sendTheme(); }, [sendTheme]);
 
   useLayoutEffect(() => {
     const session = new TerminalSession(connection, terminalId, {
@@ -100,76 +107,102 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
   const attached = state.kind === 'attached';
   const t = strings.terminal;
   const status = state.kind === 'exited' ? t.exited(state.code) : state.kind === 'desktop-too-old' ? t.desktopTooOld : t[state.kind];
+  const failed = state.kind === 'desktop-too-old' || (state.kind === 'exited' && state.code !== null && state.code !== 0);
+  const tone: ChipTone = attached ? 'ok' : state.kind === 'connecting' ? 'need' : failed ? 'danger' : 'idle';
   return (
     <KeyboardAvoidingView style={styles.screen}
       behavior={Platform.OS === 'ios' || Platform.OS === 'android' ? 'padding' : undefined}>
-      <View style={styles.header}>
+      <Glass style={styles.header}>
         {onBack && <Button variant="ghost" title={strings.back} onPress={onBack} />}
+        <View accessible={false} style={styles.terminalBadge}>
+          <Icon name="term" size={22} color={colors.accent} />
+        </View>
         <View style={styles.heading}>
           <Text numberOfLines={1} style={styles.title}>{title}</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>
+          <View accessibilityLiveRegion="polite">
+            <Chip label={status} tone={tone} style={styles.status} />
+          </View>
         </View>
+      </Glass>
+      <View style={[styles.terminal, attached && styles.liveBorder, failed && styles.errorBorder]}>
+        <WebView
+          key={terminalId}
+          ref={web}
+          source={source}
+          style={styles.web}
+          onMessage={onMessage}
+          // A whitelist rejection opens the system browser. Send all URLs to the handler instead.
+          originWhitelist={['*']}
+          onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
+          javaScriptEnabled
+          javaScriptCanOpenWindowsAutomatically={false}
+          setSupportMultipleWindows={false}
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          mixedContentMode="never"
+          incognito={Platform.OS === 'ios'}
+          sharedCookiesEnabled={false}
+          thirdPartyCookiesEnabled={false}
+          domStorageEnabled={false}
+          cacheEnabled={false}
+          geolocationEnabled={false}
+          mediaCapturePermissionGrantType="deny"
+          allowsLinkPreview={false}
+          allowsBackForwardNavigationGestures={false}
+          webviewDebuggingEnabled={false}
+          setBuiltInZoomControls={false}
+          hideKeyboardAccessoryView
+        />
       </View>
-      <WebView
-        key={terminalId}
-        ref={web}
-        source={source}
-        style={styles.web}
-        onMessage={onMessage}
-        // A whitelist rejection opens the system browser. Send all URLs to the handler instead.
-        originWhitelist={['*']}
-        onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
-        javaScriptEnabled
-        javaScriptCanOpenWindowsAutomatically={false}
-        setSupportMultipleWindows={false}
-        allowFileAccess={false}
-        allowFileAccessFromFileURLs={false}
-        allowUniversalAccessFromFileURLs={false}
-        mixedContentMode="never"
-        incognito={Platform.OS === 'ios'}
-        sharedCookiesEnabled={false}
-        thirdPartyCookiesEnabled={false}
-        domStorageEnabled={false}
-        cacheEnabled={false}
-        geolocationEnabled={false}
-        mediaCapturePermissionGrantType="deny"
-        allowsLinkPreview={false}
-        allowsBackForwardNavigationGestures={false}
-        webviewDebuggingEnabled={false}
-        setBuiltInZoomControls={false}
-        hideKeyboardAccessoryView
-      />
-      <View style={styles.rail}>
+      <Glass style={styles.rail}>
         <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.keys}>
           {extraKeys.map(([label, data]) => {
             const selected = data === null && ctrlSelected;
             return <Pressable key={label} accessibilityRole="button" accessibilityState={{ disabled: !attached, selected }}
               disabled={!attached} onPress={() => data === null ? setCtrl(!ctrl.current) : sendInput(data)}
-              style={[styles.key, selected && styles.selected, !attached && styles.disabled]}>
+              style={({ pressed }) => [
+                styles.key, selected && styles.selected, pressed && (selected ? styles.selectedPressed : styles.pressed),
+                !attached && styles.disabled,
+              ]}>
               <Text style={[styles.keyLabel, selected && styles.selectedLabel]}>{label}</Text>
             </Pressable>;
           })}
         </ScrollView>
-      </View>
+      </Glass>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = themedStyles(() => ({
-  screen: { flex: 1, backgroundColor: colors.screen },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs },
-  heading: { flex: 1, gap: spacing.xs },
-  title: { color: colors.fg, ...font.semibold, fontSize: typeSize.title },
-  status: { color: colors.muted, ...font.regular, fontSize: typeSize.caption },
-  web: { flex: 1, backgroundColor: colors.well },
-  rail: { backgroundColor: colors.panel },
-  keys: { gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
-  key: {
-    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.sm,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised, borderRadius: radii.xs,
+  screen: { flex: 1, backgroundColor: colors.screen, padding: spacing.md, gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
+  terminalBadge: {
+    width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: radii.card,
+    backgroundColor: mix(colors.well, colors.accent, 0.14),
+    borderWidth: StyleSheet.hairlineWidth, borderColor: mix(colors.border, colors.accent, 0.28),
   },
-  selected: { backgroundColor: colors.accent },
+  heading: { flex: 1, gap: spacing.xs },
+  title: { color: colors.fg, ...font.bold, fontSize: typeSize.title },
+  status: { maxWidth: '100%' },
+  terminal: {
+    flex: 1, overflow: 'hidden', borderRadius: radii.pane, backgroundColor: colors.well,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  liveBorder: { borderColor: mix(colors.border, colors.accent, 0.36) },
+  errorBorder: { borderColor: mix(colors.border, colors.danger, 0.45) },
+  web: { flex: 1, backgroundColor: colors.well },
+  rail: { overflow: 'hidden' },
+  keys: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  key: {
+    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.lg,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderRadius: radii.pill,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  selected: { backgroundColor: colors.accent, borderColor: colors.accent },
+  pressed: { backgroundColor: colors.hover, borderColor: colors.accent },
+  selectedPressed: { opacity: 0.8 },
   disabled: { opacity: 0.5 },
   keyLabel: { color: colors.fg, ...font.mono, fontSize: typeSize.label },
   selectedLabel: { color: colors.onAccent },
