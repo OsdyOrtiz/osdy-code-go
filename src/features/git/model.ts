@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fitsUtf8, RemoteError, type Connection } from '../../connection';
+import { feedback } from '../../feedback';
 import type { GitAction, GitActionResult, GitDiffSelector, GitHead, GitLogScope, GitPage, GitPageParams, GitRefKind } from '../../protocol';
 import { authenticateBiometrics } from '../../screens/biometrics';
 import { gitCopy } from './copy';
@@ -176,6 +177,7 @@ export function useGitSession({ connection, agentId, generation }: GitScope, onO
       `Read it with \`git show ${commit}\` and the code around it. Don't change any files.`;
     void execute(async () => {
       await connection.request('prompt', { agentId, text }, { generation });
+      feedback('send');
       if (isActive()) done();
     }, false, false);
   };

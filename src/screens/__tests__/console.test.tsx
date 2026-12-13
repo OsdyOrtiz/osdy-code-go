@@ -9,6 +9,7 @@ import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
 import { forgetDesktop, listDesktops, readToken, saveDesktop } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
+import { feedback } from '../../feedback';
 import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Terminal, Workspace } from '../../protocol';
 import { setLanguage, strings } from '../../strings';
@@ -101,6 +102,7 @@ jest.mock('react-native-webview', () => ({
   }),
 }));
 jest.mock('../../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+jest.mock('../../feedback', () => ({ ...jest.requireActual('../../feedback'), feedback: jest.fn() }));
 
 const generation = 3;
 const request = jest.fn();
@@ -332,7 +334,8 @@ test('model, effort, compact, steer and stop send only protocol parameters', asy
   expect(nodes('TextInput')[0].props.value).toBe('');
   act(() => root.render(<></>));
   expect(request).toHaveBeenLastCalledWith('unsubscribe', { agentId: agent.id }, { generation });
-  expect(unlisten).toHaveBeenCalledTimes(1);
+  // The chat's own listener and the shared agent-result watch both stop.
+  expect(unlisten).toHaveBeenCalledTimes(2);
   jest.runAllTicks();
   expect(jest.getTimerCount()).toBe(0);
 });
@@ -572,7 +575,7 @@ test('the placeholder keeps its desktop line with static dots and hides while ty
 
 test('the transcript distinguishes prompts, live prose, tool details, and notices using only wire data', () => {
   renderAgent();
-  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const [, receive] = listen.mock.calls.at(-1) as unknown as [Connection, (frame: object) => void];
   const items = [
     { kind: 'user', text: 'Please read the file' },
     { kind: 'assistant', blocks: [{ type: 'text', text: 'Reading it now' }], streaming: true, error: 'Assistant error' },
@@ -639,6 +642,33 @@ test('an idle agent still sends the prompt', async () => {
     ['subscribe', { agentId: other.id }, { generation }],
     ['prompt', { agentId: other.id, text: 'hola' }, { generation }],
   ]);
+});
+
+test('a send gives feedback only once the desktop accepts the prompt (S5)', async () => {
+  let answer!: { resolve: (value: object) => void; reject: (error: Error) => void };
+  request.mockImplementation((method: string) => method === 'prompt'
+    ? new Promise((resolve, reject) => { answer = { resolve, reject }; }) : Promise.resolve({}));
+  renderAgent(other);
+  typePrompt('hola');
+  press(strings.send);
+  expect(feedback).not.toHaveBeenCalled();
+  await act(async () => answer.reject(new RemoteError('not_ready', 'busy')));
+  expect(feedback).not.toHaveBeenCalled();
+  press(strings.send);
+  await act(async () => answer.resolve({}));
+  expect(jest.mocked(feedback).mock.calls).toEqual([['send']]);
+});
+
+test('a live final answer in the chat gives success once; its snapshot replay gives nothing (S5)', () => {
+  renderAgent(other);
+  const user = { kind: 'user' as const, text: 'hola' };
+  const done = { kind: 'assistant' as const, blocks: [{ type: 'text' as const, text: 'Listo' }], streaming: false };
+  emitTranscript({ event: 'snapshot', data: { agentId: other.id, epoch: 1, omitted: 0, items: [user, done] } });
+  emitTranscript({ event: 'patch', data: { agentId: other.id, epoch: 1, from: 2, items: [user,
+    { ...done, streaming: true }], running: true } });
+  expect(feedback).not.toHaveBeenCalled();
+  emitTranscript({ event: 'patch', data: { agentId: other.id, epoch: 1, from: 3, items: [done], running: false } });
+  expect(jest.mocked(feedback).mock.calls).toEqual([['success']]);
 });
 
 test('the model sheet holds the real permission modes and the desktop RDD switch', async () => {
@@ -1417,7 +1447,7 @@ test('the connecting screen uses the pairing sky and a gradient progress sweep',
 
 test('a finished answer is unboxed Markdown; finished thoughts fold and open on a tap', () => {
   renderAgent();
-  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const [, receive] = listen.mock.calls.at(-1) as unknown as [Connection, (frame: object) => void];
   const items = [
     { kind: 'assistant', blocks: [{ type: 'thinking', text: 'pensando' }], streaming: false },
     { kind: 'assistant', blocks: [{ type: 'thinking', text: 'más' },
@@ -1441,7 +1471,7 @@ test('a finished answer is unboxed Markdown; finished thoughts fold and open on 
 
 test('while the newest answer streams the working row shows instead of its text, which appears when it ends', () => {
   renderAgent(other);
-  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const [, receive] = listen.mock.calls.at(-1) as unknown as [Connection, (frame: object) => void];
   const answer = (streaming: boolean) => ({ kind: 'assistant', blocks: [{ type: 'text', text: 'Casi listo' }], streaming });
   act(() => receive({ event: 'snapshot', data: { agentId: other.id, epoch: 1, omitted: 0, items: [answer(true)] } }));
   const list = () => nodes('FlatList')[0].props;
@@ -1463,7 +1493,7 @@ test('at 330 dp the full composer shows right away, with no capsule to expand', 
 
 test('the user bubble and the cards use theme roles; the answer and the transcript around them stay transparent', () => {
   renderAgent();
-  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const [, receive] = listen.mock.calls.at(-1) as unknown as [Connection, (frame: object) => void];
   const items = [
     { kind: 'user', text: 'Mi pedido' },
     { kind: 'assistant', blocks: [{ type: 'text', text: 'Respuesta' }], streaming: false },
@@ -2007,7 +2037,7 @@ test('the inverted list leaves streaming position to native anchoring and return
   const flat = () => nodes('FlatList')[0].props;
   expect(flat().inverted).toBe(true);
   expect(flat().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1, autoscrollToTopThreshold: 0 });
-  const [, receive] = listen.mock.calls[0] as unknown as [Connection, (frame: object) => void];
+  const [, receive] = listen.mock.calls.at(-1) as unknown as [Connection, (frame: object) => void];
   act(() => receive({ event: 'snapshot', data: { agentId: agent.id, epoch: 1, omitted: 0,
     items: [{ kind: 'user', text: 'Earlier prompt' }] } }));
   act(() => flat().onViewableItemsChanged({ viewableItems: [{ index: 0 }], changed: [] }));

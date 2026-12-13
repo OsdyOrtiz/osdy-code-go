@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { Connection } from '../../connection';
+import { feedback } from '../../feedback';
 import type { GitOperation } from '../../protocol';
 import { setLanguage, strings } from '../../strings';
 import { AgentScreen } from '../AgentScreen';
@@ -38,6 +39,7 @@ jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 const mockBiometrics = jest.fn();
 jest.mock('../biometrics', () => ({ authenticateBiometrics: (...args: unknown[]) => mockBiometrics(...args) }));
+jest.mock('../../feedback', () => ({ feedback: jest.fn() }));
 
 class Socket {
   static current: Socket;
@@ -525,9 +527,13 @@ test('sync sends fetch, non-rebase pull modes and read-side LFS actions without 
 test('history can ask the agent to explain a commit without making a Git mutation', async () => {
   await openGit();
   await showCommit();
+  jest.mocked(feedback).mockClear();
   press('Explain with agent');
   expectLast('prompt', { text: `Explain commit ${hash} ("First commit") in this repository: what it changes and why. Read it with \`git show ${hash}\` and the code around it. Don't change any files.` });
+  expect(feedback).not.toHaveBeenCalled();
   await answer({});
+  // The accepted send gives its feedback once (S5).
+  expect(jest.mocked(feedback).mock.calls).toEqual([['send']]);
   expect(actionCount()).toBe(0);
   expect(mockBiometrics).not.toHaveBeenCalled();
   expect(nodes('Modal')).toHaveLength(0);

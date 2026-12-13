@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { watchAgentFeedback } from '../agentFeedback';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { accountCopy } from '../features/account/copy';
 import { useAccountActions } from '../features/account/useLiveAccounts';
@@ -13,6 +14,7 @@ import {
 import { inputColors } from '../features/composer/parts';
 import { answerStreaming, ChatImagesProvider, ChatItem } from '../features/chat';
 import { GenUiProvider } from '../features/genui';
+import { feedback } from '../feedback';
 import { PalLogo } from '../features/pal';
 import { ReviewSection } from '../features/review';
 import { TodoIsland } from '../features/todos';
@@ -96,6 +98,7 @@ export function AgentScreen({
 
     let active = true;
     let awaitingSnapshot = true;
+    const unwatch = watchAgentFeedback(connection, listen);
     const unlisten = listen(connection, (frame) => {
       if (!active || generation !== connection.generation || !isTranscriptEvent(frame) || frame.data.agentId !== agentId) return;
       if (frame.event === 'snapshot') {
@@ -118,6 +121,7 @@ export function AgentScreen({
     return () => {
       active = false;
       unlisten();
+      unwatch();
       // If the socket dropped, its subscription is already gone.
       void connection.request('unsubscribe', { agentId }, { generation }).catch(() => {});
     };
@@ -203,6 +207,7 @@ export function AgentScreen({
         // Finished uploads go with the prompt; without any, `attachments` stays absent.
         await connection.request('prompt',
           { agentId, text: draft, ...(uploadIds.length && { attachments: uploadIds }) }, { generation });
+        feedback('send');
         // Sending a prompt always returns to the end of the conversation.
         list.current?.scrollToOffset({ offset: 0, animated: true });
         setDraft((current) => current === draft ? '' : current);

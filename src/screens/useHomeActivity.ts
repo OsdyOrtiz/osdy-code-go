@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { watchAgentFeedback } from '../agentFeedback';
 import type { Connection, ConnectionStatus } from '../connection';
 import type { Activity } from '../protocol';
 import { reduceTranscript, type Transcript } from '../transcript';
@@ -45,6 +46,7 @@ export function useHomeActivity({ agentIds, status, connection, listen }: {
         void connection.request('subscribe', { agentId }, { generation }).catch(() => {});
       }
     };
+    const unwatch = watchAgentFeedback(connection, listen);
     const unlisten = listen(connection, (frame) => {
       if (!active || generation !== connection.generation || !isTranscriptEvent(frame)) return;
       const { agentId } = frame.data;
@@ -63,6 +65,7 @@ export function useHomeActivity({ agentIds, status, connection, listen }: {
       active = false;
       sync.current = undefined;
       unlisten();
+      unwatch();
       // If the socket dropped, its subscriptions are already gone.
       for (const agentId of subscribed) void connection.request('unsubscribe', { agentId }, { generation }).catch(() => {});
     };

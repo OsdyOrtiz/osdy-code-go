@@ -1,8 +1,10 @@
 import { act } from 'react';
 import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import type { Connection } from '../../connection';
+import { feedback } from '../../feedback';
 import type { Activity, Agent, Workspace } from '../../protocol';
 import { setLanguage } from '../../strings';
+import { AgentScreen } from '../AgentScreen';
 import { DesktopScreen } from '../DesktopScreen';
 import { HomeScreen } from '../HomeScreen';
 import type { Listen, RemoteFrame } from '../remoteEvents';
@@ -34,6 +36,7 @@ jest.mock('../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseR
 jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-local-authentication', () => ({}));
+jest.mock('../../feedback', () => ({ feedback: jest.fn() }));
 
 const generation = 4;
 const base: Agent = { id: 'w1', title: 'Composer', state: 'ready', running: true, light: 'working',
@@ -65,6 +68,7 @@ let connection: Connection;
 let listen: Listen;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  jest.mocked(feedback).mockClear();
   setLanguage('es');
   root = createRoot({ textComponentTypes: ['Text'] });
   listeners = new Set();
@@ -204,4 +208,35 @@ test('opening a chat from Inicio unsubscribes before the chat subscribes the sam
   request.mockClear();
   await act(async () => root.render(<DesktopScreen {...props} />));
   expect(calls()).toEqual([['unsubscribe', 'w1'], ['subscribe', 'w1'], ['subscribe', 's1'], ['subscribe', 'j1']]);
+});
+
+const asked = { kind: 'user', text: 'hola' };
+const answered = (text: string, streaming = false, error?: string) =>
+  ({ kind: 'assistant', blocks: [{ type: 'text', text }], streaming, ...(error && { error }) });
+const patch = (agentId: string, from: number, items: object[], running: boolean) =>
+  emit({ event: 'patch', data: { agentId, epoch: 1, from, items, running } });
+
+test('Inicio gives the agent result of a live run once: success or error, never for a replay (S5)', () => {
+  home();
+  snapshot('w1', { activity, items: [asked, answered('vieja')] });
+  snapshot('s1', { activity, items: [asked] });
+  patch('w1', 2, [], false);
+  patch('w1', 2, [asked, answered('Lis', true)], true);
+  expect(feedback).not.toHaveBeenCalled();
+  patch('w1', 3, [answered('Listo')], false);
+  patch('w1', 3, [answered('Listo')], false);
+  patch('s1', 1, [answered('', false, 'No API key')], false);
+  expect(jest.mocked(feedback).mock.calls).toEqual([['success'], ['error']]);
+});
+
+test('Inicio and the chat watching the same agent give its result once (S5)', () => {
+  act(() => root.render(<>
+    <HomeScreen name="Mac" status="connected" connection={connection} listen={listen} loadFailed={false}
+      workspaces={[workspaceWith(agents)]} dialogs={new Map()} onDropDialog={jest.fn()} onOpen={jest.fn()} />
+    <AgentScreen agentId="w1" agent={base} inventoryGeneration={generation} gone={false} status="connected"
+      connection={connection} listen={listen} onDropDialog={jest.fn()} />
+  </>));
+  snapshot('w1', { activity, items: [asked] });
+  patch('w1', 1, [answered('Listo')], false);
+  expect(jest.mocked(feedback).mock.calls).toEqual([['success']]);
 });
