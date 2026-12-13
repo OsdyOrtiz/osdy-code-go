@@ -225,7 +225,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
           <View {...decorative}>
             <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
               go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'}
-              cursorMode={reduced || landed ? 'hold' : 'typing'} />
+              cursorMode={reduced || landed ? 'hold' : 'typing'} goCursor />
           </View>
         </View>
         <View pointerEvents="none" {...decorative} style={styles.finale}>
@@ -257,7 +257,7 @@ const styles = themedStyles(() => ({
   finale: { alignItems: 'center', marginTop: 26 },
   tagline: { marginTop: 6 },
   line: { flexDirection: 'row', justifyContent: 'center' },
-  copy: { color: colors.amber, ...font.extrabold, includeFontPadding: false },
+  copy: { color: colors.fg, ...font.extrabold, includeFontPadding: false },
   composedCopy: { flex: 1, textAlign: 'center' },
   heart: { marginTop: 14 },
   hint: { position: 'absolute', bottom: 34, left: 0, right: 0 },

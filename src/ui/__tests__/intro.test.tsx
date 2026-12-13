@@ -103,6 +103,23 @@ const expectNoGoExtras = () => {
 // The amber underscore is the only Rect of its size inside a lockup.
 const lockupCursors = (scope = introWordmark()) => scope?.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && props.width === 98 && props.height === 17.45) ?? [];
+// After Go settles, the intro holds a shorter steady amber underscore after the o, inside the -47..1406 viewBox.
+const goCursors = (scope = introWordmark()) => scope?.queryAll(({ type, props }) =>
+  type === 'RNSVGRect' && props.x === 1347) ?? [];
+const expectGoCursor = () => {
+  const cursors = goCursors();
+  expect(cursors).toHaveLength(1);
+  expect(cursors[0].props).toMatchObject({ x: 1347, y: 224.7, width: 52, height: 17.45 });
+  expect(cursors[0].props.fill.payload).toBe(amber);
+  expect(cursors[0].props.x + cursors[0].props.width).toBeLessThanOrEqual(1406);
+  expect(lockupSvg()?.queryAll((node) => node === cursors[0])).toHaveLength(1);
+  expect(lockupCursors()).toHaveLength(0);
+};
+const fg = processColor('#c0caf5');
+const taglineInks = () => [...find('Text'), ...find('AnimatedText')].filter(({ children }) => {
+  const text = children.join('');
+  return tagline.includes(text) || (text.length === 1 && [...tagline.join(''), '\u00a0'].includes(text));
+}).map(({ props }) => processColor(StyleSheet.flatten(props.style).color));
 const wordmarkParticles = () => introWordmark()?.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)) ?? [];
 const sky = () => root.container.queryAll((node) => node.props.testID === 'intro-sky')[0];
@@ -500,14 +517,56 @@ test('S1: Pulso has no ring, flare, shards or shake around Go', () => {
   }
 });
 
-test('S1: reduced motion shows the static final lockup with amber Go and no cursor or trace', () => {
+test('S1: reduced motion shows the static final lockup with amber Go, its steady underscore and no typing cursor or trace', () => {
   jest.mocked(useReducedMotion).mockReturnValue(true);
   openIntro();
   layout();
   expect(introGlyphs().slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
   expect(lockupCursors()).toHaveLength(0);
+  expectGoCursor();
   expectNoGoExtras();
   expect(Animated.timing).not.toHaveBeenCalled();
+});
+
+test('the intro shows a steady amber underscore after Go only once Go settles, and keeps it', () => {
+  openIntro();
+  layout();
+  advance(1600);
+  advance(1599);
+  expect(goCursors()).toHaveLength(0);
+  advance(1);
+  expectGoCursor();
+  advance(1400);
+  expect(labels()).toContain('Tocá para empezar');
+  expectGoCursor();
+  advance(5000);
+  expectGoCursor();
+});
+
+test('skipping the intro or turning motion off shows the Go underscore in the final lockup', () => {
+  openIntro();
+  layout();
+  advance(2000);
+  expect(goCursors()).toHaveLength(0);
+  press();
+  expectGoCursor();
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  setBackgroundMotion('off');
+  openIntro();
+  expectGoCursor();
+});
+
+test('the tagline is fg while Go stays amber, rising and composed', () => {
+  openIntro();
+  layout();
+  advance(3300);
+  expect(taglineInks()).toHaveLength([...tagline.join('')].length);
+  expect(new Set(taglineInks())).toEqual(new Set([fg]));
+  advance(1300);
+  expect(taglineInks()).toHaveLength(2);
+  expect(new Set(taglineInks())).toEqual(new Set([fg]));
+  expect(introGlyphs().slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
 });
 
 test('S5: the intro gives pulse feedback once when animated Go settles, never when skipped or static', () => {
@@ -714,7 +773,9 @@ test('S2/S5: AnimatedBanner plays the same Pulso lockup and gives pulse feedback
   expect(bannerGlyphs()).toBe(10);
   expect(bannerTraces()).toBe(0);
   expect(lockupCursors(banner())).toHaveLength(0);
+  expect(goCursors(banner())).toHaveLength(0);
   advance(10000);
+  expect(goCursors(banner())).toHaveLength(0);
   expect(pulses()).toBe(1);
   expect(feedback).toHaveBeenCalledTimes(1);
   expect(bannerGlyphs()).toBe(10);
@@ -779,6 +840,7 @@ test('the pairing badge and lockup stay static with reduced motion, without paws
   expect(paths()).not.toContain('M135 219 H155');
   expect(bannerGlyphs()).toBe(10);
   expect(lockupCursors(banner())).toHaveLength(0);
+  expect(goCursors(banner())).toHaveLength(0);
   expect(Animated.loop).not.toHaveBeenCalled();
 });
 
