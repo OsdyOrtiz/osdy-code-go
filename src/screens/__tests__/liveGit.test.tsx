@@ -128,13 +128,160 @@ const changeRows = () => nodes('View').filter((node) => node.props.testID === 'g
   .map((node) => node.queryAll((child) => child.type === 'Text').map((child) => child.children.join('')));
 const sentAfterSubscribe = () => socket.sent.slice(2);
 
+// An older desktop answers the graph's `git_log` with `unknown_method`; the tab falls back to the subscription rows.
 const openLegacyGit = async () => {
   openTab('Git');
-  press('Abrir herramientas de Git');
-  expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'git_status', params: { agentId } }]);
-  await reply('3', { error: { code: 'unknown_method', message: 'git_status' } });
+  expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'git_log', params: { agentId, scope: 'all', mode: 'full' } }]);
+  await reply('3', { error: { code: 'unknown_method', message: 'git_log' } });
   expect(texts()).toContain('Actualiza Osdy Code Desktop para usar todas las herramientas de Git.');
+  expect(texts()).not.toContain('Abrir herramientas de Git');
+  expect(nodes('View').filter((node) => node.props.testID === 'git-graph-row')).toHaveLength(0);
 };
+
+const graphRows = () => nodes('View').filter((node) => node.props.testID === 'git-graph-row');
+const rowTexts = (row: ReturnType<typeof graphRows>[number]) =>
+  row.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+const tip = 'c'.repeat(40);
+const side = 'd'.repeat(40);
+const base = 'e'.repeat(40);
+const now = 1_700_000_000;
+const graphLog = { scope: 'all', total: 3, commits: [
+  { hash: tip, parents: [base, side], subject: 'Merge branch feature into main with a long subject', author: 'Ana María López',
+    time: now - 2 * 3600, head: true, refs: [{ kind: 'branch', name: 'main' }, { kind: 'remote', name: 'origin/main' }], coauthors: [] },
+  { hash: side, parents: [base], subject: 'Add feature', author: 'osdy', time: now - 3 * 86400, head: false,
+    refs: [{ kind: 'tag', name: 'v1.2' }], coauthors: [] },
+  { hash: base, parents: [], subject: '', author: 'Bea', time: now - 30, head: false, refs: [], coauthors: [] },
+] };
+
+test('the Git tab, not the default Activity tab, reads the real commit graph and draws connected lanes', async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(now * 1000);
+  snapshot({ git: realGit });
+  press(strings.openAgentPanel);
+  expect(nodes('Text').filter((node) => node.props.accessibilityRole === 'header').map((node) => node.children.join('')))
+    .toContain('Actividad');
+  expect(sentAfterSubscribe()).toEqual([]);
+  press('Git');
+  expect(sentAfterSubscribe()).toEqual([{ id: '3', method: 'git_log', params: { agentId, scope: 'all', mode: 'full' } }]);
+  expect(texts()).toEqual(expect.arrayContaining(['Gráfico de commits', 'Leyendo Git…', `${strings.gitChanges} · 5`,
+    'Abrir herramientas de Git']));
+  await reply('3', { result: graphLog });
+  expect(texts()).not.toContain('Leyendo Git…');
+  const rows = graphRows();
+  expect(rows.map(rowTexts)).toEqual([
+    ['Merge branch feature into main with a long subject', 'HEAD', 'main', 'origin/main', 'AM', '2 h'],
+    ['Add feature', 'v1.2', 'O', '3 d'],
+    ['eeeeeee', 'B', 'ahora'],
+  ]);
+  const subject = rows[0].queryAll((node) => node.type === 'Text')[0];
+  expect(subject.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
+  expect(rows[0].props.accessibilityLabel).toBe(
+    'Merge branch feature into main with a long subject, HEAD, main, origin/main, Ana María López, 2 h');
+  // Each row draws its node and the line segments that connect it to the rows above and below.
+  const paths = rows.map((row) => row.queryAll((node) => node.type === 'Path').map((node) => node.props.d));
+  expect(rows.map((row) => row.queryAll((node) => node.type === 'Circle'))).toEqual(rows.map(() => [expect.anything()]));
+  expect(paths.map((row) => row.length)).toEqual([2, 4, 1]);
+  const [mainLane, sideLane] = rows.map((row) => row.queryAll((node) => node.type === 'Circle')[0].props);
+  expect(sideLane.cx).toBeGreaterThan(mainLane.cx);
+  expect(sideLane.fill).not.toBe(mainLane.fill);
+  expect(texts()).not.toContain('Simulado');
+  jest.mocked(Date.now).mockRestore();
+});
+
+test('graph rows sit in one gapless column with bounded badges, and wide histories fit every lane', async () => {
+  const parents = Array.from({ length: 12 }, (_, index) => index.toString(16).repeat(40));
+  const octopus = { hash: tip, parents, subject: 'Octopus merge', author: 'Ana', time: now, head: true,
+    refs: [{ kind: 'branch', name: 'main' }, { kind: 'remote', name: 'origin/main' }, { kind: 'constructor', name: 'future' }],
+    coauthors: [] };
+  const ends = parents.map((hash) => ({ hash, parents: [], subject: hash, author: 'Bea', time: now, head: false, refs: [], coauthors: [] }));
+  snapshot({ git: realGit });
+  openTab('Git');
+  await reply('3', { result: { scope: 'all', total: 13, commits: [octopus, ...ends] } });
+  const [graph] = nodes('View').filter((node) => node.props.testID === 'git-graph');
+  expect(graph.children.map((child) => typeof child === 'string' ? child : child.props.testID))
+    .toEqual(Array(13).fill('git-graph-row'));
+  expect(graph.props.style).toBeUndefined();
+  expect(graphRows().map((row) => row.props.style.height)).toEqual(Array(13).fill(30));
+  // Twelve lanes compress into the column; no node or line is clipped.
+  const svgs = graphRows().map((row) => row.queryAll((node) => node.type === 'Svg')[0].props);
+  expect(new Set(svgs.map(({ width }) => width))).toEqual(new Set([96]));
+  const nodeX = graphRows().map((row) => row.queryAll((node) => node.type === 'Circle')[0].props)
+    .map(({ cx, r }) => [cx - r, cx + r]);
+  for (const [left, right] of nodeX) {
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(96);
+  }
+  const ends12 = graphRows()[0].queryAll((node) => node.type === 'Path')
+    .map((node) => {
+      const d: string = node.props.d;
+      // The x where each line leaves the octopus row: `M x yV y2` or a curve ending in `x2 y2`.
+      const numbers = d.match(/-?[\d.]+/g)!.map(Number);
+      return d.includes('V') ? numbers[0] : numbers[numbers.length - 2];
+    });
+  expect(ends12).toHaveLength(12);
+  expect(new Set(ends12).size).toBe(12);
+  expect(Math.max(...ends12)).toBeLessThanOrEqual(96);
+  // HEAD, main, origin/main and an unknown kind share one bounded slot; the subject keeps room.
+  const [refs] = graphRows()[0].queryAll((node) => node.props.testID === 'git-graph-refs');
+  expect(refs.props.style).toMatchObject({ maxWidth: '40%', flexShrink: 1, overflow: 'hidden' });
+  expect(refs.queryAll((node) => node.type === 'Text').map((node) => node.children.join('')))
+    .toEqual(['HEAD', 'main', 'origin/main', 'future']);
+  const subject = graphRows()[0].queryAll((node) => node.type === 'Text')[0];
+  expect(subject.children.join('')).toBe('Octopus merge');
+  expect(subject.props.style.minWidth).toBeGreaterThanOrEqual(72);
+});
+
+test('the commit graph shows an empty repository honestly', async () => {
+  snapshot({ git: realGit });
+  openTab('Git');
+  await reply('3', { result: { scope: 'all', total: 0, commits: [] } });
+  expect(texts()).toContain('Todavía no hay commits');
+  expect(graphRows()).toHaveLength(0);
+  expect(texts()).toContain('Abrir herramientas de Git');
+});
+
+test.each([
+  ['a desktop error', { error: { code: 'not_ready', message: 'busy' } }],
+  ['a malformed reply', { result: { scope: 'all', total: 1, commits: [{ hash: tip, subject: 'x' }] } }],
+])('the commit graph shows %s and retries the read', async (_, body) => {
+  snapshot({ git: realGit });
+  openTab('Git');
+  await reply('3', body);
+  expect(texts()).toContain('No se pudo leer Git en el escritorio.');
+  expect(graphRows()).toHaveLength(0);
+  expect(texts()).toContain('Abrir herramientas de Git');
+  press('Reintentar lectura');
+  expect(sentAfterSubscribe()[1]).toEqual({ id: '4', method: 'git_log', params: { agentId, scope: 'all', mode: 'full' } });
+  await reply('4', { result: graphLog });
+  expect(graphRows()).toHaveLength(3);
+  expect(texts()).not.toContain('No se pudo leer Git en el escritorio.');
+});
+
+test('the commit graph reads again after Git tools close and after the HEAD branch changes', async () => {
+  snapshot({ git: realGit });
+  openTab('Git');
+  await reply('3', { result: graphLog });
+  press('Abrir herramientas de Git');
+  expect(sentAfterSubscribe()[1]).toMatchObject({ id: '4', method: 'git_status' });
+  press('Cerrar herramientas de Git');
+  expect(sentAfterSubscribe()[2]).toEqual({ id: '5', method: 'git_log', params: { agentId, scope: 'all', mode: 'full' } });
+  await reply('5', { result: graphLog });
+  patch({ items: [{ kind: 'message', text: 'Same branch' }], git: realGit });
+  expect(sentAfterSubscribe()).toHaveLength(3);
+  patch({ from: 2, git: newGit });
+  expect(sentAfterSubscribe()[3]).toEqual({ id: '6', method: 'git_log', params: { agentId, scope: 'all', mode: 'full' } });
+  expect(socket.sent.filter(({ method }) => method === 'git_action')).toHaveLength(0);
+});
+
+test('the commit graph is localized in English', async () => {
+  setLanguage('en');
+  jest.spyOn(Date, 'now').mockReturnValue(now * 1000);
+  snapshot({ git: realGit });
+  openTab('Git');
+  expect(texts()).toEqual(expect.arrayContaining(['Commit graph', 'Reading Git…']));
+  await reply('3', { result: graphLog });
+  expect(graphRows().map((row) => rowTexts(row).at(-1))).toEqual(['2h', '3d', 'now']);
+  jest.mocked(Date.now).mockRestore();
+});
 
 test('a snapshot with git shows the real branch, changes with status letters and the change count on an older desktop', async () => {
   snapshot({ git: realGit });

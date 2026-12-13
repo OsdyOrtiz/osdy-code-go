@@ -2,7 +2,7 @@ import { hideAsync, preventAutoHideAsync } from 'expo-splash-screen';
 import { act } from 'react';
 import { Animated, processColor, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
-import { feedback } from '../../feedback';
+import { feedback, playIntroMusic } from '../../feedback';
 import { DesktopsScreen } from '../../screens/DesktopsScreen';
 import { AnimatedBanner, AnimatedLogo } from '../Brand';
 import { Intro } from '../Intro';
@@ -11,6 +11,7 @@ import { DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../motionPrefere
 import { useReducedMotion } from '../useReducedMotion';
 
 const mockWindow = { width: 390, height: 844 };
+const stopMusic = jest.fn();
 
 jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('expo-splash-screen', () => ({
@@ -19,7 +20,7 @@ jest.mock('expo-splash-screen', () => ({
 }));
 jest.unmock('react-native-svg');
 jest.mock('../useReducedMotion', () => ({ useReducedMotion: jest.fn() }));
-jest.mock('../../feedback', () => ({ feedback: jest.fn() }));
+jest.mock('../../feedback', () => ({ feedback: jest.fn(), playIntroMusic: jest.fn() }));
 jest.mock('react-native', () => {
   const native = jest.requireActual<typeof import('react-native')>('react-native');
   const { Animated, Easing, StyleSheet } = native;
@@ -54,12 +55,15 @@ beforeEach(() => {
   jest.mocked(Animated.loop).mockReset().mockImplementation(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() }));
   jest.mocked(useReducedMotion).mockReturnValue(false);
   jest.mocked(feedback).mockClear();
+  stopMusic.mockClear();
+  jest.mocked(playIntroMusic).mockReset().mockReturnValue(stopMusic);
   root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
 });
 afterEach(() => {
   act(() => root.unmount());
   setBackgroundMotion(DEFAULT_BACKGROUND_MOTION);
   mockWindow.width = 390;
+  mockWindow.height = 844;
   jest.useRealTimers();
 });
 
@@ -80,8 +84,16 @@ const isLockupX = (x: number) => Math.abs(x - lockupMinX) < 1e-6;
 const lockupSvgs = () => find('RNSVGSvgViewAndroid').filter(({ props }) =>
   isLockupX(props.minX) && props.minY === 45 && props.vbWidth === 1453 && props.vbHeight === 229);
 const baseWordmark = () => lockupSvgs()[0];
+// The intro lockup is the only svg in its wordmark whose frame starts at y 45; banners keep the one-line frame.
 const lockupSvg = () => introWordmark()?.queryAll(({ type, props }) =>
-  type === 'RNSVGSvgViewAndroid' && isLockupX(props.minX) && props.vbWidth === 1453)[0] ?? baseWordmark();
+  type === 'RNSVGSvgViewAndroid' && props.minY === 45)[0] ?? baseWordmark();
+// Intro only: Osdy Code on line one, Go 1.5x larger on line two with a 104-wide underscore (twice the banners' 52).
+// Line one's ink runs from the first O (14 + 8.035156) to the last e (906.14 + 105.839844).
+const codeInk = [22.035156, 906.14 + 105.839844];
+// Go's ink, in its own units, from the G (1068 + 8) to the long underscore's end (1347 + 104).
+const goInk = [1076, 1451];
+// The group that places and scales Go: [scale, 0, 0, scale, x, y] in lockup units.
+const introGoMatrix = () => (introGlyphs()[8]?.parent?.parent?.props.matrix ?? []) as number[];
 const amber = processColor('#e0af68');
 const cyan = processColor('#74cbfd');
 const glyphInk = ['#7aa2f7', '#bb9af7', '#e0af68'].map(processColor);
@@ -117,7 +129,26 @@ const goCursorFrame = (scope = introWordmark()) => {
 // The blink is the shared cursor phase interpolation; a steady underscore has a plain opacity of 1.
 const goCursorOpacity = (scope = introWordmark()) => StyleSheet.flatten(goCursorFrame(scope)?.props.style)?.opacity;
 const goCursorBlinks = (scope = introWordmark()) => typeof goCursorOpacity(scope) === 'object';
+const expectIntroGoCursor = () => {
+  const cursors = goCursors();
+  expect(cursors).toHaveLength(1);
+  expect(cursors[0].props).toMatchObject({ x: 1347, y: 224.7, width: 104, height: 17.45 });
+  expect(cursors[0].props.fill.payload).toBe(amber);
+  const lockup = lockupSvg()!;
+  const scale = lockup.props.bbWidth / lockup.props.vbWidth;
+  const [s, , , , x, y] = introGoMatrix();
+  expect(s).toBe(1.5);
+  const frame = StyleSheet.flatten(goCursorFrame()!.parent!.props.style);
+  expect(frame.position).toBe('absolute');
+  expect(frame.left).toBeCloseTo((x + s * 1347 - lockup.props.minX) * scale, 6);
+  expect(frame.top).toBeCloseTo((y + s * 224.7 - 45) * scale, 6);
+  let svg = cursors[0].parent;
+  while (svg && svg.type !== 'RNSVGSvgViewAndroid') svg = svg.parent;
+  expect(svg!.props.bbWidth).toBeCloseTo(104 * s * scale, 6);
+  expect(lockupCursors()).toHaveLength(0);
+};
 const expectGoCursor = (scope = introWordmark()) => {
+  if (scope?.props.testID !== 'animated-banner') return expectIntroGoCursor();
   const cursors = goCursors(scope);
   expect(cursors).toHaveLength(1);
   expect(cursors[0].props).toMatchObject({ x: 1347, y: 224.7, width: 52, height: 17.45 });
@@ -508,9 +539,13 @@ test('S1: Go glitches in horizontal slices with abrupt opposing offsets for 420 
   const lockup = introGlyphs();
   expect(lockup.map(({ props }) => props.d).slice(0, 8)).toEqual(osdyCode);
   expect(lockup.slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
-  // Same viewBox and baseline as Osdy Code: full size, not a stamp.
+  // Go keeps its glyph art and baseline, drawn 1.5x larger on a second line below Osdy Code.
   expect(lockup.map((path) => glyphOrigin(path)?.[1])).toEqual(Array(10).fill(210));
   expect(lockup.slice(8).map(glyphOrigin)).toEqual([[1068, 210], [1224, 210]]);
+  const [s, , , , , y] = introGoMatrix();
+  expect(s).toBe(1.5);
+  // The G's top (210 - 142) sits below line one's lowest ink, the y's descender at 210 + 47.04.
+  expect(y + s * 68).toBeGreaterThan(257.04);
   advance(5000);
   expect(introGlyphs()).toHaveLength(10);
   expectNoGoExtras();
@@ -726,7 +761,7 @@ const pathMinX = (d: string) => {
 const frameMinXs = (scope: NonNullable<ReturnType<typeof introWordmark>>) => scope.queryAll(({ type, props }) =>
   type === 'RNSVGSvgViewAndroid' && props.vbWidth === 1453).map(({ props }) => props.minX);
 
-test('S6: every lockup centres Osdy Code Go_ by its ink in one fixed frame, at the same size, in every phase', () => {
+test('S6: the banner centres Osdy Code Go_ by its ink in one fixed one-line frame, at the same size, in every phase', () => {
   // Margins inside the lockup viewBox, from the first O's measured leftmost ink to the Go underscore's end.
   const marginGap = (scope: NonNullable<ReturnType<typeof introWordmark>>) => {
     const svg = scope.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.vbWidth === 1453)[0];
@@ -738,47 +773,8 @@ test('S6: every lockup centres Osdy Code Go_ by its ink in one fixed frame, at t
     expect(inkRight).toBe(1399);
     return Math.abs((inkLeft - svg.props.minX) - (svg.props.minX + 1453 - inkRight));
   };
-  const underscoreLeft = (scope = introWordmark()) => StyleSheet.flatten(goCursorFrame(scope)!.parent!.props.style).left;
-  const typingCursorLeft = () => StyleSheet.flatten(lockupCursors()[0]?.parent?.parent?.parent?.parent?.props.style)?.left;
-  const particleOrigins = () => find('RNSVGSvgViewAndroid').flatMap((svg) => {
-    if (svg.parent?.type !== 'AnimatedView' || badgeButton('es')?.queryAll((node) => node === svg).length) return [];
-    if (!svg.queryAll(({ type, props }) => type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length) return [];
-    return [StyleSheet.flatten(svg.parent.props.style).left + svg.props.bbWidth / 2];
-  });
-  const scale = 358 / 1453;
-  const underscoreAt = (1347 - lockupMinX) * scale;
+  const underscoreLeft = (scope: ReturnType<typeof introWordmark>) => StyleSheet.flatten(goCursorFrame(scope)!.parent!.props.style).left;
   const minXs: number[] = [];
-  openIntro();
-  layout();
-  minXs.push(...frameMinXs(introWordmark()!));
-  advance(410);
-  minXs.push(...frameMinXs(introWordmark()!));
-  // The first key's typing cursor and its paws and notes share the lockup frame.
-  expect(typingCursorLeft()).toBeCloseTo((181.19141 - lockupMinX) * scale, 6);
-  expect(particleOrigins()[0]).toBeCloseTo((390 - 358) / 2 + (181.19141 + 49 - lockupMinX) * scale, 6);
-  advance(1190);
-  minXs.push(...frameMinXs(introWordmark()!));
-  advance(1600);
-  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
-  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
-  minXs.push(...frameMinXs(introWordmark()!));
-  advance(1400);
-  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
-  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
-  minXs.push(...frameMinXs(introWordmark()!));
-
-  act(() => root.unmount());
-  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
-  openIntro();
-  layout();
-  advance(800);
-  press();
-  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
-  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
-  minXs.push(...frameMinXs(introWordmark()!));
-
-  act(() => root.unmount());
-  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
   act(() => root.render(<AnimatedBanner width={240} />));
   minXs.push(...frameMinXs(banner()!));
   advance(880);
@@ -790,19 +786,71 @@ test('S6: every lockup centres Osdy Code Go_ by its ink in one fixed frame, at t
     .toBe(240);
   minXs.push(...frameMinXs(banner()!));
 
+  expect(new Set(minXs)).toEqual(new Set([minXs[0]]));
+  expect(minXs[0]).toBeCloseTo(lockupMinX, 6);
+});
+
+test('S6: the intro stacks Osdy Code over a larger Go_, each line centred by its ink in one fixed frame, in every phase', () => {
+  const frames = new Set<string>();
+  const frame = () => {
+    const props = lockupSvg()!.props;
+    frames.add(`${props.minX} ${props.minY} ${props.vbWidth} ${props.vbHeight}`);
+    return props;
+  };
+  const expectCentred = () => {
+    const { minX, vbWidth, vbHeight } = frame();
+    const first = introGlyphs()[0];
+    const left = glyphOrigin(first)![0] + pathMinX(first.props.d);
+    expect(left).toBeCloseTo(codeInk[0], 3);
+    expect(Math.abs((left - minX) - (minX + vbWidth - codeInk[1]))).toBeLessThan(.001);
+    const [s, , , , x, y] = introGoMatrix();
+    const [goLeft, goRight] = goInk.map((ink) => x + s * ink);
+    expect(Math.abs((goLeft - minX) - (minX + vbWidth - goRight))).toBeLessThan(.001);
+    expect(y + s * (224.7 + 17.45)).toBeLessThanOrEqual(45 + vbHeight);
+    expectIntroGoCursor();
+  };
+  const typingCursorLeft = () => StyleSheet.flatten(lockupCursors()[0]?.parent?.parent?.parent?.parent?.props.style)?.left;
+  const particleOrigins = () => find('RNSVGSvgViewAndroid').flatMap((svg) => {
+    if (svg.parent?.type !== 'AnimatedView' || badgeButton('es')?.queryAll((node) => node === svg).length) return [];
+    if (!svg.queryAll(({ type, props }) => type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length) return [];
+    return [StyleSheet.flatten(svg.parent.props.style).left + svg.props.bbWidth / 2];
+  });
+  openIntro();
+  layout();
+  frame();
+  advance(410);
+  const { minX, vbWidth } = frame();
+  const scale = 358 / vbWidth;
+  // The first key's typing cursor and its paws and notes share the lockup frame.
+  expect(typingCursorLeft()).toBeCloseTo((181.19141 - minX) * scale, 6);
+  expect(particleOrigins()[0]).toBeCloseTo((390 - 358) / 2 + (181.19141 + 49 - minX) * scale, 6);
+  advance(1040);
+  // The last key's typing cursor still fits inside the frame.
+  expect(typingCursorLeft()).toBeCloseTo((1021.97984 - minX) * scale, 6);
+  expect(typingCursorLeft() + 98 * scale).toBeLessThanOrEqual(358 + 1e-6);
+  advance(150);
+  frame();
+  advance(1600);
+  expectCentred();
+  advance(1400);
+  expectCentred();
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  openIntro();
+  layout();
+  advance(800);
+  press();
+  expectCentred();
+
   act(() => root.unmount());
   root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
   jest.mocked(useReducedMotion).mockReturnValue(true);
   openIntro();
-  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
-  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
-  minXs.push(...frameMinXs(introWordmark()!));
-  // Same size as before: the intro lockup still spans 358 of the 390-wide window.
+  expectCentred();
+  // The intro lockup still spans 358 of the 390-wide window.
   expect(lockupSvg()?.props.bbWidth).toBe(358);
-
-  expect(minXs.length).toBeGreaterThan(0);
-  expect(new Set(minXs)).toEqual(new Set([minXs[0]]));
-  expect(minXs[0]).toBeCloseTo(lockupMinX, 6);
+  expect(frames.size).toBe(1);
 });
 
 test('the tagline rises after the glitch at the artboard times: lines at 3260 and 3380 ms, the heart at 3500 ms', () => {
@@ -816,37 +864,115 @@ test('the tagline rises after the glitch at the artboard times: lines at 3260 an
   expect(calls.filter(({ duration }) => duration === 450).map(({ delay }) => delay)).toEqual([3500]);
 });
 
-test('the complete lockup reserves a single line inside a narrow viewport', () => {
+test('on a narrow viewport the intro keeps Go on its second line inside the window', () => {
   mockWindow.width = 280;
   jest.mocked(useReducedMotion).mockReturnValue(true);
   openIntro();
   expect(introGlyphs()).toHaveLength(10);
   expect(lockupSvg()?.props.bbWidth).toBeLessThanOrEqual(248);
+  expectIntroGoCursor();
 });
 
-test('S3: paw and note particles rise only from the typed Osdy Code letters, never from Go', () => {
+test('S3: paw and note particles rise only from the typed Osdy Code letters on line one, never from Go', () => {
   openIntro();
   layout();
-  const scale = 358 / 1453;
-  // The G's leftmost ink is at x 1068 + 8 in the lockup viewBox, which starts at lockupMinX.
-  const goInkLeft = (390 - 358) / 2 + (1068 + 8 - lockupMinX) * scale;
+  const lockup = () => lockupSvg()!.props;
   // The raccoon's own mouth burst lives inside its badge button and is not a wordmark particle.
   const origins = () => find('RNSVGSvgViewAndroid').flatMap((svg) => {
     if (svg.parent?.type !== 'AnimatedView' || badgeButton('es')?.queryAll((node) => node === svg).length) return [];
     if (!svg.queryAll(({ type, props }) => type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length) return [];
-    return [StyleSheet.flatten(svg.parent.props.style).left + svg.props.bbWidth / 2];
+    // Particles start inside the stage, below the 148 badge and the 18 gap.
+    return [StyleSheet.flatten(svg.parent.props.style).top + svg.props.bbHeight / 2 - 148 - 18];
   });
+  const ys = new Set<number>();
   let seen = 0;
   let emitted = 0;
   for (let at = 10; at <= 4600; at += 10) {
     advance(10);
     const live = origins();
-    for (const x of live) expect(x).toBeLessThan(goInkLeft);
+    for (const y of live) ys.add(Math.round(y * 1e6) / 1e6);
     if (at > 1600) expect(live.length).toBeLessThanOrEqual(seen);
     emitted = Math.max(emitted, live.length);
     seen = live.length;
   }
   expect(emitted).toBeGreaterThan(0);
+  const scale = lockup().bbWidth / lockup().vbWidth;
+  const [s, , , , , goY] = introGoMatrix();
+  // Every particle leaves line one's typing cursor, above the G's top on line two.
+  expect([...ys]).toEqual([Math.round((224.7 + 17.45 / 2 - 45) * scale * 1e6) / 1e6]);
+  for (const y of ys) expect(y).toBeLessThan((goY + s * 68 - 45) * scale);
+});
+
+test('on a short viewport the stacked intro scales down so the badge, lockup, tagline and heart fit', () => {
+  mockWindow.height = 480;
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro();
+  const lockup = lockupSvg()!.props;
+  expect(lockup.bbWidth).toBeLessThan(358);
+  expect(lockup.bbHeight).toBeCloseTo(lockup.bbWidth * lockup.vbHeight / lockup.vbWidth, 6);
+  expectIntroGoCursor();
+  // The heart (44 x 40 at scale 1) gives the art scale shared by the badge and the tagline.
+  const heart = find('RNSVGSvgViewAndroid').find(({ props }) => props.vbWidth === 11 && props.vbHeight === 10)!.props;
+  const scale = heart.bbHeight / 40;
+  // Badge, gap, lockup, finale gaps, two tagline lines, heart gap and heart, plus the stage's bottom padding.
+  const stage = 148 * scale + 18 + lockup.bbHeight + 26 + 6 + 2 * 27.5 * scale + 14 + heart.bbHeight + 40;
+  expect(stage).toBeLessThanOrEqual(480);
+});
+
+test('on a 640 x 360 landscape window the centred stage ends above the hint with a margin', () => {
+  mockWindow.width = 640;
+  mockWindow.height = 360;
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro('en');
+  expect(labels()).toContain('Tap to start');
+  const heart = find('RNSVGSvgViewAndroid').find(({ props }) => props.vbWidth === 11 && props.vbHeight === 10)!.props;
+  const scale = heart.bbHeight / 40;
+  // Badge (at least its 44 touch target), gaps, lockup, two tagline lines and the heart.
+  const stage = Math.max(44, 148 * scale) + 18 + lockupSvg()!.props.bbHeight + 26 + 6 + 55 * scale + 14 + heart.bbHeight;
+  // The overlay centres the stage above its 40 bottom padding; the 13-point hint sits 34 above the bottom.
+  const bottom = (360 - 40 + stage) / 2;
+  const hintTop = 360 - 34 - 13;
+  expect(bottom).toBeLessThanOrEqual(hintTop - 8);
+  expectIntroGoCursor();
+});
+
+test('S8: intro music starts with the animated intro and stops at 4.6 s, on skip, never with reduced motion', () => {
+  openIntro();
+  expect(playIntroMusic).not.toHaveBeenCalled();
+  layout();
+  expect(playIntroMusic).toHaveBeenCalledTimes(1);
+  advance(4599);
+  expect(stopMusic).not.toHaveBeenCalled();
+  advance(1);
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+  advance(5000);
+  expect(playIntroMusic).toHaveBeenCalledTimes(1);
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(playIntroMusic).mockClear();
+  stopMusic.mockClear();
+  openIntro('en');
+  layout();
+  advance(800);
+  expect(stopMusic).not.toHaveBeenCalled();
+  press();
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+  advance(5000);
+  expect(playIntroMusic).toHaveBeenCalledTimes(1);
+  expect(stopMusic).toHaveBeenCalledTimes(1);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(playIntroMusic).mockClear();
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  const onDone = openIntro();
+  layout();
+  advance(5000);
+  press();
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(playIntroMusic).not.toHaveBeenCalled();
 });
 
 test('the wordmark reveals one SVG glyph at each scheduled key except the space', () => {

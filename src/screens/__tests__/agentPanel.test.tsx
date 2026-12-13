@@ -60,18 +60,23 @@ const renderPanel = (onClose = jest.fn()) => {
   const account = { accounts: { active: 'Work', accounts: [{ name: 'Work', active: true }] },
     actions: { switching: undefined, refreshing: false, error: undefined, switchDialog: false,
       switchTo: jest.fn(), refresh: jest.fn() } };
-  act(() => root.render(<AgentPanel {...scope} status="connected" account={account} activity={activity} git={git}
-    listDir={listDir} loadJobOutput={jest.fn()} onClose={onClose} reducedMotion />));
+  act(() => root.render(<AgentPanel {...scope} epoch={1} status="connected" account={account} activity={activity} git={git}
+    listDir={listDir} loadJobOutput={jest.fn()} loadSubagentActivity={jest.fn()} onClose={onClose} reducedMotion />));
 };
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
-const tabs = () => nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab');
+// The panel's own tab strip; the Activity tab nests its own subagent and job tabs.
+const tabs = () => nodes('View').filter((node) => node.props.accessibilityRole === 'tablist')[0]
+  .queryAll((node) => node.type === 'Pressable' && node.props.accessibilityRole === 'tab');
 const labels = () => tabs().map((node) => node.props.accessibilityLabel);
 
 test('shows accessible tabs in order and switches between one section at a time, none simulated', async () => {
   renderPanel();
   const tabLists = nodes('View').filter((node) => node.props.accessibilityRole === 'tablist');
-  expect(tabLists).toHaveLength(1);
+  // The second tab list is Activity's nested subagent and job tabs, inside its content.
+  expect(tabLists).toHaveLength(2);
+  expect(tabLists[1].queryAll((node) => node.props.accessibilityRole === 'tab')
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Subagentes · 1', 'Tareas · 1']);
   const tabLabels = ['Actividad', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo'];
   expect(labels()).toEqual(tabLabels);
   const [strip] = tabLists[0].queryAll((node) => node.type === 'ScrollView');
@@ -97,10 +102,13 @@ test('shows accessible tabs in order and switches between one section at a time,
     expect(headings.filter((heading) => tabLabels.includes(heading))).toEqual([tabLabels[index]]);
     expect(texts().filter((text) => sectionRows.includes(text))).toEqual([visible]);
     // Previews still shows running jobs so their servers can be stopped.
-    expect(texts().includes('npm test')).toBe(index === 0 || tabLabels[index] === 'Vistas previas');
+    expect(texts().includes('npm test')).toBe(tabLabels[index] === 'Vistas previas');
     if (index === 0) {
-      expect(headings).toEqual(['Actividad', 'Subagentes · 1', 'Tareas · 1']);
-      expect(texts().indexOf('reviewer')).toBeLessThan(texts().indexOf('npm test'));
+      expect(headings).toEqual(['Actividad']);
+      const jobs = nodes('Pressable').find((node) => node.props.accessibilityLabel === 'Tareas · 1');
+      act(() => jobs!.props.onPress());
+      expect(texts()).toContain('npm test');
+      expect(texts()).not.toContain('reviewer');
     }
     expect(nodes('ScrollView').filter(({ props }) => !props.horizontal)).toHaveLength(1);
     expect(texts()).not.toContain('Simulado');

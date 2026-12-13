@@ -18,6 +18,17 @@ const copy = {
     outputMissing: 'Esta tarea ya no está disponible.',
     outputFailed: 'No se pudo cargar la salida de la tarea.',
     outputEmpty: 'Sin salida.',
+    steps: 'Pasos',
+    stepsLoading: 'Cargando pasos…',
+    stepsEmpty: 'Sin pasos todavía.',
+    stepsMissing: 'Este subagente ya no está disponible.',
+    stepsFailed: 'No se pudieron cargar los pasos.',
+    stepsUnsupported: 'Los pasos no están disponibles en este escritorio.',
+    stepsOutdated: 'Actualiza el escritorio para ver los pasos de este subagente.',
+    stepKinds: {
+      read: 'Lectura', search: 'Búsqueda', edit: 'Edición', command: 'Comando',
+      delegate: 'Delegación', web: 'Web', other: 'Otro',
+    },
   },
   en: {
     unavailable: 'Activity is not available on this desktop.',
@@ -36,6 +47,17 @@ const copy = {
     outputMissing: 'This job is no longer available.',
     outputFailed: 'Could not load the job output.',
     outputEmpty: 'No output.',
+    steps: 'Steps',
+    stepsLoading: 'Loading steps…',
+    stepsEmpty: 'No steps yet.',
+    stepsMissing: 'This subagent is no longer available.',
+    stepsFailed: 'Could not load the steps.',
+    stepsUnsupported: 'Steps are not available on this desktop.',
+    stepsOutdated: 'Update the desktop to see this subagent\'s steps.',
+    stepKinds: {
+      read: 'Read', search: 'Search', edit: 'Edit', command: 'Command',
+      delegate: 'Delegate', web: 'Web', other: 'Other',
+    },
   },
 };
 

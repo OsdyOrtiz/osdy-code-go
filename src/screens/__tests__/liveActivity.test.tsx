@@ -111,6 +111,7 @@ const openJob = () => {
   snapshot({ activity: realActivity });
   openPanel();
   expect(socket.sent.map(({ method }) => method)).toEqual(['hello', 'subscribe']);
+  press('Tareas · 2');
   press('cargo test');
   expect(socket.sent.slice(2)).toEqual([{ id: '3', method: 'get_job_output', params: { agentId, jobId: 'job-7' } }]);
 };
@@ -126,13 +127,18 @@ test('a snapshot renders only the desktop lists and running counts', () => {
   expect(texts()).toEqual(expect.arrayContaining(['0/1', 'Run tests', 'En curso', 'Check the core crate first']));
   expect(texts()).not.toContain('Simulado');
   openPanel();
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', '0:04', 'Tareas · 2', 'cargo test', 'cargo fmt']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', '0:04', 'Tareas · 2']));
+  expect(texts()).not.toContain('cargo test');
+  press('Tareas · 2');
+  expect(texts()).toEqual(expect.arrayContaining(['cargo test', 'cargo fmt']));
+  expect(texts()).not.toContain('reviewer');
+  press('Subagentes · 2');
   press('reviewer');
   expect(texts()).toEqual(expect.arrayContaining(['Modelo', 'example-model', 'Último paso', 'writing']));
   expect(texts()).not.toContain('Salida');
   expect(texts()).not.toContain('ignore me');
   press('Volver');
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 2', 'cargo test', 'cargo fmt']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 2', 'reviewer', 'reader']));
   expect(texts()).not.toContain('Simulado');
 });
 
@@ -148,7 +154,7 @@ test('the activity detail has a visible back control that returns to the list', 
   expect(back[0].queryAll((node) => node.type === 'Path')).toHaveLength(1);
   expect(back[0].queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual(['Volver']);
   press('Volver');
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', 'Tareas · 2', 'cargo test']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader', 'Tareas · 2']));
   expect(texts()).not.toContain('Último paso');
 });
 
@@ -162,6 +168,7 @@ test('an activity-only patch replaces all lists without replacing transcript ite
   expect(texts()).not.toContain('reviewer');
   expect(texts()).not.toContain('Run tests');
   expect(nodes('FlatList')[0].props.data).toEqual([{ kind: 'user', text: 'Keep this message' }]);
+  press('Tareas · 1');
   expect(texts()).toEqual(expect.arrayContaining(['Tareas · 1', 'cargo build']));
   expect(texts()).not.toContain('cargo test');
 });
@@ -175,14 +182,19 @@ test('a transcript-only patch keeps all activity; a different agent or epoch can
   expect(nodes('FlatList')[0].props.data[0]).toEqual({ kind: 'message', text: 'New message' });
   press('Tareas 0 de 1');
   openPanel();
-  expect(texts()).toEqual(expect.arrayContaining(['Run tests', 'reviewer', 'cargo test']));
+  expect(texts()).toEqual(expect.arrayContaining(['Run tests', 'reviewer']));
+  press('Tareas · 2');
+  expect(texts()).toContain('cargo test');
 });
 
 test('an empty view is supported, but a later snapshot without activity removes the old view', () => {
   expect(texts()).not.toContain(notAvailable);
   snapshot({ activity: { subagents: [], jobs: [], todos: [] } });
   openPanel();
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 0', 'No hay subagentes.', 'Tareas · 0', 'No hay tareas.']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 0', 'No hay subagentes.', 'Tareas · 0']));
+  press('Tareas · 0');
+  expect(texts()).toContain('No hay tareas.');
+  press('Subagentes · 0');
   expect(statusText()).toEqual(['0 en curso', '0']);
   snapshot({ activity: realActivity }, 3);
   expect(texts()).toContain('reviewer');
@@ -219,4 +231,123 @@ test.each([
   expect(texts()).not.toContain('Cargando salida…');
   expect(texts()).not.toContain(strings.cut);
   expect(statusText()).toEqual(['1 en curso', '1']);
+});
+
+const openSubagent = () => {
+  snapshot({ activity: realActivity });
+  openPanel();
+  press('reviewer');
+  expect(socket.sent.slice(2)).toEqual([{ id: '3', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+};
+
+test('opening a subagent reads only its redacted step categories and states', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result: {
+    subagentId: 's1', name: 'secret-tool', output: 'private output',
+    tools: [
+      { kind: 'read', state: 'done', name: 'read_file', args: 'private/argument.txt' },
+      { kind: 'teleport', state: 'running', text: 'internal thought' },
+    ],
+  } }));
+  expect(texts()).toEqual(expect.arrayContaining(['Pasos', 'Lectura · Completado', 'Otro · En ejecución']));
+  for (const hidden of ['secret-tool', 'private output', 'read_file', 'private/argument.txt', 'teleport', 'internal thought']) {
+    expect(texts().some((text) => text.includes(hidden))).toBe(false);
+  }
+});
+
+test('subagent steps re-read on a status or last-step patch, not on elapsed time', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result: { subagentId: 's1', tools: [] } }));
+  expect(texts()).toContain('Sin pasos todavía.');
+  const subagent = realActivity.subagents[0];
+  patch({ activity: { ...realActivity, subagents: [{ ...subagent, elapsedMs: 9000 }, realActivity.subagents[1]] } });
+  expect(socket.sent).toHaveLength(3);
+  patch({ activity: { ...realActivity, subagents: [{ ...subagent, elapsedMs: 9000, lastStep: 'testing' }] } });
+  expect(socket.sent.slice(3)).toEqual([{ id: '4', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  press('Volver');
+  patch({ activity: { ...realActivity, subagents: [{ ...subagent, status: 'done' }] } });
+  expect(socket.sent).toHaveLength(4);
+});
+
+test('an older desktop keeps the subagent row and asks to update for its steps', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', error: { code: 'unknown_method', message: 'Unknown method' } }));
+  expect(texts()).toEqual(expect.arrayContaining([
+    'reviewer', 'Modelo', 'example-model', 'Último paso', 'writing',
+    'Actualiza el escritorio para ver los pasos de este subagente.',
+  ]));
+  expect(texts()).not.toContain('Unknown method');
+});
+
+const task = 'Integrar detalle de acciones bajo demanda';
+
+test('a desktop task label titles the subagent in the list and detail, falling back to its role', () => {
+  snapshot({ activity: { ...realActivity, subagents: [
+    { ...realActivity.subagents[0], name: 'gentle-ai-worker', label: task },
+    { ...realActivity.subagents[1], label: '   ' },
+  ] } });
+  openPanel();
+  expect(texts()).toEqual(expect.arrayContaining([task, 'reader']));
+  expect(texts()).not.toContain('gentle-ai-worker');
+  press(task);
+  expect(socket.sent.slice(2)).toEqual([{ id: '3', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  const headers = nodes('Text').filter((node) => node.props.accessibilityRole === 'header')
+    .map((node) => node.children.join(''));
+  expect(headers).toContain(task);
+  expect(texts()).not.toContain('gentle-ai-worker');
+});
+
+test.each([
+  ['a number', 7],
+  ['null', null],
+  ['an object', { text: task }],
+])('a frame whose subagent label is %s is ignored and keeps the previous activity', (_, label) => {
+  snapshot({ activity: realActivity });
+  patch({ activity: { ...realActivity, subagents: [{ ...realActivity.subagents[0], label }] } });
+  openPanel();
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'reviewer', 'reader']));
+  expect(texts().some((text) => text.includes(task))).toBe(false);
+});
+
+const tool = { kind: 'read', state: 'done' };
+test.each([
+  ['another subagent', { subagentId: 's2', tools: [tool] }],
+  ['missing tools', { subagentId: 's1' }],
+  ['more than 40 steps', { subagentId: 's1', tools: Array(41).fill(tool) }],
+  ['an unknown state', { subagentId: 's1', tools: [tool, { kind: 'read', state: 'paused' }] }],
+  ['a non-string kind', { subagentId: 's1', tools: [tool, { kind: 7, state: 'done' }] }],
+  ['a non-object step', { subagentId: 's1', tools: [tool, 'read'] }],
+  ['a false truncated', { subagentId: 's1', tools: [tool], truncated: false }],
+  ['a non-object result', ['read']],
+])('a malformed step answer (%s) renders no steps', async (_, result) => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result }));
+  expect(texts()).toContain('No se pudieron cargar los pasos.');
+  expect(texts()).not.toContain('Lectura · Completado');
+  expect(texts()).not.toContain('Cargando pasos…');
+});
+
+test('a new conversation epoch drops the subagent steps already shown and reads them again', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result: { subagentId: 's1', tools: [tool] } }));
+  expect(texts()).toContain('Lectura · Completado');
+  // Same connection, subagent id, status and last step: only the conversation changed.
+  snapshot({ activity: realActivity }, 3);
+  expect(texts()).not.toContain('Lectura · Completado');
+  press('reviewer');
+  expect(socket.sent.slice(3)).toEqual([{ id: '4', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  expect(texts()).toContain('Cargando pasos…');
+  await act(async () => socket.receive({ id: '4', result: { subagentId: 's1', tools: [{ kind: 'edit', state: 'running' }] } }));
+  expect(texts()).toContain('Edición · En ejecución');
+});
+
+test('a step answer requested in an earlier conversation epoch never shows in the new one', async () => {
+  openSubagent();
+  snapshot({ activity: realActivity }, 3);
+  await act(async () => socket.receive({ id: '3', result: { subagentId: 's1', tools: [tool] } }));
+  expect(texts()).not.toContain('Lectura · Completado');
+  press('reviewer');
+  expect(socket.sent.slice(3)).toEqual([{ id: '4', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  expect(texts()).toContain('Cargando pasos…');
+  expect(texts()).not.toContain('Lectura · Completado');
 });

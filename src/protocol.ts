@@ -25,6 +25,8 @@ export type Request =
   | { id: string; method: 'subscribe'; params: { agentId: string } }
   | { id: string; method: 'unsubscribe'; params: { agentId: string } }
   | { id: string; method: 'get_job_output'; params: { agentId: string; jobId: string } }
+  /** `subagentId`: an `Activity.subagents[].id`. One-shot; ask again when `activity` changes. */
+  | { id: string; method: 'get_subagent_activity'; params: { agentId: string; subagentId: string } }
   // Stops one of the agent's background jobs; its end arrives in `activity.jobs`.
   | { id: string; method: 'cancel_job'; params: { agentId: string; jobId: string } }
   /** `attachments`: finished upload ids, distinct, at most 8; absent sends none. */
@@ -113,6 +115,8 @@ export type Results = {
   unsubscribe: Record<string, never>;
   /** Last 20 lines / 16 KiB; `truncated` is present only if the output was cut. */
   get_job_output: { output: string; truncated?: true };
+  /** At most the last 40 tool steps, oldest first; `truncated` when steps were left out. */
+  get_subagent_activity: { subagentId: string; tools: SubagentTool[]; truncated?: true };
   cancel_job: Record<string, never>;
   prompt: Record<string, never>;
   stop: Record<string, never>;
@@ -279,12 +283,22 @@ export type Activity = { subagents: Subagent[]; jobs: Job[]; todos: Todo[]; trun
 
 export type Subagent = {
   id: string;
+  /** The helper's role. */
   name: string;
+  /** Short title of what the helper is doing; may be absent or blank on older desktops. */
+  label?: string;
   status: string;
   model?: string;
   lastStep?: string;
   elapsedMs?: number;
 };
+
+// Subagent activity: osdy-code-desktop/docs/remote-protocol.md#types (SubagentTool). Only a category and a state:
+// no tool name, arguments, output or text. Show an unknown `kind` as `other`. A desktop without
+// get_subagent_activity answers `unknown_method`.
+export type SubagentToolKind = 'read' | 'search' | 'edit' | 'command' | 'delegate' | 'web' | 'other';
+
+export type SubagentTool = { kind: SubagentToolKind; state: 'running' | 'done' | 'error' };
 
 export type Job = {
   id: string;

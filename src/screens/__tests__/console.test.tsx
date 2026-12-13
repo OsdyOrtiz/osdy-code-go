@@ -358,8 +358,11 @@ test('the panel combines subagents and jobs under Activity, without session hist
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
     .map((node) => node.props.accessibilityLabel)).toEqual([
       'Actividad', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
+      // Activity nests its own subagent and job tabs.
+      'Subagentes · 2', 'Tareas · 1',
     ]);
-  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2', 'Tareas · 1', 'npm test']));
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2', 'Tareas · 1']));
+  expect(texts()).not.toContain('npm test');
   expect(texts()).not.toContain(strings.projectFolders);
   expect(texts()).not.toContain('Historial de sesiones');
   expect(texts()).toContain('1:02');
@@ -369,7 +372,9 @@ test('the panel combines subagents and jobs under Activity, without session hist
   expect(texts()).toEqual(expect.arrayContaining(['Último paso', 'Read AgentScreen.tsx']));
 
   press('Volver');
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 1', 'npm test']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 1', 'Repository explorer']));
+  press('Tareas · 1');
+  expect(texts()).toContain('npm test');
   press('Carpetas');
   await act(async () => {});
   expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
@@ -380,7 +385,9 @@ test('the panel combines subagents and jobs under Activity, without session hist
   closePanel();
   expect(texts()).not.toContain(strings.agentPanel);
   expect(request.mock.calls).toEqual([['subscribe', { agentId: agent.id }, { generation }],
-    ['list_dir', { agentId: agent.id, path: '' }, { generation }]]);
+    ['get_subagent_activity', { agentId: agent.id, subagentId: 'explore' }, { generation }],
+    ['list_dir', { agentId: agent.id, path: '' }, { generation }],
+    ['git_log', { agentId: agent.id, mode: 'full', scope: 'all' }, { generation }]]);
 });
 
 test('unfolded at 600 dp the full composer is available without a permission chip', () => {
@@ -844,15 +851,30 @@ test('Escritorios shows the hero and known status without changing open, forget,
     node.props.accessibilityLabel === 'Desvincular: PC');
   act(() => forget?.props.onPress());
   expect(onForget).not.toHaveBeenCalled();
-  const alerts = jest.mocked(Alert.alert).mock.calls;
-  expect(alerts[0]).toEqual([
-    '¿Desvincular «PC»?', 'Para volver a conectarte, vas a tener que vincular este escritorio de nuevo.',
-    [{ text: 'Cancelar', style: 'cancel' }, { text: 'Desvincular', style: 'destructive', onPress: expect.any(Function) }],
+  // An in-app dialog in the app's design, not the system alert.
+  expect(Alert.alert).not.toHaveBeenCalled();
+  const dialog = () => {
+    const modals = nodes('Modal');
+    expect(modals).toHaveLength(1);
+    expect(modals[0].props).toMatchObject({ transparent: true, animationType: 'fade',
+      supportedOrientations: ['portrait', 'landscape'] });
+    expect(modals[0].queryAll((node) => node.props.accessibilityViewIsModal)).toHaveLength(1);
+    return modals[0];
+  };
+  expect(dialog().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([
+    '¿Desvincular «PC»?', 'Para volver a conectarte, vas a tener que vincular este escritorio de nuevo.', 'Cancelar', 'Desvincular',
   ]);
-  act(() => alerts[0][2]![0].onPress?.());
+  press('Cancelar', dialog());
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(onForget).not.toHaveBeenCalled();
+  // Android back cancels.
+  press('Desvincular: PC');
+  act(() => dialog().props.onRequestClose());
+  expect(nodes('Modal')).toHaveLength(0);
   expect(onForget).not.toHaveBeenCalled();
   press('Desvincular: PC');
-  act(() => alerts[1][2]![1].onPress!());
+  press('Desvincular', dialog());
+  expect(nodes('Modal')).toHaveLength(0);
   press('Vincular un escritorio');
   expect(onOpen.mock.calls).toEqual([['d']]);
   expect(onForget.mock.calls).toEqual([['p']]);
@@ -968,7 +990,7 @@ test.each([
       press('Escritorios');
       press('Desvincular: Second');
       expect(registrations()).toEqual([[en, es], [en, es], []]);
-      act(() => jest.mocked(Alert.alert).mock.calls[0][2]![1].onPress!());
+      press('Desvincular', nodes('Modal')[0]);
       const cleared = { expoToken: null };
       expect(registrations()).toEqual([[en, es], [en, es, cleared], []]);
       expect(forgetDesktop).not.toHaveBeenCalled();
@@ -1569,7 +1591,8 @@ test.each([
   press(strings.openAgentPanel);
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
-  const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
+  const [strip] = panel.queryAll(({ props }) => props.accessibilityRole === 'tablist');
+  const tabs = strip.queryAll(({ type, props }) => type === 'Pressable' && props.accessibilityRole === 'tab');
   expect(tabs).toHaveLength(7);
   for (const tab of tabs) {
     await act(async () => tab.props.onPress());

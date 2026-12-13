@@ -107,6 +107,7 @@ function isActivity(value: unknown): boolean {
   return isRecord(value) && (value.truncated === undefined || value.truncated === true) &&
     isActivityList(value.subagents, (row) =>
       isActivityId(row.id) && typeof row.name === 'string' && typeof row.status === 'string' &&
+      (row.label === undefined || typeof row.label === 'string') &&
       (row.model === undefined || typeof row.model === 'string') &&
       (row.lastStep === undefined || typeof row.lastStep === 'string') &&
       (row.elapsedMs === undefined || isIndex(row.elapsedMs))) &&
