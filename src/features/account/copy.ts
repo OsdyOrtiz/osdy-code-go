@@ -4,6 +4,7 @@ const copy = {
   es: {
     screens: { language: 'Idioma', themes: 'Temas', about: 'Acerca de' },
     preferences: 'Preferencias',
+    feedbackTitle: 'Sonido y vibración',
     tab: 'Cuentas',
     aboutValue: 'Información del proyecto',
     about: {
@@ -57,6 +58,7 @@ const copy = {
   en: {
     screens: { language: 'Language', themes: 'Themes', about: 'About' },
     preferences: 'Preferences',
+    feedbackTitle: 'Sound and vibration',
     tab: 'Accounts',
     aboutValue: 'Project information',
     about: {
