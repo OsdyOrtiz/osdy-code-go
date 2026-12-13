@@ -1029,12 +1029,14 @@ const prismaSky = () => root.container.queryAll((node) => node.props.testID === 
 const rays = () => root.container.queryAll((node) => node.type === 'AnimatedView' && node.props.testID === 'prisma-ray');
 const rayOpacity = (i: number) => StyleSheet.flatten(rays()[i].props.style).opacity;
 
-test('S1: the intro reads the saved choice once at mount; a later change waits for the next launch', () => {
+test('S1: selector handoff keeps the current intro and plays the saved choice on the next launch', async () => {
   setIntroPreference('original');
   const onDone = openIntro();
   layout();
   expect(playIntroMusic).toHaveBeenCalledWith('original');
-  setIntroPreference('prisma');
+  const { setItemAsync } = jest.requireMock<typeof import('expo-secure-store')>('expo-secure-store');
+  await act(async () => { setIntroPreference('prisma'); });
+  expect(setItemAsync).toHaveBeenLastCalledWith('intro', 'prisma');
   act(() => root.render(<Intro fontsLoaded language="es" onDone={onDone} />));
   advance(2999);
   expect(prismaSky()).toBeUndefined();
@@ -1042,6 +1044,12 @@ test('S1: the intro reads the saved choice once at mount; a later change waits f
   advance(1);
   expect(labels()).not.toContain('Tocá para empezar');
   expect(playIntroMusic).toHaveBeenCalledTimes(1);
+  remount();
+  openIntro();
+  layout();
+  expect(playIntroMusic).toHaveBeenCalledTimes(2);
+  expect(playIntroMusic).toHaveBeenLastCalledWith('prisma');
+  expect(prismaSky()).toBeDefined();
 });
 
 test('S2: Original replays the first intro: its track, 4.6 s keys, even glitch, tagline, heart and plain sky', () => {
