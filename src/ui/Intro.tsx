@@ -2,6 +2,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { feedback } from '../feedback';
 import { BrandParticle } from './brand/BrandParticle';
 import { GlyphWordmark, glyphCursorCenter, glyphCursorX } from './brand/GlyphWordmark';
 import { InteractiveBadge, badgeMinTarget } from './brand/InteractiveBadge';
@@ -179,6 +180,8 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
     const timers = [
       ...keyTimes.map((time, i) => setTimeout(() => {
         if (time === landedAt) keyLandedAt.current = Date.now();
+        // Each key's sound shares its timer with the glyph and the paw-and-note particle delayed to the same time.
+        feedback('key');
         setStep(i + 1);
       }, time)),
       setTimeout(() => setStep(keyTimes.length + 1), goAt),
@@ -202,6 +205,8 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
       fade.current = timing(opacity, 0, 600, 0, Easing.inOut(Easing.ease));
       fade.current.start(({ finished }) => { if (finished) finish(); });
     }
+    // S1: one light tap per accepted skip or start; ignored presses return above.
+    feedback('tap');
   };
 
   if (phase === 'done') return null;
@@ -225,7 +230,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
           <View {...decorative}>
             <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
               go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'}
-              cursorMode={reduced || landed ? 'hold' : 'typing'} goCursor />
+              cursorMode={reduced || landed ? 'hold' : 'typing'} />
           </View>
         </View>
         <View pointerEvents="none" {...decorative} style={styles.finale}>

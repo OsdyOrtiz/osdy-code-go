@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Animated, Easing, View } from 'react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { feedback } from '../../feedback';
+import { backgroundMotion, subscribeBackgroundMotion } from '../motionPreference';
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 import { goGlyphs, wordmarkGlyphs } from './artwork';
@@ -12,14 +13,17 @@ import {
   settleAt, signalTrack, traces,
 } from './pulso';
 
-// The Pulso lockup frame (design/go-rojo/03-pulso.html): Osdy Code Go centred on one line.
-const viewBox = { x: -47, y: 45, width: 1453, height: 229 };
 const initialCursor = 14;
 const cursorWidth = 98;
 const cursorHeight = 17.45;
 const cursorTop = 224.7;
-// The intro's steady underscore after Go: 10 units past the o's ink, shortened to stay inside the viewBox.
+// The underscore after Go, part of every lockup: 10 units past the o's ink, 52 wide.
 const goCursor = { x: 1347, width: 52 };
+// The first O's leftmost ink: its glyph x 14 plus the path's leftmost point 8.035156.
+const inkLeft = 22.035156;
+const frameWidth = 1453;
+// The Pulso lockup frame (design/go-rojo/03-pulso.html), shifted so Osdy Code Go_ has equal margins on both sides.
+const viewBox = { x: (inkLeft + goCursor.x + goCursor.width - frameWidth) / 2, y: 45, width: frameWidth, height: 229 };
 // The self-typing banner charges the underscore this long after its last key, like the intro.
 const goDelay = 150;
 const keyMs = 110;
@@ -74,15 +78,17 @@ function usePulso(animate: boolean) {
   return { cue, charge, draw };
 }
 
-/** The Pulso lockup. Pulse feedback fires once when an animated Go settles, never for the static lockup. */
-export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, goCursor: showGoCursor }: {
+/**
+ * The Pulso lockup. Pulse feedback fires once when an animated Go settles, never for the static lockup.
+ * Once Go settles the underscore after it blinks, steady with reduced motion or app motion off.
+ */
+export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go }: {
   width: number; visibleGlyphs?: number; cursorX?: number; cursorMode?: CursorMode;
   /** Controls the Go reveal. Omit to type Osdy Code (with paws and notes) and then play Pulso on its own. */
   go?: GoState;
-  /** Holds a steady amber underscore after Go once it settles. */
-  goCursor?: boolean;
 }) {
   const reduced = useReducedMotion();
+  const motionOff = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion, backgroundMotion) === 'off';
   const [typed, setTyped] = useState(0);
   const [launched, setLaunched] = useState(false);
   const [phase] = useState(() => new Animated.Value(0));
@@ -98,6 +104,8 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, g
   const drawing = landing && cue >= chargeMs && cue < pulseAt;
   const pulsing = landing && cue >= pulseAt && cue < settleAt;
   const settled = goState !== 'pending' && (!landing || cue >= settleAt);
+  const blinkGoCursor = settled && !reduced && !motionOff;
+  const blinking = animateCursor || blinkGoCursor;
 
   useEffect(() => {
     if (!autonomous || finished || reduced) return;
@@ -112,23 +120,24 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, g
   }, [autonomous, finished, go, reduced]);
 
   useEffect(() => {
-    if (reduced || !animateCursor) return;
+    if (reduced || !blinking) return;
     const loop = Animated.loop(timing(phase, 1, 530));
     loop.start();
     return () => {
       loop.stop();
       phase.setValue(0);
     };
-  }, [animateCursor, phase, reduced]);
+  }, [blinking, phase, reduced]);
 
   const scale = wordmarkScale(width);
   const height = wordmarkHeight(width);
   const track = (value: Animated.Value, inputRange: number[], outputRange: number[]) =>
     value.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+  const blink = track(phase, [0, .499, .5, .999, 1], [1, 1, 0, 0, 1]);
   const cursorStyle = charging ? {
     opacity: track(charge, [chargeMs, cursorGoneAt], [1, 0]),
     transform: [{ scaleX: track(charge, [0, chargeMs], [1, .17]) }, { scaleY: track(charge, [0, chargeMs], [1, .95]) }],
-  } : { opacity: reduced || !animateCursor ? 1 : track(phase, [0, .499, .5, .999, 1], [1, 1, 0, 0, 1]) };
+  } : { opacity: reduced || !animateCursor ? 1 : blink };
   const cursorArt = (fill: string) => (
     <Svg width={cursorWidth * scale} height={cursorHeight * scale} viewBox="0 0 98 17.45">
       <Rect width={cursorWidth} height={cursorHeight} fill={fill} />
@@ -140,7 +149,6 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, g
       <Svg width={width} height={height} viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}>
         {wordmarkGlyphs.slice(0, count).map((art) => glyph(art, art.fill))}
         {settled && goGlyphs.map((art) => glyph(art, art.fill))}
-        {settled && showGoCursor && <Rect x={goCursor.x} y={cursorTop} width={goCursor.width} height={cursorHeight} fill={colors.amber} />}
         {drawing && traces.map(({ kind, at, ms, x, y, d, length }) => kind === 'transfer' ? null : (
           <G key={at} transform={`translate(${x} ${y})`}>
             <AnimatedPath d={d} fill="none" stroke={pulsoInk.trace} strokeWidth={kind === 'handoff' ? 4.5 : 5.75}
@@ -162,6 +170,16 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, g
           </Svg>
         </View>
       ))}
+      {settled && (
+        <View style={{ position: 'absolute', left: wordmarkOffset(goCursor.x, scale), top: (cursorTop - viewBox.y) * scale }}>
+          <Animated.View style={{ opacity: blinkGoCursor ? blink : 1 }}>
+            <Svg width={goCursor.width * scale} height={cursorHeight * scale}
+              viewBox={`${goCursor.x} ${cursorTop} ${goCursor.width} ${cursorHeight}`}>
+              <Rect x={goCursor.x} y={cursorTop} width={goCursor.width} height={cursorHeight} fill={colors.amber} />
+            </Svg>
+          </Animated.View>
+        </View>
+      )}
       {(goState === 'pending' || charging) && (
         <View style={{ position: 'absolute', left: wordmarkOffset(cursorX ?? glyphCursorX(count), scale),
           top: (cursorTop - viewBox.y) * scale }}>

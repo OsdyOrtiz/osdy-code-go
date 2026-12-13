@@ -73,12 +73,15 @@ const find = (type: string) => root.container.queryAll((node) => node.type === t
 const labels = () => find('Text').map((node) => node.children.join(''));
 const paths = () => find('RNSVGPath').map((node) => node.props.d);
 const introWordmark = () => find('View').find(({ props }) => props.accessibilityLabel === 'Osdy Code Go');
-// The Pulso lockup (design/go-rojo/03-pulso.html) frames Osdy Code Go in one viewBox: -47 45 1453 229.
+// The Pulso lockup (design/go-rojo/03-pulso.html) frames Osdy Code Go_ in one 1453 x 229 viewBox from y 45. Its ink runs
+// from the first O (14 + 8.035156) to the Go underscore's end (1347 + 52 = 1399); minX leaves equal margins around it.
+const lockupMinX = (22.035156 + 1399 - 1453) / 2;
+const isLockupX = (x: number) => Math.abs(x - lockupMinX) < 1e-6;
 const lockupSvgs = () => find('RNSVGSvgViewAndroid').filter(({ props }) =>
-  props.minX === -47 && props.minY === 45 && props.vbWidth === 1453 && props.vbHeight === 229);
+  isLockupX(props.minX) && props.minY === 45 && props.vbWidth === 1453 && props.vbHeight === 229);
 const baseWordmark = () => lockupSvgs()[0];
 const lockupSvg = () => introWordmark()?.queryAll(({ type, props }) =>
-  type === 'RNSVGSvgViewAndroid' && props.minX === -47 && props.vbWidth === 1453)[0] ?? baseWordmark();
+  type === 'RNSVGSvgViewAndroid' && isLockupX(props.minX) && props.vbWidth === 1453)[0] ?? baseWordmark();
 const amber = processColor('#e0af68');
 const cyan = processColor('#74cbfd');
 const glyphInk = ['#7aa2f7', '#bb9af7', '#e0af68'].map(processColor);
@@ -103,17 +106,29 @@ const expectNoGoExtras = () => {
 // The amber underscore is the only Rect of its size inside a lockup.
 const lockupCursors = (scope = introWordmark()) => scope?.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && props.width === 98 && props.height === 17.45) ?? [];
-// After Go settles, the intro holds a shorter steady amber underscore after the o, inside the -47..1406 viewBox.
+// After Go settles, every lockup holds a shorter amber underscore after the o, inside the lockup viewBox.
 const goCursors = (scope = introWordmark()) => scope?.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && props.x === 1347) ?? [];
-const expectGoCursor = () => {
-  const cursors = goCursors();
+const goCursorFrame = (scope = introWordmark()) => {
+  let node = goCursors(scope)[0]?.parent;
+  while (node && node.type !== 'AnimatedView') node = node.parent;
+  return node;
+};
+// The blink is the shared cursor phase interpolation; a steady underscore has a plain opacity of 1.
+const goCursorOpacity = (scope = introWordmark()) => StyleSheet.flatten(goCursorFrame(scope)?.props.style)?.opacity;
+const goCursorBlinks = (scope = introWordmark()) => typeof goCursorOpacity(scope) === 'object';
+const expectGoCursor = (scope = introWordmark()) => {
+  const cursors = goCursors(scope);
   expect(cursors).toHaveLength(1);
   expect(cursors[0].props).toMatchObject({ x: 1347, y: 224.7, width: 52, height: 17.45 });
   expect(cursors[0].props.fill.payload).toBe(amber);
-  expect(cursors[0].props.x + cursors[0].props.width).toBeLessThanOrEqual(1406);
-  expect(lockupSvg()?.queryAll((node) => node === cursors[0])).toHaveLength(1);
-  expect(lockupCursors()).toHaveLength(0);
+  expect(cursors[0].props.x + cursors[0].props.width).toBeLessThanOrEqual(lockupMinX + 1453);
+  const lockup = scope!.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && isLockupX(props.minX))[0];
+  const scale = lockup.props.bbWidth / 1453;
+  expect(StyleSheet.flatten(goCursorFrame(scope)!.parent!.props.style)).toMatchObject({
+    position: 'absolute', left: (1347 - lockupMinX) * scale, top: (224.7 - 45) * scale,
+  });
+  expect(lockupCursors(scope)).toHaveLength(0);
 };
 const fg = processColor('#c0caf5');
 const taglineInks = () => [...find('Text'), ...find('AnimatedText')].filter(({ children }) => {
@@ -524,37 +539,52 @@ test('S1: reduced motion shows the static final lockup with amber Go, its steady
   expect(introGlyphs().slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
   expect(lockupCursors()).toHaveLength(0);
   expectGoCursor();
+  expect(goCursorOpacity()).toBe(1);
   expectNoGoExtras();
   expect(Animated.timing).not.toHaveBeenCalled();
 });
 
-test('the intro shows a steady amber underscore after Go only once Go settles, and keeps it', () => {
+test('S7: the intro shows a blinking amber underscore after Go once Go settles, and keeps blinking while waiting', () => {
+  const keys = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'key').length;
   openIntro();
   layout();
   advance(1600);
   advance(1599);
   expect(goCursors()).toHaveLength(0);
+  const loops = jest.mocked(Animated.loop).mock.calls.length;
   advance(1);
   expectGoCursor();
+  expect(goCursorBlinks()).toBe(true);
+  expect(jest.mocked(Animated.loop).mock.calls.length).toBe(loops + 1);
+  expect(jest.mocked(Animated.timing).mock.calls.at(-1)?.[1]).toMatchObject({ toValue: 1, duration: 530 });
   advance(1400);
   expect(labels()).toContain('Tocá para empezar');
   expectGoCursor();
+  expect(goCursorBlinks()).toBe(true);
   advance(5000);
   expectGoCursor();
+  expect(goCursorBlinks()).toBe(true);
+  // The blink plays no key sound and releases no paws or notes.
+  expect(keys()).toBe(9);
+  expect(particlePixels()).toHaveLength(0);
 });
 
-test('skipping the intro or turning motion off shows the Go underscore in the final lockup', () => {
+test('S7: skipping the intro blinks the Go underscore; turning motion off keeps it steady', () => {
   openIntro();
   layout();
   advance(2000);
   expect(goCursors()).toHaveLength(0);
   press();
   expectGoCursor();
+  expect(goCursorBlinks()).toBe(true);
   act(() => root.unmount());
   root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(Animated.loop).mockClear();
   setBackgroundMotion('off');
   openIntro();
   expectGoCursor();
+  expect(goCursorOpacity()).toBe(1);
+  expect(Animated.loop).not.toHaveBeenCalled();
 });
 
 test('the tagline is fg while Go stays amber, rising and composed', () => {
@@ -620,6 +650,161 @@ test('S5: each touch on the raccoon badge gives badge feedback once, also with r
   expect(touches()).toBe(1);
 });
 
+test('S5: each typed Osdy Code key gives key feedback once with its paws and notes, never for Go, skip, static or banners', () => {
+  const keys = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'key').length;
+  openIntro();
+  layout();
+  let last = 0;
+  for (const [i, at] of [410, 505, 570, 640, 730, 1180, 1285, 1365, 1450].entries()) {
+    advance(at - last - 1);
+    expect(keys()).toBe(i);
+    advance(1);
+    expect(keys()).toBe(i + 1);
+    last = at;
+  }
+  advance(5000);
+  expect(keys()).toBe(9);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(feedback).mockClear();
+  openIntro('en');
+  layout();
+  advance(600);
+  expect(keys()).toBe(3);
+  press();
+  advance(5000);
+  expect(keys()).toBe(3);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(feedback).mockClear();
+  act(() => root.render(<AnimatedBanner width={240} />));
+  advance(5000);
+  openPairingWelcome();
+  advance(5000);
+  expect(keys()).toBe(0);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro();
+  layout();
+  advance(5000);
+  expect(keys()).toBe(0);
+});
+
+// The leftmost x of a path's ink, sampling each cubic segment (the paths use only absolute M, L, C and Z).
+const pathMinX = (d: string) => {
+  const tokens = d.match(/[MLCZ]|-?[\d.]+/g)!;
+  let i = 0;
+  let command = 'M';
+  let x = 0;
+  let min = Infinity;
+  const next = () => Number(tokens[i++]);
+  while (i < tokens.length) {
+    if (/[MLCZ]/.test(tokens[i])) command = tokens[i++];
+    if (command === 'Z') continue;
+    if (command !== 'C') {
+      x = next();
+      next();
+      min = Math.min(min, x);
+      continue;
+    }
+    const [a, b, , c, , end] = [x, next(), next(), next(), next(), next()];
+    next();
+    for (let k = 0; k <= 200; k++) {
+      const u = k / 200;
+      const v = 1 - u;
+      min = Math.min(min, v ** 3 * a + 3 * v * v * u * b + 3 * v * u * u * c + u ** 3 * end);
+    }
+    x = end;
+  }
+  return min;
+};
+// Every svg's viewBox minX inside a scope; the lockup, its typing cursor and its Go underscore must agree on one frame.
+const frameMinXs = (scope: NonNullable<ReturnType<typeof introWordmark>>) => scope.queryAll(({ type, props }) =>
+  type === 'RNSVGSvgViewAndroid' && props.vbWidth === 1453).map(({ props }) => props.minX);
+
+test('S6: every lockup centres Osdy Code Go_ by its ink in one fixed frame, at the same size, in every phase', () => {
+  // Margins inside the lockup viewBox, from the first O's measured leftmost ink to the Go underscore's end.
+  const marginGap = (scope: NonNullable<ReturnType<typeof introWordmark>>) => {
+    const svg = scope.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.vbWidth === 1453)[0];
+    const first = svg.queryAll(({ type, props }) => type === 'RNSVGPath' && glyphInk.includes(props.fill?.payload))[0];
+    const [cursor] = goCursors(scope);
+    const inkLeft = glyphOrigin(first)![0] + pathMinX(first.props.d);
+    const inkRight = cursor.props.x + cursor.props.width;
+    expect(inkLeft).toBeCloseTo(22.035156, 3);
+    expect(inkRight).toBe(1399);
+    return Math.abs((inkLeft - svg.props.minX) - (svg.props.minX + 1453 - inkRight));
+  };
+  const underscoreLeft = (scope = introWordmark()) => StyleSheet.flatten(goCursorFrame(scope)!.parent!.props.style).left;
+  const typingCursorLeft = () => StyleSheet.flatten(lockupCursors()[0]?.parent?.parent?.parent?.parent?.props.style)?.left;
+  const particleOrigins = () => find('RNSVGSvgViewAndroid').flatMap((svg) => {
+    if (svg.parent?.type !== 'AnimatedView' || badgeButton('es')?.queryAll((node) => node === svg).length) return [];
+    if (!svg.queryAll(({ type, props }) => type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length) return [];
+    return [StyleSheet.flatten(svg.parent.props.style).left + svg.props.bbWidth / 2];
+  });
+  const scale = 358 / 1453;
+  const underscoreAt = (1347 - lockupMinX) * scale;
+  const minXs: number[] = [];
+  openIntro();
+  layout();
+  minXs.push(...frameMinXs(introWordmark()!));
+  advance(410);
+  minXs.push(...frameMinXs(introWordmark()!));
+  // The first key's typing cursor and its paws and notes share the lockup frame.
+  expect(typingCursorLeft()).toBeCloseTo((181.19141 - lockupMinX) * scale, 6);
+  expect(particleOrigins()[0]).toBeCloseTo((390 - 358) / 2 + (181.19141 + 49 - lockupMinX) * scale, 6);
+  advance(1190);
+  minXs.push(...frameMinXs(introWordmark()!));
+  advance(1600);
+  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
+  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
+  minXs.push(...frameMinXs(introWordmark()!));
+  advance(1400);
+  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
+  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
+  minXs.push(...frameMinXs(introWordmark()!));
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  openIntro();
+  layout();
+  advance(800);
+  press();
+  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
+  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
+  minXs.push(...frameMinXs(introWordmark()!));
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  act(() => root.render(<AnimatedBanner width={240} />));
+  minXs.push(...frameMinXs(banner()!));
+  advance(880);
+  advance(150);
+  advance(1600);
+  expect(marginGap(banner()!)).toBeLessThan(.001);
+  expect(underscoreLeft(banner())).toBeCloseTo((1347 - lockupMinX) * 240 / 1453, 6);
+  expect(banner()!.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.vbWidth === 1453)[0].props.bbWidth)
+    .toBe(240);
+  minXs.push(...frameMinXs(banner()!));
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro();
+  expect(marginGap(introWordmark()!)).toBeLessThan(.001);
+  expect(underscoreLeft()).toBeCloseTo(underscoreAt, 6);
+  minXs.push(...frameMinXs(introWordmark()!));
+  // Same size as before: the intro lockup still spans 358 of the 390-wide window.
+  expect(lockupSvg()?.props.bbWidth).toBe(358);
+
+  expect(minXs.length).toBeGreaterThan(0);
+  expect(new Set(minXs)).toEqual(new Set([minXs[0]]));
+  expect(minXs[0]).toBeCloseTo(lockupMinX, 6);
+});
+
 test('the tagline rises after the glitch at the artboard times: lines at 3260 and 3380 ms, the heart at 3500 ms', () => {
   openIntro();
   layout();
@@ -643,8 +828,8 @@ test('S3: paw and note particles rise only from the typed Osdy Code letters, nev
   openIntro();
   layout();
   const scale = 358 / 1453;
-  // The G's leftmost ink is at x 1068 + 8 in the lockup viewBox, which starts at -47.
-  const goInkLeft = (390 - 358) / 2 + (1068 + 8 + 47) * scale;
+  // The G's leftmost ink is at x 1068 + 8 in the lockup viewBox, which starts at lockupMinX.
+  const goInkLeft = (390 - 358) / 2 + (1068 + 8 - lockupMinX) * scale;
   // The raccoon's own mouth burst lives inside its badge button and is not a wordmark particle.
   const origins = () => find('RNSVGSvgViewAndroid').flatMap((svg) => {
     if (svg.parent?.type !== 'AnimatedView' || badgeButton('es')?.queryAll((node) => node === svg).length) return [];
@@ -743,7 +928,7 @@ test('the pairing badge orbits, bursts and winks without navigating', () => {
 });
 
 const banner = () => find('View').find(({ props }) => props.testID === 'animated-banner');
-const bannerPaths = () => banner()?.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === -47)[0]
+const bannerPaths = () => banner()?.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && isLockupX(props.minX))[0]
   ?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
 const bannerGlyphs = () => bannerPaths().filter(({ props }) => glyphInk.includes(props.fill?.payload)).length;
 const bannerTraces = () => bannerPaths().filter(({ props }) => props.stroke?.payload === cyan).length;
@@ -756,7 +941,8 @@ test('S2/S5: AnimatedBanner plays the same Pulso lockup and gives pulse feedback
   act(() => root.render(<AnimatedBanner width={240} />));
   expect(banner()?.props.accessibilityLabel).toBe('Osdy Code Go');
   const svg = banner()?.queryAll(({ type }) => type === 'RNSVGSvgViewAndroid')[0];
-  expect(svg?.props).toMatchObject({ bbWidth: 240, minX: -47, minY: 45, vbWidth: 1453, vbHeight: 229 });
+  expect(svg?.props).toMatchObject({ bbWidth: 240, minY: 45, vbWidth: 1453, vbHeight: 229 });
+  expect(svg?.props.minX).toBeCloseTo(lockupMinX, 6);
   advance(880);
   expect(bannerGlyphs()).toBe(8);
   advance(150);
@@ -773,9 +959,12 @@ test('S2/S5: AnimatedBanner plays the same Pulso lockup and gives pulse feedback
   expect(bannerGlyphs()).toBe(10);
   expect(bannerTraces()).toBe(0);
   expect(lockupCursors(banner())).toHaveLength(0);
-  expect(goCursors(banner())).toHaveLength(0);
+  // S7: the underscore is part of every lockup and blinks after Go settles.
+  expectGoCursor(banner());
+  expect(goCursorBlinks(banner())).toBe(true);
   advance(10000);
-  expect(goCursors(banner())).toHaveLength(0);
+  expectGoCursor(banner());
+  expect(goCursorBlinks(banner())).toBe(true);
   expect(pulses()).toBe(1);
   expect(feedback).toHaveBeenCalledTimes(1);
   expect(bannerGlyphs()).toBe(10);
@@ -802,7 +991,7 @@ test('S2: the pairing banner types Osdy Code once and settles into the Pulso loc
 test('S3: the self-typing banner releases paws and notes from each typed Osdy Code letter, never from Go', () => {
   act(() => root.render(<AnimatedBanner width={240} />));
   const scale = 240 / 1453;
-  const goInkLeft = (1068 + 8 + 47) * scale;
+  const goInkLeft = (1068 + 8 - lockupMinX) * scale;
   const origins = () => banner()!.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === 0 &&
     props.vbWidth !== 98).filter((svg) => svg.parent?.type === 'AnimatedView' && svg.queryAll(({ type, props }) =>
     type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length)
@@ -840,7 +1029,8 @@ test('the pairing badge and lockup stay static with reduced motion, without paws
   expect(paths()).not.toContain('M135 219 H155');
   expect(bannerGlyphs()).toBe(10);
   expect(lockupCursors(banner())).toHaveLength(0);
-  expect(goCursors(banner())).toHaveLength(0);
+  expectGoCursor(banner());
+  expect(goCursorOpacity(banner())).toBe(1);
   expect(Animated.loop).not.toHaveBeenCalled();
 });
 
@@ -855,4 +1045,41 @@ test('the raccoon winks when the badge is released, without starting the app', (
   advance(650);
   expect(paths()).not.toContain('M135 219 H155');
   expect(onDone).not.toHaveBeenCalled();
+});
+
+test('S1: each accepted press on skip or Tap to start gives one tap; ignored presses and the badge give none', () => {
+  const taps = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'tap').length;
+  const onDone = openIntro('en');
+  layout();
+  advance(600);
+  expect(taps()).toBe(0);
+  expect(find('Pressable')[0].props.accessibilityLabel).toBe('Skip intro');
+  press();
+  expect(taps()).toBe(1);
+  pressBadge('en');
+  expect(taps()).toBe(1);
+  expect(find('Pressable')[0].props.accessibilityLabel).toBe('Tap to start');
+  press();
+  expect(taps()).toBe(2);
+  // While fading out the press is ignored.
+  press();
+  advance(600);
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(taps()).toBe(2);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(feedback).mockClear();
+  // Before the typography is ready the press does nothing.
+  openIntro('en', false);
+  press();
+  expect(taps()).toBe(0);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  const done = openIntro('en');
+  press();
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(taps()).toBe(1);
 });
