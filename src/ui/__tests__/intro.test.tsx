@@ -79,8 +79,11 @@ const glitchGlyphs = () => wordmarkPaths().filter(({ props }) => glitchInk.inclu
 const cameoArt = raccoon(32);
 const cameoPaths = () => wordmarkPaths().filter(({ props }) => props.d === cameoArt.body || props.d === cameoArt.rim);
 const constellation = () => wordmarkPaths().find(({ props }) => props.testID === 'intro-go-constellation');
+const goShards = () => introWordmark()?.queryAll(({ type, props }) =>
+  typeof type === 'string' && props.testID === 'intro-go-shard') ?? [];
 const expectNoGoExtras = () => {
   expect(glitchGlyphs()).toHaveLength(0);
+  expect(goShards()).toHaveLength(0);
   expect(cameoPaths()).toHaveLength(0);
   expect(constellation()).toBeUndefined();
 };
@@ -256,13 +259,12 @@ test('typing and landing emit SVG paw and note pixels instead of text glyphs', (
   expect(particlePixels()).toHaveLength(0);
 });
 
-test('skipping while the Go constellation floats removes the extras and still completes once', () => {
+test('skipping while the Go shards fly removes the extras and still completes once', () => {
   const onDone = openIntro('en');
   layout();
   advance(1850);
   advance(800);
-  expect(constellation()).toBeDefined();
-  expect(cameoPaths()).toHaveLength(2);
+  expect(goShards().length).toBeGreaterThan(0);
   expect(find('Pressable')[0].props.accessibilityLabel).toBe('Skip intro');
   press();
   expectNoGoExtras();
@@ -391,7 +393,7 @@ test('the intro exposes the lockup as Osdy Code Go to assistive technology', () 
   expect(introWordmark()?.props).toMatchObject({ accessible: true, accessibilityLabel: 'Osdy Code Go' });
 });
 
-test('Osdy Code holds fully typed before Go lands with a separate burst', () => {
+test('Osdy Code holds fully typed before Go lands without a paw burst', () => {
   openIntro();
   layout();
   advance(1449);
@@ -407,7 +409,7 @@ test('Osdy Code holds fully typed before Go lands with a separate burst', () => 
   expect(lockup.slice(0, 8)).toEqual(osdyCode);
   expect(lockup).toHaveLength(10);
   expect(new Set(lockup.slice(8)).size).toBe(2);
-  expect(wordmarkParticles().map(({ props }) => props.fill.payload)).toEqual(expect.arrayContaining(particleInk));
+  expect(wordmarkParticles()).toHaveLength(0);
   advance(2750);
   expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
   expect(wordmarkParticles()).toHaveLength(0);
@@ -429,39 +431,21 @@ test('Go splits into red and cyan copies on impact and then returns to the norma
   expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
 });
 
-test('the backdrop raccoon peeks behind Go after Osdy Code is fully typed and then hides', () => {
-  openIntro();
-  layout();
-  advance(1450);
-  expect(introGlyphs()).toHaveLength(8);
-  expect(cameoPaths()).toHaveLength(0);
-  advance(400);
-  advance(120);
-  expect(cameoPaths().map(({ props }) => props.d)).toEqual([cameoArt.body, cameoArt.rim]);
-  advance(999);
-  expect(cameoPaths()).toHaveLength(2);
-  advance(1);
-  expect(cameoPaths()).toHaveLength(0);
-  expect(introGlyphs()).toHaveLength(10);
-});
-
-test('the existing paws and notes form a small line network after the burst and fade away', () => {
+test('Go slams in with a blast of shards, without the raccoon or the constellation, and they clear', () => {
   openIntro();
   layout();
   advance(1850);
-  const burstPixels = wordmarkParticles().length;
-  expect(burstPixels).toBeGreaterThan(0);
-  expect(constellation()).toBeUndefined();
-  advance(719);
-  expect(constellation()).toBeUndefined();
-  advance(81);
-  const lines = constellation();
-  expect(lines?.props).toMatchObject({ strokeWidth: .75 });
-  expect(lines?.props.d.match(/L/g)).toHaveLength(7);
-  expect(wordmarkParticles()).toHaveLength(burstPixels);
-  advance(500);
+  expect(introGlyphs()).toHaveLength(10);
+  expect(goShards()).toHaveLength(0);
+  advance(120);
+  expect(goShards()).toHaveLength(16);
+  expect(cameoPaths()).toHaveLength(0);
   expect(constellation()).toBeUndefined();
   expect(wordmarkParticles()).toHaveLength(0);
+  advance(779);
+  expect(goShards()).toHaveLength(16);
+  advance(1);
+  expect(goShards()).toHaveLength(0);
   expect(introGlyphs()).toHaveLength(10);
 });
 

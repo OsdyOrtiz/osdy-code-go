@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { Animated } from 'react-native';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Rect } from 'react-native-svg';
 import { timing } from './motion';
 
 // Desktop core/paw.rs and shared/kisses.rs: # is the body, o the darker edge.
@@ -78,44 +78,4 @@ export const BrandParticle = memo(function BrandParticle({ index, x, y, scale, d
   const dy = -((mouth ? 14 : 12) + 12 * noise(index, 2));
   return <Particle index={index} x={x} y={y} scale={scale} age={age} dx={dx} dy={dy}
     opacity={age.interpolate({ inputRange: [0, .7, 1], outputRange: [1, 1, 0] })} />;
-});
-
-export const goBurstLandsAt = 720;
-export const goBurstEndsAt = 1300;
-const burstExtent = 56;
-const burstParticles = Array.from({ length: 8 }, (_, i) => {
-  const index = 20 + i;
-  const angle = (i + .5) * Math.PI / 4;
-  const distance = 32 + 16 * noise(index, 1);
-  return { index, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance };
-});
-// Link adjacent particles at their final endpoints. The lines and particles then drift as one layer.
-const links = burstParticles.map(({ index, dx, dy }, i) =>
-  `${i === 0 ? 'M' : 'L'}${burstExtent + horizontalTravel(index, dx, 1)} ${burstExtent + dy}`).join(' ') + 'Z';
-
-export const GoBurst = memo(function GoBurst({ x, y, scale, progress, connected }: {
-  x: number; y: number; scale: number; progress: Animated.Value; connected: boolean;
-}) {
-  const half = burstExtent * scale;
-  const size = half * 2;
-  const age = progress.interpolate({ inputRange: [0, goBurstLandsAt], outputRange: [0, 1], extrapolate: 'clamp' });
-  return (
-    <Animated.View style={{ position: 'absolute', left: x - half, top: y - half, width: size, height: size,
-      opacity: progress.interpolate({ inputRange: [0, 1050, goBurstEndsAt], outputRange: [1, 1, 0] }),
-      transform: [{ translateY: progress.interpolate({ inputRange: [0, goBurstLandsAt, goBurstEndsAt], outputRange: [0, 0, -5 * scale] }) }],
-    }}>
-      {connected && (
-        <Animated.View style={{ position: 'absolute', left: 0, top: 0,
-          opacity: progress.interpolate({ inputRange: [goBurstLandsAt, 820], outputRange: [0, .65], extrapolate: 'clamp' }),
-        }}>
-          <Svg width={size} height={size} viewBox={`0 0 ${2 * burstExtent} ${2 * burstExtent}`}>
-            <Path testID="intro-go-constellation" d={links} fill="none" stroke="#7dcfff" strokeWidth={.75} />
-          </Svg>
-        </Animated.View>
-      )}
-      {burstParticles.map(({ index, dx, dy }) => (
-        <Particle key={index} index={index} x={half} y={half} scale={scale} age={age} dx={dx} dy={dy} />
-      ))}
-    </Animated.View>
-  );
 });
