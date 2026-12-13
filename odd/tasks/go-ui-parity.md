@@ -14,6 +14,8 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 - S6 — "en el sidemenu derecho, la seccion de tareas y subagentes podriamos dejarlo en uno solo.": the `subagents` and `jobs` tabs of `AgentPanel` become one tab (L2: "Sí, subagentes + jobs"), with both groups inside.
 - S7 — "me gustaria tambien si pudieramos llevarnos la seleccion de osdy pal y colocarlo en ajustes": phone Settings gets a Pal selection (list the desktop's Pals, choose one), applied on the desktop as its own selection does. Needs new protocol methods and desktop handlers.
 - S8 — "no tengo boton para cerrar terminal desde el workspace": each terminal row in `WorkspaceDrawer` (~line 346) gets a close button, like agent sessions have, that sends the existing `term_close` and asks for confirmation first.
+- S9 — "el servidor que me ayuda a levantar las apps en mi celular no me reconoce las que abro en la terminal unicamente me reconoce las que ejecuta el agente": previews (`list_previews`/`open_preview`, desktop `crates/app/src/features/remote/preview.rs`) also list loopback `http` URLs printed by terminal panes of the same workspace, not only the agent's tool output. Doc first (`docs/remote-protocol.md` ### Previews "Which servers"), then desktop; same origin dedupe/16 newest/proxy rules.
+- S10 — "podemos mejorar el ux/ui de la terminal para que se vea mas mas bonita solo a nivel visual": visual-only polish of the terminal screen (`src/screens/TerminalScreen.tsx`, xterm page `src/features/terminal/page.ts`): header, xterm theme/colors/font/padding, extra-key row styling, states. No behavior change (input, resize, attach/reconnect, biometrics stay as they are).
 
 ## Tasks
 
@@ -24,9 +26,11 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 | T3 | S3, S5, S7 | desktop | worker | done | desktop 04570d9d | Protocol doc: `read_file`, Pal list/select, git read + action methods |
 | T4 | S5, S7 | desktop | worker | in progress | — | Rust handlers for `read_file` and Pal list/select |
 | T5 | S3, S4 | desktop | worker | pending | — | Rust handlers for git read (diff, log, refs) and actions |
-| T6 | S5, S7 | app | worker | in progress | — | Types + file viewer + Pal picker in Settings |
-| T7 | S3, S4 | app | worker | pending | — | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
-| T8 | S1–S7 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
+| T6 | S5, S7 | app | worker | done | a3899f3 | Types + file viewer + Pal picker in Settings |
+| T7 | S3, S4 | app | worker | in progress | — | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
+| T9 | S9 | desktop | worker | pending (after T4: shares remote/**) | — | Terminal-printed URLs feed previews |
+| T10 | S10 | app | worker | done | 8f9e9d4 | Terminal visual polish |
+| T8 | S1–S10 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
 
 Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
 - Slice boundary: app d82cf63..73b87d9 (T1, T2, ~828 lines) is the first reviewable slice.
@@ -37,4 +41,6 @@ Risk: item 2 (security — remote file reads and destructive git from the phone)
 - L2 — Decisions: repos "Sí, teléfono + desktop"; git "Paridad total"; destructive actions "Sí, biometría"; right panel "Sí, subagentes + jobs".
 - L4 — "no recuerdo haberte dicho lo de las animaciones pero tenes libre uso a usar las animaciones que quieras para que todo se vea bien"
 - L5 — "no tengo boton para cerrar terminal desde el workspace"
+- L6 — "hay otro detalle, el servidor que me ayuda a levantar las apps en mi celular no me reconoce las que abro en la terminal unicamente me reconoce las que ejecuta el agente". Cause: doc ### Previews says a preview is a loopback URL "the agent's tool output printed"; terminal output is not scanned.
+- L7 — "podemos mejorar el ux/ui de la terminal para que se vea mas mas bonita solo a nivel visual"
 - L3 — Exploration: protocol has git state only (`docs/remote-protocol.md:96–116,484–516`), no file read, Pal read-only (`src/protocol.ts:521`). Desktop git: `crates/app/src/features/git/{changes,ops,refs,log}.rs`, UI `crates/app/src/features/files/changes.rs`; viewer reader `crates/app/src/features/files/viewer.rs:1538`; remote parse `crates/core/src/remote/protocol.rs:562,622`, dispatch `crates/app/src/features/remote/server.rs:1267,1371`, `inventory.rs:940`, folders `remote/folders.rs`; Pal studio `crates/app/src/features/pets/screen.rs`.
