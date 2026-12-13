@@ -16,8 +16,10 @@ export function UsageBar({ percent }: { percent: number }) {
   );
 }
 
-export function ComposerSheet({ title, onClose, closingDisabled, actions, children }: {
+export function ComposerSheet({ title, onClose, closingDisabled, actions, centered, children }: {
   title: string; onClose: () => void; closingDisabled?: boolean;
+  /** Show as a dialog in the middle of the screen instead of a bottom sheet. */
+  centered?: boolean;
   /** Header buttons before Close. */
   actions?: ReactNode;
   children: ReactNode;
@@ -28,10 +30,10 @@ export function ComposerSheet({ title, onClose, closingDisabled, actions, childr
     <Modal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
       onRequestClose={closingDisabled ? () => {} : onClose}>
       <SafeAreaProvider>
-        <SafeAreaView style={[styles.overlay, wide && styles.wideOverlay]} pointerEvents="box-none">
+        <SafeAreaView style={[styles.overlay, wide && styles.wideOverlay, centered && styles.centeredOverlay]} pointerEvents="box-none">
           <Pressable accessible={false} importantForAccessibility="no" disabled={closingDisabled}
             style={StyleSheet.absoluteFill} onPress={onClose} />
-          <Glass accessibilityViewIsModal style={[styles.sheet, wide && styles.wideSheet]}>
+          <Glass accessibilityViewIsModal style={[styles.sheet, wide && styles.wideSheet, centered && styles.centeredSheet]}>
             <View style={styles.header}>
               <Text accessibilityRole="header" style={[styles.heading, styles.title]}>{title}</Text>
               {actions}
@@ -67,6 +69,8 @@ const styles = themedStyles(() => ({
   fill: { height: '100%', backgroundColor: colors.accent },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.44)' },
   wideOverlay: { alignItems: 'flex-end' },
+  centeredOverlay: { justifyContent: 'center', alignItems: 'center', padding: spacing.lg },
+  centeredSheet: { width: '100%', maxWidth: 360, margin: 0 },
   sheet: { backgroundColor: colors.popover, borderRadius: radii.island, borderColor: colors.border,
     padding: spacing.lg, gap: spacing.md, maxHeight: '90%' },
   wideSheet: { width: 360, margin: spacing.xl },

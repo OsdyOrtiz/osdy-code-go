@@ -379,7 +379,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
         })}
       </ScrollView>
       {connected && !closing && addWorkspaceId !== undefined &&
-        <ComposerSheet title={strings.newSession} onClose={() => setAddWorkspaceId(undefined)}>
+        <ComposerSheet centered title={strings.newSession} onClose={() => setAddWorkspaceId(undefined)}>
           <Pressable accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.agent}
             style={({ pressed }) => [styles.addChoice, pressed && styles.choicePressed]} onPress={() => {
               setAddWorkspaceId(undefined);
