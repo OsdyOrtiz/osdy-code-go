@@ -358,8 +358,11 @@ test('the panel combines subagents and jobs under Activity, without session hist
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab')
     .map((node) => node.props.accessibilityLabel)).toEqual([
       'Actividad', 'Carpetas', 'Git', 'Memoria', 'Vistas previas', 'Cuentas', 'Perfiles de modelo',
+      // Activity nests its own subagent and job tabs.
+      'Subagentes · 2', 'Tareas · 1',
     ]);
-  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2', 'Tareas · 1', 'npm test']));
+  expect(texts()).toEqual(expect.arrayContaining([strings.agentPanel, 'Subagentes · 2', 'Tareas · 1']));
+  expect(texts()).not.toContain('npm test');
   expect(texts()).not.toContain(strings.projectFolders);
   expect(texts()).not.toContain('Historial de sesiones');
   expect(texts()).toContain('1:02');
@@ -369,7 +372,9 @@ test('the panel combines subagents and jobs under Activity, without session hist
   expect(texts()).toEqual(expect.arrayContaining(['Último paso', 'Read AgentScreen.tsx']));
 
   press('Volver');
-  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 1', 'npm test']));
+  expect(texts()).toEqual(expect.arrayContaining(['Subagentes · 2', 'Tareas · 1', 'Repository explorer']));
+  press('Tareas · 1');
+  expect(texts()).toContain('npm test');
   press('Carpetas');
   await act(async () => {});
   expect(texts()).toEqual(expect.arrayContaining([strings.projectFolders, 'src']));
@@ -1569,7 +1574,8 @@ test.each([
   press(strings.openAgentPanel);
   const panel = nodes('View').find(({ props }) => props.accessibilityViewIsModal)!;
   const inputRow = nodes('View').find(({ props }) => props.testID === 'composer-input-row')!;
-  const tabs = panel.queryAll(({ props }) => props.accessibilityRole === 'tab');
+  const [strip] = panel.queryAll(({ props }) => props.accessibilityRole === 'tablist');
+  const tabs = strip.queryAll(({ type, props }) => type === 'Pressable' && props.accessibilityRole === 'tab');
   expect(tabs).toHaveLength(7);
   for (const tab of tabs) {
     await act(async () => tab.props.onPress());

@@ -168,22 +168,36 @@ export function ActivityPanel({ activity, loadJobOutput, embedded = false }: {
 }) {
   const copy = activityCopy();
   const [selection, setSelection] = useState<{ group: ActivityGroup; id: string }>();
+  const [tab, setTab] = useState<ActivityGroup>();
   const items: Record<ActivityGroup, ActivityItem[]> = {
     subagents: activity?.subagents.map((item) => ({ ...item, kind: 'subagent' })) ?? [],
     jobs: activity?.jobs.map((item) => ({ ...item, kind: 'job' })) ?? [],
   };
+  // The first activity picks the starting tab: jobs only when there are jobs and no subagents.
+  if (activity && !tab) setTab(!items.subagents.length && items.jobs.length ? 'jobs' : 'subagents');
+  const group = tab ?? 'subagents';
   const item = selection && items[selection.group].find(({ id }) => id === selection.id);
   const content = !activity ? (
     <Text style={styles.meta}>{activity === null ? copy.unavailable : copy.activityLoading}</Text>
   ) : item ? <ActivityDetail item={item} onBack={() => setSelection(undefined)} loadJobOutput={loadJobOutput} /> : (
     <>
       {activity.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
-      {groups.map((group) => (
-        <View key={group} style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>{`${copy.groups[group]} · ${items[group].length}`}</Text>
-          <ActivityRows group={group} items={items[group]} onSelect={(id) => setSelection({ group, id })} />
-        </View>
-      ))}
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        {groups.map((id) => {
+          const label = `${copy.groups[id]} · ${items[id].length}`;
+          const selected = id === group;
+          return (
+            <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }}
+              onPress={() => setTab(id)}
+              style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
+              <Text numberOfLines={1} style={[styles.tabLabel, selected && styles.selectedTabLabel]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.section}>
+        <ActivityRows group={group} items={items[group]} onSelect={(id) => setSelection({ group, id })} />
+      </View>
     </>
   );
   return embedded ? <View style={styles.panelContent}>{content}</View> : (
@@ -201,7 +215,14 @@ const styles = themedStyles(() => ({
   panelContent: { gap: spacing.lg },
   panelPadding: { padding: spacing.lg },
   section: { gap: spacing.xs },
-  sectionTitle: { color: colors.muted, fontSize: typeSize.caption, ...font.semibold, letterSpacing: 0.7 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  tab: {
+    minHeight: 44, minWidth: 44, paddingHorizontal: spacing.md, justifyContent: 'center', alignItems: 'center',
+    borderRadius: radii.pill, borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.well,
+  },
+  selectedTab: { borderColor: colors.accent, backgroundColor: colors.raised },
+  tabLabel: { color: colors.muted, fontSize: typeSize.small, ...font.semibold },
+  selectedTabLabel: { color: colors.fg },
   row: {
     minWidth: 44, minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, gap: spacing.sm,
