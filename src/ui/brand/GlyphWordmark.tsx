@@ -49,6 +49,8 @@ const keyMs = 110;
 // The intro sizes paws and notes at 316/122 for its nominal 400-wide lockup; keep that proportion.
 const particleScale = (width: number) => width * 316 / (400 * 122);
 const pulseCues = [chargeMs, cursorGoneAt, ...[0, 1, 2, 3, 4].map((step) => pulseAt + step * pulseStepMs), settleAt];
+// The stacked intro starts Pulso at 800 ms. Keep its five frames, but cut to Voltaje's drum fill.
+const introCues = [chargeMs, cursorGoneAt, pulseAt, 1222, 1300, 1438, 1513, settleAt];
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 type CursorMode = 'typing' | 'hold';
@@ -69,7 +71,7 @@ const glyph = ({ x, y, d }: { x: number; y: number; d: string }, fill: string) =
 );
 
 /** Runs one Pulso from the underscore charge to the amber settle, with pulse feedback once at the settle. */
-function usePulso(animate: boolean) {
+function usePulso(animate: boolean, schedule: number[]) {
   const [cue, setCue] = useState(0);
   const [charge] = useState(() => new Animated.Value(0));
   const [draw] = useState(() => new Animated.Value(0));
@@ -84,8 +86,8 @@ function usePulso(animate: boolean) {
     });
     charging.start();
     drawing.start();
-    const cues = pulseCues.map((at) => setTimeout(() => {
-      setCue(at);
+    const cues = schedule.map((at, index) => setTimeout(() => {
+      setCue(pulseCues[index]);
       if (at === settleAt) feedback('pulse');
     }, at));
     return () => {
@@ -95,7 +97,7 @@ function usePulso(animate: boolean) {
       // The next run starts from the first cue.
       setCue(0);
     };
-  }, [animate, charge, draw]);
+  }, [animate, charge, draw, schedule]);
   return { cue, charge, draw };
 }
 
@@ -120,7 +122,7 @@ export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go, s
   const count = visibleGlyphs ?? (reduced ? wordmarkGlyphs.length : typed);
   const goState = go ?? (reduced ? 'static' : launched ? 'landing' : 'pending');
   const landing = goState === 'landing' && !reduced;
-  const { cue, charge, draw } = usePulso(landing);
+  const { cue, charge, draw } = usePulso(landing, stacked ? introCues : pulseCues);
   const mode = cursorMode ?? (autonomous && !finished ? 'typing' : 'hold');
   const animateCursor = goState === 'pending' && mode === 'typing' && count === 0;
   const charging = landing && cue < cursorGoneAt;

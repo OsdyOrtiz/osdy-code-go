@@ -268,7 +268,7 @@ test('no sound plays while silent mode cannot be assured; the next moment tries 
   expect(player.play).toHaveBeenCalledTimes(1);
 });
 
-test('the intro music is a mono 16-bit PCM WAV at 22050 Hz lasting exactly the 4.6 s intro', () => {
+test('the intro music is a mono 16-bit PCM WAV at 22050 Hz lasting exactly the 3 s intro', () => {
   const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => WavBytes }>('fs');
   const wav = readFileSync(`${__dirname}/../../../assets/sounds/intro.wav`);
   expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
@@ -278,7 +278,7 @@ test('the intro music is a mono 16-bit PCM WAV at 22050 Hz lasting exactly the 4
   expect(wav.readUInt32LE(24)).toBe(22050);
   expect(wav.readUInt16LE(34)).toBe(16);
   expect(wav.toString('ascii', 36, 40)).toBe('data');
-  expect(wav.readUInt32LE(40) / wav.readUInt32LE(28)).toBe(4.6); // seconds
+  expect(wav.readUInt32LE(40) / wav.readUInt32LE(28)).toBe(3); // seconds
 });
 
 test('with sound off the intro music loads nothing and its cleanup is safe', async () => {

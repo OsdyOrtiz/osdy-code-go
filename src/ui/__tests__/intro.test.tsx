@@ -227,10 +227,10 @@ test('a missing layout event cannot hold the native splash indefinitely', () => 
   expect(onDone).not.toHaveBeenCalled();
 });
 
-test('the intro holds the Spanish finale after 4.6 seconds until tapped', () => {
+test('the intro holds the Spanish finale after 3 seconds until tapped', () => {
   const onDone = openIntro();
   layout();
-  advance(4599);
+  advance(2999);
   expect(labels()).not.toContain('Tocá para empezar');
   advance(1);
   expect(labels()).toEqual(expect.arrayContaining([...tagline, 'Tocá para empezar']));
@@ -254,6 +254,28 @@ test('the sky adds 28 twinkling lights, five glow orbs and 16 petals with only n
     expect(props.stroke.payload).toBe(processColor('#f7768e'));
   }
   expect(Animated.loop).toHaveBeenCalled();
+});
+
+test('Voltaje lights the sky on the guitar bends and kicks the sparks out on drum hits only during playback', () => {
+  openIntro();
+  const clock = () => jest.mocked(Animated.timing).mock.calls.find(([, config]) => config.toValue === 3000);
+  expect(clock()).toBeUndefined();
+  layout();
+  const playback = clock();
+  expect(playback?.[1]).toMatchObject({ duration: 3000, useNativeDriver: true, isInteraction: false });
+  const orb = sky()!.queryAll((node) => node.props.testID === 'intro-sky-orb')[0].parent!;
+  const spark = sky()!.queryAll((node) => node.props.testID === 'intro-sky-spark')[0];
+  const glow = () => StyleSheet.flatten(orb.props.style).opacity;
+  const size = () => StyleSheet.flatten(spark.props.style).transform[0].scale;
+  const sample = (ms: number, value: { __getValue(): number }) => {
+    (playback![0] as Animated.Value).setValue(ms);
+    return value.__getValue();
+  };
+  for (const hit of [596, 1745, 2400]) expect(sample(hit, glow())).toBeGreaterThan(sample(hit - 60, glow()));
+  for (const hit of [300, 900, 1500, 2100, 2400]) expect(sample(hit, size())).toBeGreaterThan(sample(hit - 60, size()));
+  press();
+  expect(glow()).toBe(.15);
+  expect(StyleSheet.flatten(spark.props.style).transform).toBeUndefined();
 });
 
 test('the sky ignores taps and keeps animating until the stage fade unmounts it', () => {
@@ -320,14 +342,14 @@ test('the first tap composes the finale and the second fades for 600 ms before c
 test('typing and landing emit SVG paw and note pixels instead of text glyphs', () => {
   openIntro();
   layout();
-  advance(409);
+  advance(149);
   expect(particlePixels()).toHaveLength(0);
   advance(1);
   expect([...new Set(particleColors())]).toEqual(['#7652a4', '#bb9af7'].map(processColor));
-  advance(320);
+  advance(200);
   expect(particleColors()).toEqual(expect.arrayContaining(particleInk));
   expect(labels().join('')).not.toMatch(/[🐾♪♫]/u);
-  advance(769);
+  advance(349);
   const beforeBurst = particlePixels().length;
   advance(1);
   expect(particlePixels().length).toBeGreaterThan(beforeBurst);
@@ -341,7 +363,7 @@ test('typing and landing emit SVG paw and note pixels instead of text glyphs', (
 test('skipping while the Go trace draws removes the extras and still completes once', () => {
   const onDone = openIntro('en');
   layout();
-  advance(1600);
+  advance(800);
   advance(400);
   expect(goTraces().length).toBeGreaterThan(0);
   expect(find('Pressable')[0].props.accessibilityLabel).toBe('Skip intro');
@@ -396,7 +418,7 @@ test('the heart starts a native heartbeat loop after landing and keeps it throug
   openIntro();
   layout();
   const beatTiming = () => jest.mocked(Animated.timing).mock.calls.findIndex(([, config]) => config.duration === 1200);
-  advance(3949);
+  advance(2849);
   expect(beatTiming()).toBe(-1);
   advance(1);
   const timingIndex = beatTiming();
@@ -407,7 +429,7 @@ test('the heart starts a native heartbeat loop after landing and keeps it throug
   expect(loopIndex).toBeGreaterThanOrEqual(0);
   const loop = jest.mocked(Animated.loop).mock.results[loopIndex].value;
   expect(loop.start).toHaveBeenCalledTimes(1);
-  advance(650);
+  advance(150);
   expect(labels()).toContain('Tocá para empezar');
   advance(2400);
   expect(loop.stop).not.toHaveBeenCalled();
@@ -420,10 +442,10 @@ test('the comet stays mounted from the first frame through the finale with a lan
   openIntro();
   expect(cometCore()).toBeDefined();
   layout();
-  advance(1450);
+  advance(650);
   expect(cometCore()).toBeDefined();
   expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 900, useNativeDriver: true }));
-  advance(3150);
+  advance(2350);
   expect(labels()).toContain('Tocá para empezar');
   expect(cometCore()).toBeDefined();
 });
@@ -472,15 +494,15 @@ test('the intro exposes the lockup as Osdy Code Go to assistive technology', () 
   expect(introWordmark()?.props).toMatchObject({ accessible: true, accessibilityLabel: 'Osdy Code Go' });
 });
 
-// design/go-rojo/03-pulso.html, in intro time: the underscore charges at 1600, the trace hands off at 1720,
-// draws G from 1810, the glitch pulses from 2780 for 420 ms and Go settles amber at 3200.
+// design/go-rojo/03-pulso.html, in intro time: the underscore charges at 800, the trace hands off at 920,
+// draws G from 1010, the glitch pulses from 1980 for 420 ms and Go settles amber at 2400.
 const gContour = 'M76 4 C34 4 8 -20 8 -57 C8 -104 43 -142 93 -142 C117 -142 137 -135 147 -122 L123 -101 C116 -109 106 -114 92 -114 C63 -114 43 -90 43 -61 C43 -39 57 -25 80 -25 C91 -25 100 -27 108 -31 L113 -54 H83 L88 -80 H149 L136 -13 C118 -2 98 4 76 4 Z';
 const glyphOrigin = (path: { parent: { props: { matrix?: number[] } } | null }) => path.parent?.props.matrix?.slice(4);
 
 test('S1: Osdy Code stays typed while the amber underscore becomes a cyan trace that draws Go at full size', () => {
   openIntro();
   layout();
-  advance(1449);
+  advance(649);
   expect(introGlyphs()).toHaveLength(7);
   advance(1);
   const osdyCode = introGlyphs().map(({ props }) => props.d);
@@ -513,7 +535,7 @@ test('S1: Osdy Code stays typed while the amber underscore becomes a cyan trace 
 test('S1: Go glitches in horizontal slices with abrupt opposing offsets for 420 ms, then settles amber', () => {
   openIntro();
   layout();
-  advance(1600);
+  advance(800);
   advance(1179);
   const osdyCode = introGlyphs().map(({ props }) => props.d);
   expect(osdyCode).toHaveLength(8);
@@ -529,9 +551,11 @@ test('S1: Go glitches in horizontal slices with abrupt opposing offsets for 420 
     { y: 68, height: 42, ink: cyan }, { y: 110, height: 48, ink: processColor('#bb9af7') }, { y: 158, height: 56, ink: cyan },
   ]);
   const steps = [[-49, 65, -54], [42, -51, 37], [-41.65, 55.25, -45.9], [26.46, -32.13, 23.31], [-23.52, 31.2, -25.92]];
-  for (const step of steps) {
+  // Voltaje's kick, snare and two fill hits before the chord at 2400 ms.
+  const cuts = [1980, 2022, 2100, 2238, 2313, 2400];
+  for (const [i, step] of steps.entries()) {
     expect(bands().map(({ shift }) => shift)).toEqual(step);
-    advance(83);
+    advance(cuts[i + 1] - cuts[i] - 1);
     expect(bands().map(({ shift }) => shift)).toEqual(step);
     advance(1);
   }
@@ -557,7 +581,7 @@ test('S1: Pulso has no ring, flare, shards or shake around Go', () => {
   const frame = () => introWordmark()?.queryAll(({ type }) => type === 'View' || type === 'AnimatedView')
     .map(({ props }) => StyleSheet.flatten(props.style) ?? {}) ?? [];
   let now = 0;
-  for (const at of [1600, 1720, 2000, 2780, 2900, 3200]) {
+  for (const at of [800, 920, 1200, 1980, 2100, 2400]) {
     advance(at - now);
     now = at;
     expect(goShards()).toHaveLength(0);
@@ -583,7 +607,7 @@ test('S7: the intro shows a blinking amber underscore after Go once Go settles, 
   const keys = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'key').length;
   openIntro();
   layout();
-  advance(1600);
+  advance(800);
   advance(1599);
   expect(goCursors()).toHaveLength(0);
   const loops = jest.mocked(Animated.loop).mock.calls.length;
@@ -592,7 +616,7 @@ test('S7: the intro shows a blinking amber underscore after Go once Go settles, 
   expect(goCursorBlinks()).toBe(true);
   expect(jest.mocked(Animated.loop).mock.calls.length).toBe(loops + 1);
   expect(jest.mocked(Animated.timing).mock.calls.at(-1)?.[1]).toMatchObject({ toValue: 1, duration: 530 });
-  advance(1400);
+  advance(600);
   expect(labels()).toContain('Tocá para empezar');
   expectGoCursor();
   expect(goCursorBlinks()).toBe(true);
@@ -607,7 +631,7 @@ test('S7: the intro shows a blinking amber underscore after Go once Go settles, 
 test('S7: skipping the intro blinks the Go underscore; turning motion off keeps it steady', () => {
   openIntro();
   layout();
-  advance(2000);
+  advance(1200);
   expect(goCursors()).toHaveLength(0);
   press();
   expectGoCursor();
@@ -625,10 +649,10 @@ test('S7: skipping the intro blinks the Go underscore; turning motion off keeps 
 test('the tagline is fg while Go stays amber, rising and composed', () => {
   openIntro();
   layout();
-  advance(3300);
+  advance(2460);
   expect(taglineInks()).toHaveLength([...tagline.join('')].length);
   expect(new Set(taglineInks())).toEqual(new Set([fg]));
-  advance(1300);
+  advance(540);
   expect(taglineInks()).toHaveLength(2);
   expect(new Set(taglineInks())).toEqual(new Set([fg]));
   expect(introGlyphs().slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
@@ -638,7 +662,7 @@ test('S5: the intro gives pulse feedback once when animated Go settles, never wh
   const pulseCount = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'pulse').length;
   openIntro();
   layout();
-  advance(1600);
+  advance(800);
   advance(1599);
   expect(pulseCount()).toBe(0);
   advance(1);
@@ -651,7 +675,7 @@ test('S5: the intro gives pulse feedback once when animated Go settles, never wh
   jest.mocked(feedback).mockClear();
   openIntro('en');
   layout();
-  advance(1600);
+  advance(800);
   advance(800);
   press();
   advance(5000);
@@ -690,7 +714,7 @@ test('S5: each typed Osdy Code key gives key feedback once with its paws and not
   openIntro();
   layout();
   let last = 0;
-  for (const [i, at] of [410, 505, 570, 640, 730, 1180, 1285, 1365, 1450].entries()) {
+  for (const [i, at] of [150, 200, 250, 300, 350, 500, 550, 600, 650].entries()) {
     advance(at - last - 1);
     expect(keys()).toBe(i);
     advance(1);
@@ -705,7 +729,7 @@ test('S5: each typed Osdy Code key gives key feedback once with its paws and not
   jest.mocked(feedback).mockClear();
   openIntro('en');
   layout();
-  advance(600);
+  advance(275);
   expect(keys()).toBe(3);
   press();
   advance(5000);
@@ -818,13 +842,13 @@ test('S6: the intro stacks Osdy Code over a larger Go_, each line centred by its
   openIntro();
   layout();
   frame();
-  advance(410);
+  advance(150);
   const { minX, vbWidth } = frame();
   const scale = 358 / vbWidth;
   // The first key's typing cursor and its paws and notes share the lockup frame.
   expect(typingCursorLeft()).toBeCloseTo((181.19141 - minX) * scale, 6);
   expect(particleOrigins()[0]).toBeCloseTo((390 - 358) / 2 + (181.19141 + 49 - minX) * scale, 6);
-  advance(1040);
+  advance(500);
   // The last key's typing cursor still fits inside the frame.
   expect(typingCursorLeft()).toBeCloseTo((1021.97984 - minX) * scale, 6);
   expect(typingCursorLeft() + 98 * scale).toBeLessThanOrEqual(358 + 1e-6);
@@ -832,7 +856,7 @@ test('S6: the intro stacks Osdy Code over a larger Go_, each line centred by its
   frame();
   advance(1600);
   expectCentred();
-  advance(1400);
+  advance(600);
   expectCentred();
 
   act(() => root.unmount());
@@ -853,15 +877,15 @@ test('S6: the intro stacks Osdy Code over a larger Go_, each line centred by its
   expect(frames.size).toBe(1);
 });
 
-test('the tagline rises after the glitch at the artboard times: lines at 3260 and 3380 ms, the heart at 3500 ms', () => {
+test('the tagline rises after the glitch with lines at 2430 and 2490 ms, the heart at 2560 ms', () => {
   openIntro();
   layout();
   const calls = jest.mocked(Animated.timing).mock.calls.map(([, config]) => config);
-  const charRises = calls.filter(({ duration }) => duration === 500).map(({ delay }) => delay!);
-  expect(charRises[0]).toBe(3260);
-  expect(charRises[tagline[0].length]).toBe(3380);
-  expect(Math.min(...charRises)).toBe(3260);
-  expect(calls.filter(({ duration }) => duration === 450).map(({ delay }) => delay)).toEqual([3500]);
+  const charRises = calls.filter(({ duration }) => duration === 300).map(({ delay }) => delay!);
+  expect(charRises[0]).toBe(2430);
+  expect(charRises[tagline[0].length]).toBe(2490);
+  expect(Math.min(...charRises)).toBe(2430);
+  expect(calls.filter(({ duration }) => duration === 290).map(({ delay }) => delay)).toEqual([2560]);
 });
 
 test('on a narrow viewport the intro keeps Go on its second line inside the window', () => {
@@ -887,11 +911,11 @@ test('S3: paw and note particles rise only from the typed Osdy Code letters on l
   const ys = new Set<number>();
   let seen = 0;
   let emitted = 0;
-  for (let at = 10; at <= 4600; at += 10) {
+  for (let at = 10; at <= 3000; at += 10) {
     advance(10);
     const live = origins();
     for (const y of live) ys.add(Math.round(y * 1e6) / 1e6);
-    if (at > 1600) expect(live.length).toBeLessThanOrEqual(seen);
+    if (at > 800) expect(live.length).toBeLessThanOrEqual(seen);
     emitted = Math.max(emitted, live.length);
     seen = live.length;
   }
@@ -936,12 +960,12 @@ test('on a 640 x 360 landscape window the centred stage ends above the hint with
   expectIntroGoCursor();
 });
 
-test('S8: intro music starts with the animated intro and stops at 4.6 s, on skip, never with reduced motion', () => {
+test('S8: intro music starts with the animated intro and stops at 3 s, on skip, never with reduced motion', () => {
   openIntro();
   expect(playIntroMusic).not.toHaveBeenCalled();
   layout();
   expect(playIntroMusic).toHaveBeenCalledTimes(1);
-  advance(4599);
+  advance(2999);
   expect(stopMusic).not.toHaveBeenCalled();
   advance(1);
   expect(stopMusic).toHaveBeenCalledTimes(1);
@@ -981,7 +1005,7 @@ test('the wordmark reveals one SVG glyph at each scheduled key except the space'
   const basePathCount = paths().length;
   let glyphs = 0;
   let last = 0;
-  for (const [i, at] of [410, 505, 570, 640, 730, 1180, 1285, 1365, 1450].entries()) {
+  for (const [i, at] of [150, 200, 250, 300, 350, 500, 550, 600, 650].entries()) {
     advance(at - last - 1);
     expect(paths()).toHaveLength(basePathCount + glyphs);
     advance(1);
@@ -1077,8 +1101,16 @@ test('S2/S5: AnimatedBanner plays the same Pulso lockup and gives pulse feedback
   expect(bannerGlyphs()).toBe(8);
   expect(bannerTraces()).toBe(4);
   advance(1060);
-  expect(banner()?.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === 1068)).toHaveLength(3);
-  advance(419);
+  const bands = () => banner()!.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === 1068);
+  expect(bands()).toHaveLength(3);
+  // The autonomous banner keeps its even 84 ms holds, independent of the intro's drum fill.
+  const shift = () => StyleSheet.flatten(bands()[0].parent?.props.style).transform[0].translateX;
+  const first = shift();
+  advance(83);
+  expect(shift()).toBe(first);
+  advance(1);
+  expect(shift()).not.toBe(first);
+  advance(335);
   expect(pulses()).toBe(0);
   advance(1);
   expect(pulses()).toBe(1);

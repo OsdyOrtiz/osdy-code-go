@@ -47,18 +47,17 @@ const fitScale = (height: number) => {
   return badgeSize * scale >= badgeMinTarget ? scale : (room - badgeMinTarget) / (stagePerScale - badgeSize);
 };
 const readinessTimeoutMs = 1000;
-const writeAt = 150;
-const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
+const keyTimes = [150, 200, 250, 300, 350, 500, 550, 600, 650];
 const spaceKey = 4;
 const landedAt = keyTimes[keyTimes.length - 1];
 // Pulso (design/go-rojo/03-pulso.html): the underscore starts charging 150 ms after the last key.
 const goAt = landedAt + 150;
-// After the Pulso settle (3200), as on the artboard: tagline lines at 3260 and 3380, the heart at 3500.
-const taglineAt = 3260;
-const lineStagger = 120;
-const heartAt = 3500;
-const finalAt = 4600;
-const charDelay = 25;
+// Go settles on the final guitar chord at 2400 ms. Finish both lines before the music ends.
+const taglineAt = 2430;
+const lineStagger = 60;
+const heartAt = 2560;
+const finalAt = 3000;
+const charDelay = 10;
 const spring = Easing.bezier(.34, 1.56, .64, 1);
 const decorative = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 const glyphCount = (keys: number) => keys - Number(keys > spaceKey);
@@ -72,7 +71,7 @@ function RiseLine({ text, delay, play, composed, width, fontSize, lineHeight }: 
   useEffect(() => {
     if (!play) return;
     values.forEach((value) => value.setValue(0));
-    const rise = Animated.parallel(values.map((value, i) => timing(value, 1, 500, delay + i * charDelay, spring)));
+    const rise = Animated.parallel(values.map((value, i) => timing(value, 1, 300, delay + i * charDelay, spring)));
     rise.start();
     return () => rise.stop();
   }, [delay, play, values]);
@@ -98,7 +97,7 @@ function PixelHeart({ play, composed, reduced, scale }: { play: boolean; compose
   useEffect(() => {
     if (!play) return;
     drop.setValue(0);
-    const motion = timing(drop, 1, 450, heartAt, spring);
+    const motion = timing(drop, 1, 290, heartAt, spring);
     motion.start(({ finished }) => { if (finished) setLanded(true); });
     return () => {
       motion.stop();
@@ -165,6 +164,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const [keyLandedAt, setKeyLandedAt] = useState(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
+  const [score] = useState(() => new Animated.Value(0));
   const splashHidden = useRef(false);
   const completed = useRef(false);
   const fade = useRef<Animated.CompositeAnimation | null>(null);
@@ -200,9 +200,12 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   useEffect(() => {
     if (!play) return;
     entrance.setValue(0);
-    const appear = timing(entrance, 1, 350, 0, Easing.out(Easing.cubic));
+    const appear = timing(entrance, 1, 150, 0, Easing.out(Easing.cubic));
     appear.start();
+    score.setValue(0);
+    const beats = timing(score, finalAt, finalAt);
     const stopMusic = playIntroMusic();
+    beats.start();
     const timers = [
       ...keyTimes.map((time, i) => setTimeout(() => {
         if (time === landedAt) setKeyLandedAt(Date.now());
@@ -216,11 +219,12 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
     return () => {
       timers.forEach(clearTimeout);
       appear.stop();
+      beats.stop();
       stopMusic();
       // The next play types the wordmark from its first key.
       setStep(0);
     };
-  }, [entrance, play]);
+  }, [entrance, play, score]);
 
   useEffect(() => () => fade.current?.stop(), []);
 
@@ -245,7 +249,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const landed = play && key === keyTimes.length;
   return (
     <Animated.View style={[styles.overlay, { opacity }]} accessibilityViewIsModal>
-      <IntroSky height={height} reduced={reduced} />
+      <IntroSky height={height} reduced={reduced} score={play ? score : undefined} />
       {/* Sibling buttons keep the badge independently reachable and prevent a badge press from starting the app. */}
       <Pressable accessible accessibilityRole="button" accessibilityLabel={composed ? hint : skip}
         onPress={tap} onLayout={() => setLaidOut(true)} style={StyleSheet.absoluteFill} />

@@ -80,11 +80,13 @@ The source defines no shadow tokens; depth comes from layered surface colors and
 
 | Token | Value | Source |
 | --- | --- | --- |
-| `intro.keys` | `260, 355, 420, 490, 580, 1030, 1135, 1215, 1300 ms` (wordmark keystrokes) | `src/ui/Intro.tsx` |
-| `intro.writeAt` | `150 ms` (keys are offsets from here) | `src/ui/Intro.tsx` |
-| `intro.taglineAt` | `2350 ms`, `25 ms` per character, amber | `src/ui/Intro.tsx` |
-| `intro.heartAt` | `3200 ms`, drop `450 ms` | `src/ui/Intro.tsx` |
-| `intro.exit` | waits for a tap; fade `600 ms` | `src/ui/Intro.tsx` |
+| `intro.keys` | `150, 200, 250, 300, 350, 500, 550, 600, 650 ms` from playback start | `src/ui/Intro.tsx` |
+| `intro.goAt` | charge at `800 ms`, settle at `2400 ms` on the last chord | `src/ui/Intro.tsx` |
+| `intro.glitch` | slice changes at `1980, 2022, 2100, 2238, 2313 ms` for Voltaje; banners keep even `84 ms` holds | `src/ui/brand/GlyphWordmark.tsx` |
+| `intro.sky` | guitar glow at `596, 1745, 2400 ms`; spark accents at `300, 900, 1500, 2100, 2400 ms`. Timed to playback, independent of volume. | `src/ui/brand/IntroSky.tsx` |
+| `intro.taglineAt` | `2430/2490 ms`, `10 ms` per character, `300 ms` rise | `src/ui/Intro.tsx` |
+| `intro.heartAt` | `2560 ms`, drop `290 ms` | `src/ui/Intro.tsx` |
+| `intro.exit` | music stops at `3000 ms`; waits for a tap; fade `600 ms` | `src/ui/Intro.tsx` |
 | `intro.hop` | up `180 ms` ease-out cubic, down `270 ms` ease-in cubic | `src/ui/Intro.tsx` |
 | `intro.particles` | `850 ms` ease-out cubic, `80 ms` stagger | `src/ui/Intro.tsx` |
 
