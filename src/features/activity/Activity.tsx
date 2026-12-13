@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { RemoteError } from '../../connection';
 import type { Activity, Job, Results, Subagent } from '../../protocol';
@@ -15,6 +15,8 @@ const groups = ['subagents', 'jobs'] as const;
 type ActivityGroup = (typeof groups)[number];
 type ActivityItem = (Subagent & { kind: 'subagent' }) | (Job & { kind: 'job' });
 export type LoadJobOutput = (jobId: string) => Promise<Results['get_job_output']>;
+/** Reads one subagent's redacted steps; a new function per session, so a session change reads again. */
+export type LoadSubagentActivity = (subagentId: string) => Promise<Results['get_subagent_activity']>;
 
 function title(item: ActivityItem) {
   return item.kind === 'subagent' ? item.name : item.label;
@@ -126,8 +128,67 @@ function JobOutput({ jobId, loadJobOutput }: { jobId: string; loadJobOutput: Loa
     );
 }
 
-function ActivityDetail({ item, onBack, loadJobOutput }: {
-  item: ActivityItem; onBack: () => void; loadJobOutput: LoadJobOutput;
+type StepsState = Results['get_subagent_activity'] | 'stepsLoading' | 'stepsMissing' | 'stepsFailed' |
+  'stepsUnsupported' | 'stepsOutdated';
+
+function stepsError(error: unknown): StepsState {
+  const code = error instanceof RemoteError ? error.code : undefined;
+  return code === 'not_found' ? 'stepsMissing' : code === 'unsupported' ? 'stepsUnsupported'
+    : code === 'unknown_method' ? 'stepsOutdated' : 'stepsFailed';
+}
+
+/**
+ * The opened subagent's step categories and states. Reads on open, then again only when its status or
+ * last step changes (not its elapsed time); changes during a read make one follow-up read, whose answer
+ * replaces the superseded one. Answers after closing or for another session are dropped.
+ */
+function SubagentSteps({ subagent, load }: { subagent: Subagent; load: LoadSubagentActivity }) {
+  const copy = activityCopy();
+  const { id, status, lastStep } = subagent;
+  const [answer, setAnswer] = useState<{ load: LoadSubagentActivity; state: StepsState }>();
+  const read = useRef<() => void>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    let reading = false;
+    let again = false;
+    const next = () => {
+      if (!active) return;
+      if (reading) { again = true; return; }
+      reading = true;
+      again = false;
+      const settle = (state: StepsState) => {
+        reading = false;
+        if (!active) return;
+        if (again) next();
+        else setAnswer({ load, state });
+      };
+      load(id).then(settle, (error: unknown) => settle(stepsError(error)));
+    };
+    read.current = next;
+    return () => { active = false; };
+  }, [id, load]);
+  // status and lastStep are the refresh triggers.
+  useEffect(() => read.current?.(), [id, load, status, lastStep]);
+
+  // An answer read in another session never shows here.
+  const state = answer?.load === load ? answer.state : 'stepsLoading';
+  if (typeof state === 'string') return <Text accessibilityLiveRegion="polite" style={styles.meta}>{copy[state]}</Text>;
+  return (
+    <View style={styles.field}>
+      <Text style={styles.meta}>{copy.steps}</Text>
+      {state.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
+      {state.tools.length === 0 ? <Text style={styles.meta}>{copy.stepsEmpty}</Text> : state.tools.map((tool, index) => (
+        <Text key={index} style={styles.value}>
+          {`${copy.stepKinds[tool.kind]} · ${tool.state === 'error' ? copy.status.failed : copy.status[tool.state]}`}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function ActivityDetail({ item, onBack, loadJobOutput, loadSubagentActivity }: {
+  item: ActivityItem; onBack: () => void; loadJobOutput: LoadJobOutput; loadSubagentActivity: LoadSubagentActivity;
 }) {
   const copy = activityCopy();
   const time = elapsed(item);
@@ -150,6 +211,7 @@ function ActivityDetail({ item, onBack, loadJobOutput }: {
         <>
           {!!item.model && <Field label={copy.model}>{item.model}</Field>}
           {!!item.lastStep && <Field label={copy.lastStep}>{item.lastStep}</Field>}
+          <SubagentSteps key={item.id} subagent={item} load={loadSubagentActivity} />
         </>
       ) : (
         <>
@@ -163,8 +225,9 @@ function ActivityDetail({ item, onBack, loadJobOutput }: {
   );
 }
 
-export function ActivityPanel({ activity, loadJobOutput, embedded = false }: {
-  activity: Activity | null | undefined; loadJobOutput: LoadJobOutput; embedded?: boolean;
+export function ActivityPanel({ activity, loadJobOutput, loadSubagentActivity, embedded = false }: {
+  activity: Activity | null | undefined; loadJobOutput: LoadJobOutput; loadSubagentActivity: LoadSubagentActivity;
+  embedded?: boolean;
 }) {
   const copy = activityCopy();
   const [selection, setSelection] = useState<{ group: ActivityGroup; id: string }>();
@@ -179,7 +242,8 @@ export function ActivityPanel({ activity, loadJobOutput, embedded = false }: {
   const item = selection && items[selection.group].find(({ id }) => id === selection.id);
   const content = !activity ? (
     <Text style={styles.meta}>{activity === null ? copy.unavailable : copy.activityLoading}</Text>
-  ) : item ? <ActivityDetail item={item} onBack={() => setSelection(undefined)} loadJobOutput={loadJobOutput} /> : (
+  ) : item ? <ActivityDetail item={item} onBack={() => setSelection(undefined)}
+    loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} /> : (
     <>
       {activity.truncated && <Text style={styles.meta}>{strings.cut}</Text>}
       <View accessibilityRole="tablist" style={styles.tabs}>

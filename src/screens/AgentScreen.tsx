@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import { watchAgentFeedback } from '../agentFeedback';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import { parseSubagentActivity } from '../features/activity';
 import { accountCopy } from '../features/account/copy';
 import { useAccountActions } from '../features/account/useLiveAccounts';
 import { activityCopy } from '../features/activity/copy';
@@ -162,6 +163,12 @@ export function AgentScreen({
     if (!isJobOutput(result)) throw new RemoteError('bad_response');
     return result;
   }, [agentId, connection, generation]);
+  const loadSubagentActivity = useCallback(async (subagentId: string) => {
+    const result = parseSubagentActivity(
+      await connection.request('get_subagent_activity', { agentId, subagentId }, { generation }), subagentId);
+    if (!result) throw new RemoteError('bad_response');
+    return result;
+  }, [agentId, connection, generation]);
   const listDir = useCallback(async (path: string) => {
     const result = await connection.request('list_dir', { agentId, path }, { generation });
     if (!isDirListing(result)) throw new RemoteError('bad_response');
@@ -272,7 +279,8 @@ export function AgentScreen({
   };
   const account = { accounts: live ? live.accounts ?? null : undefined, actions: accountActions,
     notice: !available ? notice : problem === 'subscribeFailed' ? accountCopy().loadFailed : undefined };
-  const panelProps = { agentId, connection, generation, status, account, activity, git, listDir, loadJobOutput, reducedMotion };
+  const panelProps = { agentId, connection, generation, epoch: live?.epoch, status, account, activity, git, listDir, loadJobOutput,
+    loadSubagentActivity, reducedMotion };
   const chatDialog = pendingDialog && <DialogCard
     key={JSON.stringify([generation, pendingDialog.id, pendingDialog.kind,
       pendingDialog.kind === 'editor' && pendingDialog.prefill, pendingDialog.truncated])}

@@ -232,3 +232,92 @@ test.each([
   expect(texts()).not.toContain(strings.cut);
   expect(statusText()).toEqual(['1 en curso', '1']);
 });
+
+const openSubagent = () => {
+  snapshot({ activity: realActivity });
+  openPanel();
+  press('reviewer');
+  expect(socket.sent.slice(2)).toEqual([{ id: '3', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+};
+
+test('opening a subagent reads only its redacted step categories and states', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result: {
+    subagentId: 's1', name: 'secret-tool', output: 'private output',
+    tools: [
+      { kind: 'read', state: 'done', name: 'read_file', args: 'private/argument.txt' },
+      { kind: 'teleport', state: 'running', text: 'internal thought' },
+    ],
+  } }));
+  expect(texts()).toEqual(expect.arrayContaining(['Pasos', 'Lectura · Completado', 'Otro · En ejecución']));
+  for (const hidden of ['secret-tool', 'private output', 'read_file', 'private/argument.txt', 'teleport', 'internal thought']) {
+    expect(texts().some((text) => text.includes(hidden))).toBe(false);
+  }
+});
+
+test('subagent steps re-read on a status or last-step patch, not on elapsed time', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result: { subagentId: 's1', tools: [] } }));
+  expect(texts()).toContain('Sin pasos todavía.');
+  const subagent = realActivity.subagents[0];
+  patch({ activity: { ...realActivity, subagents: [{ ...subagent, elapsedMs: 9000 }, realActivity.subagents[1]] } });
+  expect(socket.sent).toHaveLength(3);
+  patch({ activity: { ...realActivity, subagents: [{ ...subagent, elapsedMs: 9000, lastStep: 'testing' }] } });
+  expect(socket.sent.slice(3)).toEqual([{ id: '4', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  press('Volver');
+  patch({ activity: { ...realActivity, subagents: [{ ...subagent, status: 'done' }] } });
+  expect(socket.sent).toHaveLength(4);
+});
+
+test('an older desktop keeps the subagent row and asks to update for its steps', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', error: { code: 'unknown_method', message: 'Unknown method' } }));
+  expect(texts()).toEqual(expect.arrayContaining([
+    'reviewer', 'Modelo', 'example-model', 'Último paso', 'writing',
+    'Actualiza el escritorio para ver los pasos de este subagente.',
+  ]));
+  expect(texts()).not.toContain('Unknown method');
+});
+
+const tool = { kind: 'read', state: 'done' };
+test.each([
+  ['another subagent', { subagentId: 's2', tools: [tool] }],
+  ['missing tools', { subagentId: 's1' }],
+  ['more than 40 steps', { subagentId: 's1', tools: Array(41).fill(tool) }],
+  ['an unknown state', { subagentId: 's1', tools: [tool, { kind: 'read', state: 'paused' }] }],
+  ['a non-string kind', { subagentId: 's1', tools: [tool, { kind: 7, state: 'done' }] }],
+  ['a non-object step', { subagentId: 's1', tools: [tool, 'read'] }],
+  ['a false truncated', { subagentId: 's1', tools: [tool], truncated: false }],
+  ['a non-object result', ['read']],
+])('a malformed step answer (%s) renders no steps', async (_, result) => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result }));
+  expect(texts()).toContain('No se pudieron cargar los pasos.');
+  expect(texts()).not.toContain('Lectura · Completado');
+  expect(texts()).not.toContain('Cargando pasos…');
+});
+
+test('a new conversation epoch drops the subagent steps already shown and reads them again', async () => {
+  openSubagent();
+  await act(async () => socket.receive({ id: '3', result: { subagentId: 's1', tools: [tool] } }));
+  expect(texts()).toContain('Lectura · Completado');
+  // Same connection, subagent id, status and last step: only the conversation changed.
+  snapshot({ activity: realActivity }, 3);
+  expect(texts()).not.toContain('Lectura · Completado');
+  press('reviewer');
+  expect(socket.sent.slice(3)).toEqual([{ id: '4', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  expect(texts()).toContain('Cargando pasos…');
+  await act(async () => socket.receive({ id: '4', result: { subagentId: 's1', tools: [{ kind: 'edit', state: 'running' }] } }));
+  expect(texts()).toContain('Edición · En ejecución');
+});
+
+test('a step answer requested in an earlier conversation epoch never shows in the new one', async () => {
+  openSubagent();
+  snapshot({ activity: realActivity }, 3);
+  await act(async () => socket.receive({ id: '3', result: { subagentId: 's1', tools: [tool] } }));
+  expect(texts()).not.toContain('Lectura · Completado');
+  press('reviewer');
+  expect(socket.sent.slice(3)).toEqual([{ id: '4', method: 'get_subagent_activity', params: { agentId, subagentId: 's1' } }]);
+  expect(texts()).toContain('Cargando pasos…');
+  expect(texts()).not.toContain('Lectura · Completado');
+});

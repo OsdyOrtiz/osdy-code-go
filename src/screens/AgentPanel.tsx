@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { AccountsSection } from '../features/account';
 import { accountCopy } from '../features/account/copy';
-import { ActivityPanel, type LoadJobOutput } from '../features/activity';
+import { ActivityPanel, type LoadJobOutput, type LoadSubagentActivity } from '../features/activity';
 import { EngramTab, engramCopy } from '../features/engram';
 import { FileViewer } from '../features/files/FileViewer';
 import { GitScreen } from '../features/git/GitScreen';
@@ -46,12 +46,15 @@ const tabs = [
  * `docked`: a column beside the chat, without scrim or slide, that keeps Android Back.
  */
 export function AgentPanel({
-  agentId, connection, generation, status, account, activity, git, listDir, loadJobOutput, onClose, reducedMotion, docked = false,
+  agentId, connection, generation, epoch, status, account, activity, git, listDir, loadJobOutput, loadSubagentActivity, onClose,
+  reducedMotion, docked = false,
 }: {
   agentId: string; connection: Connection; generation: number; status: ConnectionStatus;
   account: ComponentProps<typeof AccountsSection>;
   activity: Activity | null | undefined; git: Git | null | undefined; listDir: ListDir;
-  loadJobOutput: LoadJobOutput;
+  loadJobOutput: LoadJobOutput; loadSubagentActivity: LoadSubagentActivity;
+  /** The live conversation's epoch; a new one resets the activity view and its reads. */
+  epoch: number | undefined;
   onClose: () => void; reducedMotion: boolean; docked?: boolean;
 }) {
   const { closing, requestClose, opacity, translateX } = useOverlayTransition(width, onClose, reducedMotion || docked);
@@ -106,7 +109,8 @@ export function AgentPanel({
         </ScrollView>
       </View>
       <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {tab === 'activity' && <ActivityPanel activity={activity} loadJobOutput={loadJobOutput} embedded />}
+        {tab === 'activity' && <ActivityPanel key={epoch} activity={activity} loadJobOutput={loadJobOutput}
+          loadSubagentActivity={loadSubagentActivity} embedded />}
         {tab === 'folders' && (
           <Section title={strings.projectFolders}>
             <FolderTree key={sessionKey} listDir={listDir} {...session} reducedMotion={reducedMotion} />

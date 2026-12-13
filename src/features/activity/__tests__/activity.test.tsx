@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
+import { RemoteError } from '../../../connection';
 import type { Activity } from '../../../protocol';
-import { setLanguage } from '../../../strings';
+import { setLanguage, strings } from '../../../strings';
 import { ActivityPanel } from '..';
 
 jest.mock('react-native', () => {
@@ -44,12 +45,31 @@ const activity: Activity = {
   todos: [],
 };
 const loadJobOutput = jest.fn().mockResolvedValue({ output: 'output tail' });
+// Pending by default, so detail views that don't check steps never update outside act.
+const loadSubagentActivity = jest.fn();
+beforeEach(() => {
+  loadSubagentActivity.mockReset();
+  loadSubagentActivity.mockReturnValue(new Promise(() => {}));
+});
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+const steps = { subagentId: 'review', tools: [
+  { kind: 'read', state: 'done' }, { kind: 'command', state: 'error' }, { kind: 'other', state: 'running' },
+] } as const;
+const renderWith = (next: Activity, load = loadSubagentActivity) => act(() => root.render(
+  <ActivityPanel activity={next} loadJobOutput={loadJobOutput} loadSubagentActivity={load} />));
+const withReviewer = (fields: Partial<Activity['subagents'][number]>): Activity =>
+  ({ ...activity, subagents: [{ ...activity.subagents[0], ...fields }, activity.subagents[1]] });
 const tabs = () => nodes('Pressable').filter((node) => node.props.accessibilityRole === 'tab');
 const selectedTabs = () => tabs().filter((node) => node.props.accessibilityState?.selected)
   .map((node) => node.props.accessibilityLabel);
 
 test('updates real reported subagent status and elapsed time in the subagents tab', () => {
-  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(labels()).toEqual(expect.arrayContaining([
     'Subagentes · 2', 'reviewer', 'verifier', '1:02', 'En ejecución', 'Completado', '✓',
   ]));
@@ -58,7 +78,7 @@ test('updates real reported subagent status and elapsed time in the subagents ta
   expect(labels()).not.toContain('0:00');
   expect(nodes('mock-spinner')).toHaveLength(1);
   const updated = { ...activity, subagents: [{ ...activity.subagents[0], status: 'done', elapsedMs: 68000 }] };
-  act(() => root.render(<ActivityPanel activity={updated} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={updated} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(labels()).toContain('1:08');
   expect(nodes('mock-spinner')).toHaveLength(0);
   // The job is still running, so its tab still shows its spinner.
@@ -67,7 +87,7 @@ test('updates real reported subagent status and elapsed time in the subagents ta
 });
 
 test('nests subagents and jobs in two accessible, themed tabs with counts, one list at a time', () => {
-  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   const lists = nodes('View').filter((node) => node.props.accessibilityRole === 'tablist');
   expect(lists).toHaveLength(1);
   expect(lists[0].queryAll((node) => node.props.accessibilityRole === 'tab')).toHaveLength(2);
@@ -92,25 +112,25 @@ test('nests subagents and jobs in two accessible, themed tabs with counts, one l
 });
 
 test('starts on jobs when only jobs exist, and keeps the chosen tab as activity changes', () => {
-  act(() => root.render(<ActivityPanel activity={undefined} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={undefined} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(tabs()).toHaveLength(0);
   const jobsOnly = { ...activity, subagents: [] };
-  act(() => root.render(<ActivityPanel activity={jobsOnly} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={jobsOnly} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(selectedTabs()).toEqual(['Tareas · 1']);
   expect(labels()).toContain('test command');
-  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(selectedTabs()).toEqual(['Tareas · 1']);
   expect(labels()).not.toContain('reviewer');
-  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [], subagents: [] }} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [], subagents: [] }} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(selectedTabs()).toEqual(['Tareas · 0']);
   act(() => root.unmount());
   root = createRoot({ textComponentTypes: ['Text'] });
-  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [], subagents: [] }} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [], subagents: [] }} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(selectedTabs()).toEqual(['Subagentes · 0']);
 });
 
 test('opens subagent detail without missing metadata or an invented output feed, then returns to its list', () => {
-  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   press('reviewer');
   expect(labels()).toEqual(expect.arrayContaining(['reviewer', 'Modelo', 'Example', 'Último paso', 'Read file']));
   expect(labels()).not.toContain('Salida');
@@ -127,7 +147,7 @@ test('opens subagent detail without missing metadata or an invented output feed,
 
 test('updates open job detail with reported timestamps and exit code without refetching on a patch', async () => {
   loadJobOutput.mockClear();
-  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   press('Tareas · 1');
   expect(labels()).toEqual(expect.arrayContaining(['test command', 'Tareas · 1']));
   await act(async () => press('test command'));
@@ -139,7 +159,7 @@ test('updates open job detail with reported timestamps and exit code without ref
 
   const updated: Activity = { ...activity,
     jobs: [{ ...activity.jobs[0], status: 'exited', endedAt: 1730000010000, exitCode: 1 }] };
-  act(() => root.render(<ActivityPanel activity={updated} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={updated} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(labels()).toEqual(expect.arrayContaining(['Fin', 'Código de salida', '1', 'Falló', '✕', 'output tail']));
   expect(loadJobOutput.mock.calls).toEqual([['test']]);
   expect(Object.assign({}, ...nodes('Text').find((node) => node.children.join('') === '✕')?.props.style).backgroundColor)
@@ -151,10 +171,10 @@ test('updates open job detail with reported timestamps and exit code without ref
 });
 
 test('distinguishes a supported empty view from an older desktop', () => {
-  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={{ ...activity, jobs: [] }} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   press('Tareas · 0');
   expect(labels()).toEqual(expect.arrayContaining(['Tareas · 0', 'No hay tareas.']));
-  act(() => root.render(<ActivityPanel activity={null} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={null} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(labels()).toContain('Actividad no disponible en este escritorio.');
   expect(labels()).not.toContain('No hay tareas.');
 });
@@ -167,10 +187,126 @@ test('iOS camera permission explains desktop QR pairing in Spanish by default', 
 
 test('uses the app language for English headings and status', () => {
   setLanguage('en');
-  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} />));
+  act(() => root.render(<ActivityPanel activity={activity} loadJobOutput={loadJobOutput} loadSubagentActivity={loadSubagentActivity} />));
   expect(labels()).toEqual(expect.arrayContaining(['Subagents · 2', 'Jobs · 1', 'Running', 'Done']));
   expect(tabs().map((node) => node.props.accessibilityLabel)).toEqual(['Subagents · 2', 'Jobs · 1']);
   press('Jobs · 1');
   expect(labels()).toContain('test command');
   expect(labels()).not.toContain('Simulated');
+});
+
+test('reads an opened subagent\'s redacted steps once and shows them as a localized compact list', async () => {
+  loadJobOutput.mockClear();
+  const read = deferred<unknown>();
+  loadSubagentActivity.mockReturnValueOnce(read.promise);
+  renderWith(activity);
+  expect(loadSubagentActivity).not.toHaveBeenCalled();
+  press('reviewer');
+  expect(loadSubagentActivity.mock.calls).toEqual([['review']]);
+  expect(labels()).toEqual(expect.arrayContaining(['reviewer', 'Modelo', 'Example', 'Cargando pasos…']));
+  await act(async () => read.resolve({ ...steps, truncated: true }));
+  expect(labels()).toEqual(expect.arrayContaining([
+    'Pasos', strings.cut, 'Lectura · Completado', 'Comando · Falló', 'Otro · En ejecución',
+  ]));
+  expect(labels()).not.toContain('Cargando pasos…');
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(1);
+  expect(loadJobOutput).not.toHaveBeenCalled();
+});
+
+test('shows English step labels and an empty step list', async () => {
+  setLanguage('en');
+  loadSubagentActivity.mockResolvedValueOnce(steps).mockResolvedValueOnce({ subagentId: 'verify', tools: [] });
+  renderWith(activity);
+  await act(async () => press('reviewer'));
+  expect(labels()).toEqual(expect.arrayContaining(['Steps', 'Read · Done', 'Command · Failed', 'Other · Running']));
+  press('Back');
+  await act(async () => press('verifier'));
+  expect(labels()).toContain('No steps yet.');
+  expect(labels()).not.toContain('Read · Done');
+});
+
+test('re-reads only when the opened subagent\'s status or last step changes, never on elapsed ticks', async () => {
+  loadSubagentActivity.mockResolvedValue(steps);
+  renderWith(activity);
+  await act(async () => press('reviewer'));
+  await act(async () => renderWith(withReviewer({ elapsedMs: 63000 })));
+  await act(async () => renderWith(withReviewer({ elapsedMs: 64000, model: 'Other' })));
+  // The other subagent's changes don't concern the opened one.
+  await act(async () => renderWith({ ...activity, subagents: [activity.subagents[0], { ...activity.subagents[1], status: 'failed' }] }));
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(1);
+  await act(async () => renderWith(withReviewer({ lastStep: 'Edit file' })));
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(2);
+  await act(async () => renderWith(withReviewer({ lastStep: 'Edit file', status: 'done' })));
+  expect(loadSubagentActivity.mock.calls).toEqual([['review'], ['review'], ['review']]);
+});
+
+test('coalesces changes during a read into one follow-up and never shows the superseded answer', async () => {
+  const first = deferred<unknown>();
+  const second = deferred<unknown>();
+  loadSubagentActivity.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  renderWith(activity);
+  press('reviewer');
+  renderWith(withReviewer({ lastStep: 'Edit file' }));
+  renderWith(withReviewer({ lastStep: 'Run tests', status: 'done' }));
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(1);
+  await act(async () => first.resolve(steps));
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(2);
+  expect(labels()).toContain('Cargando pasos…');
+  expect(labels()).not.toContain('Lectura · Completado');
+  await act(async () => second.resolve({ subagentId: 'review', tools: [{ kind: 'edit', state: 'done' }] }));
+  expect(labels()).toContain('Edición · Completado');
+  expect(labels()).not.toContain('Lectura · Completado');
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(2);
+});
+
+test('stops reading once the detail closes and ignores its late answer', async () => {
+  const read = deferred<unknown>();
+  loadSubagentActivity.mockReturnValueOnce(read.promise);
+  renderWith(activity);
+  press('reviewer');
+  press('Volver');
+  renderWith(withReviewer({ lastStep: 'Edit file', status: 'done' }));
+  await act(async () => read.resolve(steps));
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(1);
+  expect(labels()).not.toContain('Lectura · Completado');
+  press('reviewer');
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(2);
+  expect(labels()).toContain('Cargando pasos…');
+  expect(labels()).not.toContain('Lectura · Completado');
+});
+
+test('a session change drops the previous session\'s steps and answers and reads again', async () => {
+  const late = deferred<unknown>();
+  const next = deferred<unknown>();
+  loadSubagentActivity.mockResolvedValueOnce(steps).mockReturnValueOnce(late.promise);
+  renderWith(activity);
+  await act(async () => press('reviewer'));
+  expect(labels()).toContain('Lectura · Completado');
+  renderWith(withReviewer({ lastStep: 'Edit file' }));
+  const nextSession = jest.fn().mockReturnValueOnce(next.promise);
+  renderWith(withReviewer({ lastStep: 'Edit file' }), nextSession);
+  expect(labels()).toContain('Cargando pasos…');
+  expect(labels()).not.toContain('Lectura · Completado');
+  expect(nextSession.mock.calls).toEqual([['review']]);
+  await act(async () => late.resolve({ subagentId: 'review', tools: [{ kind: 'web', state: 'done' }] }));
+  expect(labels()).not.toContain('Web · Completado');
+  expect(loadSubagentActivity).toHaveBeenCalledTimes(2);
+  await act(async () => next.resolve({ subagentId: 'review', tools: [{ kind: 'search', state: 'running' }] }));
+  expect(labels()).toContain('Búsqueda · En ejecución');
+  expect(nextSession).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['unknown_method', 'Actualiza el escritorio para ver los pasos de este subagente.'],
+  ['unsupported', 'Los pasos no están disponibles en este escritorio.'],
+  ['not_found', 'Este subagente ya no está disponible.'],
+  ['not_ready', 'No se pudieron cargar los pasos.'],
+  ['bad_response', 'No se pudieron cargar los pasos.'],
+])('a %s step read keeps the subagent row and explains the missing steps', async (code, message) => {
+  loadSubagentActivity.mockRejectedValueOnce(new RemoteError(code));
+  renderWith(activity);
+  await act(async () => press('reviewer'));
+  expect(labels()).toEqual(expect.arrayContaining(['reviewer', 'En ejecución', 'Modelo', 'Example', 'Último paso', message]));
+  expect(labels()).not.toContain('Cargando pasos…');
+  expect(labels()).not.toContain('Pasos');
 });

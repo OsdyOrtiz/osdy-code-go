@@ -60,8 +60,8 @@ const renderPanel = (onClose = jest.fn()) => {
   const account = { accounts: { active: 'Work', accounts: [{ name: 'Work', active: true }] },
     actions: { switching: undefined, refreshing: false, error: undefined, switchDialog: false,
       switchTo: jest.fn(), refresh: jest.fn() } };
-  act(() => root.render(<AgentPanel {...scope} status="connected" account={account} activity={activity} git={git}
-    listDir={listDir} loadJobOutput={jest.fn()} onClose={onClose} reducedMotion />));
+  act(() => root.render(<AgentPanel {...scope} epoch={1} status="connected" account={account} activity={activity} git={git}
+    listDir={listDir} loadJobOutput={jest.fn()} loadSubagentActivity={jest.fn()} onClose={onClose} reducedMotion />));
 };
 const nodes = (type: string) => root.container.queryAll((node) => node.type === type);
 const texts = () => nodes('Text').map((node) => node.children.join(''));
