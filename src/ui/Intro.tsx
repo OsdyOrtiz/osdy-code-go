@@ -27,9 +27,12 @@ const writeAt = 150;
 const keyTimes = [260, 355, 420, 490, 580, 1030, 1135, 1215, 1300].map((time) => writeAt + time);
 const spaceKey = 4;
 const landedAt = keyTimes[keyTimes.length - 1];
-const goAt = landedAt + 400;
-const taglineAt = 2350;
-const heartAt = 3200;
+// Pulso (design/go-rojo/03-pulso.html): the underscore starts charging 150 ms after the last key.
+const goAt = landedAt + 150;
+// After the Pulso settle (3200), as on the artboard: tagline lines at 3260 and 3380, the heart at 3500.
+const taglineAt = 3260;
+const lineStagger = 120;
+const heartAt = 3500;
 const finalAt = 4600;
 const charDelay = 25;
 const spring = Easing.bezier(.34, 1.56, .64, 1);
@@ -132,7 +135,6 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   const ready = (laidOut && badgeSettled && fontsLoaded) || readinessTimedOut;
   const [phase, setPhase] = useState<'playing' | 'waiting' | 'done'>('playing');
   const [step, setStep] = useState(0);
-  const [breathe, setBreathe] = useState(false);
   const keyLandedAt = useRef(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const [entrance] = useState(() => new Animated.Value(0));
@@ -171,7 +173,6 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
   useEffect(() => {
     if (!play) return;
     setStep(0);
-    setBreathe(false);
     entrance.setValue(0);
     const appear = timing(entrance, 1, 350, 0, Easing.out(Easing.cubic));
     appear.start();
@@ -181,7 +182,6 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
         setStep(i + 1);
       }, time)),
       setTimeout(() => setStep(keyTimes.length + 1), goAt),
-      setTimeout(() => setBreathe(true), landedAt + 1500),
       setTimeout(() => setPhase('waiting'), finalAt),
     ];
     return () => {
@@ -225,13 +225,13 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
           <View {...decorative}>
             <GlyphWordmark width={wordmarkWidth} visibleGlyphs={glyphCount(key)} cursorX={cursorAt(key)}
               go={finalWordmark ? 'static' : step > keyTimes.length ? 'landing' : 'pending'}
-              cursorMode={reduced ? 'hold' : composed || breathe ? 'breathe' : landed ? 'hold' : 'typing'} />
+              cursorMode={reduced || landed ? 'hold' : 'typing'} />
           </View>
         </View>
         <View pointerEvents="none" {...decorative} style={styles.finale}>
           <View style={styles.tagline}>
             {tagline.map((line, i) => (
-              <RiseLine key={line} text={line} delay={taglineAt + (i ? tagline[0].length * charDelay : 0)}
+              <RiseLine key={line} text={line} delay={taglineAt + i * lineStagger}
                 play={play} composed={composed} width={copyWidth * artScale} fontSize={22 * artScale} lineHeight={27.5 * artScale} />
             ))}
           </View>
@@ -239,7 +239,7 @@ export function Intro({ fontsLoaded, language = 'es', onDone }: {
         </View>
         {!reduced && <View pointerEvents="none" {...decorative} style={StyleSheet.absoluteFill}>
           {play && keyTimes.map((time, i) => {
-            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth, true);
+            const cursor = glyphCursorCenter(cursorAt(i + 1), wordmarkWidth);
             return <BrandParticle key={time} index={i} x={(width - wordmarkWidth) / 2 + cursor.x}
               y={Math.max(badgeMinTarget, logoSize) + wordmarkGap + cursor.y} scale={copyWidth * artScale / 122} delay={time} />;
           })}

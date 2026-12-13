@@ -1,217 +1,178 @@
 import { useEffect, useState } from 'react';
-import { Animated, View } from 'react-native';
-import Svg, { Circle, Defs, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { Animated, Easing, View } from 'react-native';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
+import { feedback } from '../../feedback';
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 import { goGlyphs, wordmarkGlyphs } from './artwork';
+import { BrandParticle } from './BrandParticle';
 import { timing } from './motion';
+import {
+  chargeMs, cursorGoneAt, drawEnd, pulseAt, pulseShift, pulseSlices, pulseSliceWidth, pulseSliceX, pulseStepMs, pulsoInk,
+  settleAt, signalTrack, traces,
+} from './pulso';
 
-const viewBox = { x: 4, y: 45, width: 1130, height: 229 };
+// The Pulso lockup frame (design/go-rojo/03-pulso.html): Osdy Code Go centred on one line.
+const viewBox = { x: -47, y: 45, width: 1453, height: 229 };
 const initialCursor = 14;
 const cursorWidth = 98;
 const cursorHeight = 17.45;
 const cursorTop = 224.7;
-const goX = goGlyphs[0].x;
-const goCursor = 1347;
-const goWidth = goCursor - goX;
-const stampMs = 840;
-const impactAt = 120;
-const glitchEndsAt = impactAt + 250;
-const shardsEndAt = impactAt + 780;
-const shakeFrames = [0, 40, 80, 120, 160, 210, 270];
-const shakeOffsets = [[0, 0], [-7, 4], [6, -5], [-4, 3], [3, -2], [-1, 1], [0, 0]];
-const glitchFrames = [impactAt, 154, 155, 191, 192, 233, 234, 271, 272, 305, 306, glitchEndsAt];
-const glitchOffsets = [-.056, -.056, .037, .037, -.072, -.072, .024, .024, -.034, -.034, -.02, 0];
-const channelColors = ['#ff405d', '#36f7ff'];
-const shardInk = ['#ff405d', '#36f7ff', '#fff0d7'];
-// Pixel shards blown out of the impact, spread around the circle so the blast reads in every direction.
-const shards = Array.from({ length: 16 }, (_, i) => {
-  const jitter = Math.sin(i * 12.9898) * 43758.5453 % 1;
-  const angle = (i / 16) * 2 * Math.PI + jitter * .35;
-  return { angle, reach: .75 + Math.abs(jitter) * .6, size: 5 + (i % 3) * 3, ink: shardInk[i % 3], spin: (i % 2 ? 1 : -1) * (90 + i * 20) };
-});
-type CursorMode = 'typing' | 'hold' | 'breathe' | 'blink';
+// The self-typing banner charges the underscore this long after its last key, like the intro.
+const goDelay = 150;
+const keyMs = 110;
+// The intro sizes paws and notes at 316/122 for its nominal 400-wide lockup; keep that proportion.
+const particleScale = (width: number) => width * 316 / (400 * 122);
+const pulseCues = [chargeMs, cursorGoneAt, ...[0, 1, 2, 3, 4].map((step) => pulseAt + step * pulseStepMs), settleAt];
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+type CursorMode = 'typing' | 'hold';
 type GoState = 'pending' | 'landing' | 'static';
 
-const canvasWidth = (withGo: boolean) => withGo ? goCursor + cursorWidth + 12 - viewBox.x : viewBox.width;
-const wordmarkScale = (width: number, withGo: boolean) => width / canvasWidth(withGo);
-export const wordmarkHeight = (width: number, withGo = false) => viewBox.height * wordmarkScale(width, withGo);
+const wordmarkScale = (width: number) => width / viewBox.width;
+export const wordmarkHeight = (width: number) => viewBox.height * wordmarkScale(width);
 const wordmarkOffset = (x: number, scale: number) => (x - viewBox.x) * scale;
-export const glyphCursorCenter = (x: number, width: number, withGo = false) => {
-  const scale = wordmarkScale(width, withGo);
+export const glyphCursorCenter = (x: number, width: number) => {
+  const scale = wordmarkScale(width);
   return { x: wordmarkOffset(x + cursorWidth / 2, scale), y: (cursorTop + cursorHeight / 2 - viewBox.y) * scale };
 };
 export const glyphCursorX = (count: number) => wordmarkGlyphs[count - 1]?.cursor ?? initialCursor;
 
-function GoStamp({ scale, animate }: { scale: number; animate: boolean }) {
-  const [progress] = useState(() => new Animated.Value(0));
+const glyph = ({ x, y, d }: { x: number; y: number; d: string }, fill: string) => (
+  <G key={x} transform={`translate(${x} ${y})`}><Path d={d} fill={fill} /></G>
+);
+
+/** Runs one Pulso from the underscore charge to the amber settle, with pulse feedback once at the settle. */
+function usePulso(animate: boolean) {
   const [cue, setCue] = useState(0);
+  const [charge] = useState(() => new Animated.Value(0));
+  const [draw] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (!animate) return;
-    progress.setValue(0);
     setCue(0);
-    const landing = timing(progress, shardsEndAt, shardsEndAt);
-    const cues = [impactAt, glitchEndsAt, stampMs, shardsEndAt]
-      .map((at) => setTimeout(() => setCue(at), at));
-    landing.start();
+    charge.setValue(0);
+    draw.setValue(0);
+    const charging = timing(charge, cursorGoneAt, cursorGoneAt);
+    // Dash offsets and the signal position are SVG props, which the native driver cannot animate.
+    const drawing = Animated.timing(draw, {
+      toValue: drawEnd, duration: drawEnd, easing: Easing.linear, useNativeDriver: false, isInteraction: false,
+    });
+    charging.start();
+    drawing.start();
+    const cues = pulseCues.map((at) => setTimeout(() => {
+      setCue(at);
+      if (at === settleAt) feedback('pulse');
+    }, at));
     return () => {
       cues.forEach(clearTimeout);
-      landing.stop();
+      charging.stop();
+      drawing.stop();
     };
-  }, [animate, progress]);
-
-  const width = goWidth * scale;
-  const height = viewBox.height * scale;
-  const impact = animate && cue < stampMs;
-  const glitch = animate && cue >= impactAt && cue < glitchEndsAt;
-  const blast = animate && cue >= impactAt && cue < shardsEndAt;
-  const track = (inputRange: number[], outputRange: number[]) =>
-    progress.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
-  const center = { x: width / 2, y: (139 - viewBox.y) * scale };
-  const diameter = width * .88;
-  const halo = { position: 'absolute', left: center.x - diameter / 2, top: center.y - diameter / 2,
-    width: diameter, height: diameter, borderRadius: diameter / 2 } as const;
-  const ring = (color: string, delay: number, reach: number) => (
-    <Animated.View key={color} style={[halo, { borderColor: color, borderWidth: 2,
-      opacity: track([impactAt + delay, impactAt + delay + 60, impactAt + delay + 520], [0, .9, 0]),
-      transform: [{ scale: track([impactAt + delay, impactAt + delay + 520], [.4, reach]) }],
-    }]} />
-  );
-  const glyphs = (ink?: string) => (
-    <Svg width={width} height={height} viewBox={`${goX} ${viewBox.y} ${goWidth} ${viewBox.height}`}>
-      {goGlyphs.map(({ x, y, fill, d }) => (
-        <G key={x} transform={`translate(${x} ${y})`}><Path d={d} fill={ink ?? fill} /></G>
-      ))}
-    </Svg>
-  );
-
-  return (
-    <View style={{ position: 'absolute', left: wordmarkOffset(goX, scale), top: 0, width, height }}>
-      {impact && <>
-        <Animated.View style={[halo, {
-          opacity: track([0, impactAt, impactAt + 60, impactAt + 420, stampMs], [0, 0, 1, .2, 0]),
-          transform: [{ scale: track([impactAt, impactAt + 80, stampMs], [.6, 1.9, 2.4]) }],
-        }]}>
-          <Svg width={diameter} height={diameter} viewBox="0 0 100 100">
-            <Defs><RadialGradient id="intro-go-flare">
-              <Stop offset={0} stopColor="#fff0d7" stopOpacity={.85} />
-              <Stop offset="46%" stopColor="#f7768e" stopOpacity={.54} />
-              <Stop offset={1} stopColor="#7dcfff" stopOpacity={0} />
-            </RadialGradient></Defs>
-            <Circle cx={50} cy={50} r={50} fill="url(#intro-go-flare)" />
-          </Svg>
-        </Animated.View>
-        {ring(channelColors[0], 0, 2.6)}
-        {ring(channelColors[1], 110, 3.2)}
-      </>}
-      {blast && shards.map(({ angle, reach, size, ink, spin }, i) => {
-        const distance = diameter * reach;
-        const side = size * scale * 4;
-        return (
-          <Animated.View key={i} testID="intro-go-shard" style={{ position: 'absolute', backgroundColor: ink,
-            left: center.x - side / 2, top: center.y - side / 2, width: side, height: side,
-            opacity: track([impactAt, impactAt + 30, shardsEndAt], [0, 1, 0]),
-            transform: [
-              { translateX: track([impactAt, impactAt + 260, shardsEndAt], [0, Math.cos(angle) * distance * .8, Math.cos(angle) * distance]) },
-              { translateY: track([impactAt, impactAt + 260, shardsEndAt], [0, Math.sin(angle) * distance * .8, Math.sin(angle) * distance + distance * .25]) },
-              { rotate: progress.interpolate({ inputRange: [impactAt, shardsEndAt], outputRange: ['0deg', `${spin}deg`], extrapolate: 'clamp' }) },
-              { scale: track([impactAt, shardsEndAt], [1, .3]) },
-            ],
-          }} />
-        );
-      })}
-      <Animated.View style={impact ? {
-        opacity: track([0, impactAt * .5, impactAt], [0, .6, 1]),
-        transform: [
-          { translateY: track([0, impactAt * .5, impactAt, impactAt + 90, impactAt + 200, stampMs],
-            [-width * 1.1, -width * .45, 0, -width * .06, 0, 0]) },
-          { scale: track([0, impactAt * .5, impactAt, impactAt + 70, impactAt + 160, impactAt + 260, stampMs],
-            [3.4, 2, 1, 1.28, .92, 1.03, 1]) },
-        ],
-      } : undefined}>
-        {glitch && channelColors.map((ink, i) => (
-          <Animated.View key={ink} style={{ position: 'absolute', left: 0, top: 0,
-            opacity: track([impactAt, 175, 310, glitchEndsAt], [.9, .8, .58, 0]),
-            transform: [{ translateX: track(glitchFrames, glitchOffsets.map((offset) => offset * width * (i ? -1 : 1))) }],
-          }}>{glyphs(ink)}</Animated.View>
-        ))}
-        {glyphs()}
-      </Animated.View>
-    </View>
-  );
+  }, [animate, charge, draw]);
+  return { cue, charge, draw };
 }
 
+/** The Pulso lockup. Pulse feedback fires once when an animated Go settles, never for the static lockup. */
 export function GlyphWordmark({ width, visibleGlyphs, cursorX, cursorMode, go }: {
   width: number; visibleGlyphs?: number; cursorX?: number; cursorMode?: CursorMode;
-  /** Reserve the wider intro lockup and control its Go reveal. Omit for Osdy Code alone. */
+  /** Controls the Go reveal. Omit to type Osdy Code (with paws and notes) and then play Pulso on its own. */
   go?: GoState;
 }) {
   const reduced = useReducedMotion();
   const [typed, setTyped] = useState(0);
+  const [launched, setLaunched] = useState(false);
   const [phase] = useState(() => new Animated.Value(0));
-  const [shake] = useState(() => new Animated.Value(0));
-  const landing = go === 'landing' && !reduced;
-  useEffect(() => {
-    if (!landing) return;
-    shake.setValue(0);
-    const quake = timing(shake, shakeFrames[shakeFrames.length - 1], shakeFrames[shakeFrames.length - 1], impactAt);
-    quake.start();
-    return () => quake.stop();
-  }, [landing, shake]);
-  const quakeAxis = (axis: 0 | 1) => shake.interpolate({ inputRange: shakeFrames,
-    outputRange: shakeOffsets.map((offset) => offset[axis] * wordmarkScale(width, true) * 4), extrapolate: 'clamp' });
   const autonomous = visibleGlyphs === undefined;
   const finished = typed === wordmarkGlyphs.length;
   const count = visibleGlyphs ?? (reduced ? wordmarkGlyphs.length : typed);
-  const mode = cursorMode ?? (autonomous ? (count === wordmarkGlyphs.length ? 'blink' : 'typing') : 'hold');
-  const breathe = mode === 'breathe';
-  const blink = mode === 'blink';
-  const animateCursor = blink || breathe || (mode === 'typing' && count === 0);
+  const goState = go ?? (reduced ? 'static' : launched ? 'landing' : 'pending');
+  const landing = goState === 'landing' && !reduced;
+  const { cue, charge, draw } = usePulso(landing);
+  const mode = cursorMode ?? (autonomous && !finished ? 'typing' : 'hold');
+  const animateCursor = goState === 'pending' && mode === 'typing' && count === 0;
+  const charging = landing && cue < cursorGoneAt;
+  const drawing = landing && cue >= chargeMs && cue < pulseAt;
+  const pulsing = landing && cue >= pulseAt && cue < settleAt;
+  const settled = goState !== 'pending' && (!landing || cue >= settleAt);
 
   useEffect(() => {
     if (!autonomous || finished || reduced) return;
-    const keys = wordmarkGlyphs.map((_, i) => setTimeout(() => setTyped((count) => Math.max(count, i + 1)), (i + 1) * 110));
+    const keys = wordmarkGlyphs.map((_, i) => setTimeout(() => setTyped((count) => Math.max(count, i + 1)), (i + 1) * keyMs));
     return () => keys.forEach(clearTimeout);
   }, [autonomous, finished, reduced]);
 
   useEffect(() => {
+    if (!autonomous || !finished || reduced || go !== undefined) return;
+    const launch = setTimeout(() => setLaunched(true), goDelay);
+    return () => clearTimeout(launch);
+  }, [autonomous, finished, go, reduced]);
+
+  useEffect(() => {
     if (reduced || !animateCursor) return;
-    const loop = Animated.loop(timing(phase, 1, breathe ? 1400 : blink ? 1060 : 530));
+    const loop = Animated.loop(timing(phase, 1, 530));
     loop.start();
     return () => {
       loop.stop();
       phase.setValue(0);
     };
-  }, [animateCursor, blink, breathe, phase, reduced]);
+  }, [animateCursor, phase, reduced]);
 
-  const opacity = reduced || !animateCursor ? 1 : phase.interpolate(breathe ? {
-    inputRange: [0, .125, .25, .375, .5, .625, .75, .875, 1],
-    outputRange: [1, .876, .575, .274, .15, .274, .575, .876, 1],
-  } : { inputRange: [0, .499, .5, .999, 1], outputRange: [1, 1, 0, 0, 1] });
-  const withGo = go !== undefined;
-  const showGo = withGo && go !== 'pending';
-  const scale = wordmarkScale(width, withGo);
-  const height = wordmarkHeight(width, withGo);
-  const Frame = withGo ? Animated.View : View;
+  const scale = wordmarkScale(width);
+  const height = wordmarkHeight(width);
+  const track = (value: Animated.Value, inputRange: number[], outputRange: number[]) =>
+    value.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+  const cursorStyle = charging ? {
+    opacity: track(charge, [chargeMs, cursorGoneAt], [1, 0]),
+    transform: [{ scaleX: track(charge, [0, chargeMs], [1, .17]) }, { scaleY: track(charge, [0, chargeMs], [1, .95]) }],
+  } : { opacity: reduced || !animateCursor ? 1 : track(phase, [0, .499, .5, .999, 1], [1, 1, 0, 0, 1]) };
+  const cursorArt = (fill: string) => (
+    <Svg width={cursorWidth * scale} height={cursorHeight * scale} viewBox="0 0 98 17.45">
+      <Rect width={cursorWidth} height={cursorHeight} fill={fill} />
+    </Svg>
+  );
 
   return (
-    // Only the intro lockup shakes; Osdy Code alone keeps a plain frame.
-    <Frame accessible={false} style={withGo ? { width, height,
-      transform: [{ translateX: quakeAxis(0) }, { translateY: quakeAxis(1) }] } : { width, height }}>
-      <Svg width={width} height={height} viewBox={`${viewBox.x} ${viewBox.y} ${canvasWidth(withGo)} ${viewBox.height}`}>
-        {wordmarkGlyphs.slice(0, count).map(({ x, y, fill, d }) => (
-          <G key={x} transform={`translate(${x} ${y})`}><Path d={d} fill={fill} /></G>
+    <View accessible={false} style={{ width, height }}>
+      <Svg width={width} height={height} viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}>
+        {wordmarkGlyphs.slice(0, count).map((art) => glyph(art, art.fill))}
+        {settled && goGlyphs.map((art) => glyph(art, art.fill))}
+        {drawing && traces.map(({ kind, at, ms, x, y, d, length }) => kind === 'transfer' ? null : (
+          <G key={at} transform={`translate(${x} ${y})`}>
+            <AnimatedPath d={d} fill="none" stroke={pulsoInk.trace} strokeWidth={kind === 'handoff' ? 4.5 : 5.75}
+              strokeLinecap="round" strokeLinejoin="round" strokeDasharray={[length, length + 2]}
+              strokeDashoffset={track(draw, [at, at + ms], [length + 1, 0])}
+              opacity={kind === 'handoff' ? track(draw, [at, at + 140, at + 400], [.64, .64, 0]) : 1} />
+          </G>
         ))}
+        {drawing && <AnimatedCircle r={8.3} fill={pulsoInk.trace} cx={track(draw, signalTrack.time, signalTrack.x)}
+          cy={track(draw, signalTrack.time, signalTrack.y)}
+          opacity={track(draw, [drawEnd - 1, drawEnd], [1, 0])} />}
       </Svg>
-      {showGo && <GoStamp scale={scale} animate={landing} />}
-      <View style={{ position: 'absolute', left: wordmarkOffset(showGo ? goCursor : cursorX ?? glyphCursorX(count), scale),
-        top: (cursorTop - viewBox.y) * scale }}>
-        <Animated.View style={{ opacity }}>
-          <Svg width={cursorWidth * scale} height={cursorHeight * scale} viewBox="0 0 98 17.45">
-            <Rect width={cursorWidth} height={cursorHeight} fill={colors.amber} />
+      {pulsing && pulseSlices.map((slice) => (
+        <View key={slice.y} style={{ position: 'absolute', left: wordmarkOffset(pulseSliceX, scale), top: (slice.y - viewBox.y) * scale,
+          transform: [{ translateX: pulseShift(slice, (cue - pulseAt) / pulseStepMs) * scale }] }}>
+          <Svg width={pulseSliceWidth * scale} height={slice.height * scale}
+            viewBox={`${pulseSliceX} ${slice.y} ${pulseSliceWidth} ${slice.height}`}>
+            {goGlyphs.map((art) => glyph(art, slice.ink))}
           </Svg>
-        </Animated.View>
-      </View>
-    </Frame>
+        </View>
+      ))}
+      {(goState === 'pending' || charging) && (
+        <View style={{ position: 'absolute', left: wordmarkOffset(cursorX ?? glyphCursorX(count), scale),
+          top: (cursorTop - viewBox.y) * scale }}>
+          <Animated.View style={cursorStyle}>
+            {cursorArt(colors.amber)}
+            {charging && <Animated.View style={{ position: 'absolute', opacity: track(charge, [0, chargeMs], [0, 1]) }}>
+              {cursorArt(pulsoInk.trace)}
+            </Animated.View>}
+          </Animated.View>
+        </View>
+      )}
+      {/* Paws and notes leave each typed Osdy Code letter, as in the intro; Go never emits them. */}
+      {autonomous && !reduced && wordmarkGlyphs.map((_, i) => {
+        const origin = glyphCursorCenter(glyphCursorX(i + 1), width);
+        return <BrandParticle key={i} index={i} x={origin.x} y={origin.y} scale={particleScale(width)} delay={(i + 1) * keyMs} />;
+      })}
+    </View>
   );
 }

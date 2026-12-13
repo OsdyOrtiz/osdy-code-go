@@ -17,7 +17,8 @@ jest.mock('react-native', () => {
       useImperativeHandle(ref, () => ({ scrollTo: mockScrollTo }));
       return createElement('ScrollView', props);
     },
-    Animated: { View: 'AnimatedView', Value: class { setValue() {} } },
+    Animated: { View: 'AnimatedView', Value: class { setValue() {} },
+      createAnimatedComponent: (component: unknown) => component },
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
   };
 });

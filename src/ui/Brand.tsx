@@ -12,9 +12,10 @@ export function AnimatedLogo({ size, interactive = false }: { size: number; inte
   );
 }
 
+/** The Pulso lockup: types Osdy Code, then draws Go. */
 export function AnimatedBanner({ width, heading = false }: { width: number; heading?: boolean }) {
   return (
-    <View testID="animated-banner" accessible accessibilityLabel="Osdy Code" accessibilityRole={heading ? 'header' : undefined}>
+    <View testID="animated-banner" accessible accessibilityLabel="Osdy Code Go" accessibilityRole={heading ? 'header' : undefined}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <GlyphWordmark width={width} />
       </View>

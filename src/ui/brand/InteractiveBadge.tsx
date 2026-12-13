@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Animated, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { feedback } from '../../feedback';
 import { language as appLanguage, type Language } from '../../strings';
 import { useReducedMotion } from '../useReducedMotion';
 import { Badge, badgeLift } from './Badge';
@@ -37,6 +38,7 @@ export function InteractiveBadge({ size, language = appLanguage, artStyle, onLoa
   return (
     <Pressable accessible accessibilityRole="button" accessibilityLabel={badgeLabel[language]} style={styles.button}
       onPress={() => {
+        feedback('badge');
         if (reduced) return;
         const hopTime = landedOn === undefined ? Infinity : Date.now() - landedOn;
         setBurst((previous) => ({ id: (previous?.id ?? 0) + 1, hopTime }));

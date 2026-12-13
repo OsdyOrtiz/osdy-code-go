@@ -2,6 +2,7 @@ import { hideAsync, preventAutoHideAsync } from 'expo-splash-screen';
 import { act } from 'react';
 import { Animated, processColor, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
+import { feedback } from '../../feedback';
 import { DesktopsScreen } from '../../screens/DesktopsScreen';
 import { AnimatedBanner, AnimatedLogo } from '../Brand';
 import { Intro } from '../Intro';
@@ -18,6 +19,7 @@ jest.mock('expo-splash-screen', () => ({
 }));
 jest.unmock('react-native-svg');
 jest.mock('../useReducedMotion', () => ({ useReducedMotion: jest.fn() }));
+jest.mock('../../feedback', () => ({ feedback: jest.fn() }));
 jest.mock('react-native', () => {
   const native = jest.requireActual<typeof import('react-native')>('react-native');
   const { Animated, Easing, StyleSheet } = native;
@@ -51,6 +53,7 @@ beforeEach(() => {
   jest.mocked(Animated.timing).mockClear();
   jest.mocked(Animated.loop).mockReset().mockImplementation(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() }));
   jest.mocked(useReducedMotion).mockReturnValue(false);
+  jest.mocked(feedback).mockClear();
   root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
 });
 afterEach(() => {
@@ -70,23 +73,36 @@ const find = (type: string) => root.container.queryAll((node) => node.type === t
 const labels = () => find('Text').map((node) => node.children.join(''));
 const paths = () => find('RNSVGPath').map((node) => node.props.d);
 const introWordmark = () => find('View').find(({ props }) => props.accessibilityLabel === 'Osdy Code Go');
-const baseWordmark = () => find('RNSVGSvgViewAndroid').find(({ props }) => props.minX === 4 && props.minY === 45);
-const glyphInk = ['#7aa2f7', '#bb9af7', '#f7768e', '#7dcfff'].map(processColor);
-const glitchInk = ['#ff405d', '#36f7ff'].map(processColor);
-const wordmarkPaths = () => (introWordmark() ?? baseWordmark())?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
+// The Pulso lockup (design/go-rojo/03-pulso.html) frames Osdy Code Go in one viewBox: -47 45 1453 229.
+const lockupSvgs = () => find('RNSVGSvgViewAndroid').filter(({ props }) =>
+  props.minX === -47 && props.minY === 45 && props.vbWidth === 1453 && props.vbHeight === 229);
+const baseWordmark = () => lockupSvgs()[0];
+const lockupSvg = () => introWordmark()?.queryAll(({ type, props }) =>
+  type === 'RNSVGSvgViewAndroid' && props.minX === -47 && props.vbWidth === 1453)[0] ?? baseWordmark();
+const amber = processColor('#e0af68');
+const cyan = processColor('#74cbfd');
+const glyphInk = ['#7aa2f7', '#bb9af7', '#e0af68'].map(processColor);
+const wordmarkPaths = () => lockupSvg()?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
 const introGlyphs = () => wordmarkPaths().filter(({ props }) => glyphInk.includes(props.fill?.payload));
-const glitchGlyphs = () => wordmarkPaths().filter(({ props }) => glitchInk.includes(props.fill?.payload));
+const goTraces = () => wordmarkPaths().filter(({ props }) => props.stroke?.payload === cyan);
+const pulseSlices = () => (introWordmark() ?? root.container).queryAll(({ type, props }) =>
+  type === 'RNSVGSvgViewAndroid' && props.minX === 1068 && props.vbHeight < 229);
+const signals = () => (introWordmark() ?? root.container).queryAll(({ type, props }) =>
+  type === 'RNSVGCircle' && props.fill?.payload === cyan);
 const cameoArt = raccoon(32);
 const cameoPaths = () => wordmarkPaths().filter(({ props }) => props.d === cameoArt.body || props.d === cameoArt.rim);
-const constellation = () => wordmarkPaths().find(({ props }) => props.testID === 'intro-go-constellation');
-const goShards = () => introWordmark()?.queryAll(({ type, props }) =>
-  typeof type === 'string' && props.testID === 'intro-go-shard') ?? [];
+const goShards = () => root.container.queryAll(({ type, props }) =>
+  typeof type === 'string' && props.testID === 'intro-go-shard');
 const expectNoGoExtras = () => {
-  expect(glitchGlyphs()).toHaveLength(0);
+  expect(goTraces()).toHaveLength(0);
+  expect(pulseSlices()).toHaveLength(0);
+  expect(signals()).toHaveLength(0);
   expect(goShards()).toHaveLength(0);
   expect(cameoPaths()).toHaveLength(0);
-  expect(constellation()).toBeUndefined();
 };
+// The amber underscore is the only Rect of its size inside a lockup.
+const lockupCursors = (scope = introWordmark()) => scope?.queryAll(({ type, props }) =>
+  type === 'RNSVGRect' && props.width === 98 && props.height === 17.45) ?? [];
 const wordmarkParticles = () => introWordmark()?.queryAll(({ type, props }) =>
   type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)) ?? [];
 const sky = () => root.container.queryAll((node) => node.props.testID === 'intro-sky')[0];
@@ -259,12 +275,12 @@ test('typing and landing emit SVG paw and note pixels instead of text glyphs', (
   expect(particlePixels()).toHaveLength(0);
 });
 
-test('skipping while the Go shards fly removes the extras and still completes once', () => {
+test('skipping while the Go trace draws removes the extras and still completes once', () => {
   const onDone = openIntro('en');
   layout();
-  advance(1850);
-  advance(800);
-  expect(goShards().length).toBeGreaterThan(0);
+  advance(1600);
+  advance(400);
+  expect(goTraces().length).toBeGreaterThan(0);
   expect(find('Pressable')[0].props.accessibilityLabel).toBe('Skip intro');
   press();
   expectNoGoExtras();
@@ -317,7 +333,7 @@ test('the heart starts a native heartbeat loop after landing and keeps it throug
   openIntro();
   layout();
   const beatTiming = () => jest.mocked(Animated.timing).mock.calls.findIndex(([, config]) => config.duration === 1200);
-  advance(3649);
+  advance(3949);
   expect(beatTiming()).toBe(-1);
   advance(1);
   const timingIndex = beatTiming();
@@ -328,7 +344,7 @@ test('the heart starts a native heartbeat loop after landing and keeps it throug
   expect(loopIndex).toBeGreaterThanOrEqual(0);
   const loop = jest.mocked(Animated.loop).mock.results[loopIndex].value;
   expect(loop.start).toHaveBeenCalledTimes(1);
-  advance(950);
+  advance(650);
   expect(labels()).toContain('Tocá para empezar');
   advance(2400);
   expect(loop.stop).not.toHaveBeenCalled();
@@ -393,7 +409,12 @@ test('the intro exposes the lockup as Osdy Code Go to assistive technology', () 
   expect(introWordmark()?.props).toMatchObject({ accessible: true, accessibilityLabel: 'Osdy Code Go' });
 });
 
-test('Osdy Code holds fully typed before Go lands without a paw burst', () => {
+// design/go-rojo/03-pulso.html, in intro time: the underscore charges at 1600, the trace hands off at 1720,
+// draws G from 1810, the glitch pulses from 2780 for 420 ms and Go settles amber at 3200.
+const gContour = 'M76 4 C34 4 8 -20 8 -57 C8 -104 43 -142 93 -142 C117 -142 137 -135 147 -122 L123 -101 C116 -109 106 -114 92 -114 C63 -114 43 -90 43 -61 C43 -39 57 -25 80 -25 C91 -25 100 -27 108 -31 L113 -54 H83 L88 -80 H149 L136 -13 C118 -2 98 4 76 4 Z';
+const glyphOrigin = (path: { parent: { props: { matrix?: number[] } } | null }) => path.parent?.props.matrix?.slice(4);
+
+test('S1: Osdy Code stays typed while the amber underscore becomes a cyan trace that draws Go at full size', () => {
   openIntro();
   layout();
   advance(1449);
@@ -401,52 +422,154 @@ test('Osdy Code holds fully typed before Go lands without a paw burst', () => {
   advance(1);
   const osdyCode = introGlyphs().map(({ props }) => props.d);
   expect(osdyCode).toHaveLength(8);
-  advance(399);
-  expect(introGlyphs()).toHaveLength(8);
+  advance(150);
+  advance(119);
+  expect(introGlyphs().map(({ props }) => props.d)).toEqual(osdyCode);
+  expect(goTraces()).toHaveLength(0);
+  expect(lockupCursors().length).toBeGreaterThan(0);
+  advance(1);
+  // The handoff and the three Go contours mount undrawn; a cyan signal runs ahead of the trace.
+  expect(goTraces()).toHaveLength(4);
+  for (const { props } of goTraces()) expect(props.strokeDashoffset).toBeGreaterThan(0);
+  expect(signals()).toHaveLength(1);
+  advance(100);
+  expect(lockupCursors()).toHaveLength(0);
+  expect(introGlyphs().map(({ props }) => props.d)).toEqual(osdyCode);
+  const g = goTraces().find(({ props }) => props.d === gContour);
+  expect(g?.props).toMatchObject({ strokeWidth: 5.75 });
+  expect(glyphOrigin(g!)).toEqual([1068, 210]);
+  expect(glyphOrigin(introGlyphs()[0])).toEqual([14, 210]);
+  advance(959);
+  expect(introGlyphs().map(({ props }) => props.d)).toEqual(osdyCode);
+  expect(goTraces()).toHaveLength(4);
   expect(wordmarkParticles()).toHaveLength(0);
   advance(1);
-  const lockup = introGlyphs().map(({ props }) => props.d);
-  expect(lockup.slice(0, 8)).toEqual(osdyCode);
-  expect(lockup).toHaveLength(10);
-  expect(new Set(lockup.slice(8)).size).toBe(2);
-  expect(wordmarkParticles()).toHaveLength(0);
-  advance(2750);
-  expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
-  expect(wordmarkParticles()).toHaveLength(0);
+  expect(goTraces()).toHaveLength(0);
 });
 
-test('Go splits into red and cyan copies on impact and then returns to the normal glyphs', () => {
+test('S1: Go glitches in horizontal slices with abrupt opposing offsets for 420 ms, then settles amber', () => {
   openIntro();
   layout();
-  advance(1850);
-  const lockup = introGlyphs().map(({ props }) => props.d);
-  expect(glitchGlyphs()).toHaveLength(0);
-  advance(120);
-  for (const ink of glitchInk) {
-    expect(glitchGlyphs().filter(({ props }) => props.fill.payload === ink).map(({ props }) => props.d))
-      .toEqual(lockup.slice(-2));
+  advance(1600);
+  advance(1179);
+  const osdyCode = introGlyphs().map(({ props }) => props.d);
+  expect(osdyCode).toHaveLength(8);
+  expect(pulseSlices()).toHaveLength(0);
+  advance(1);
+  expect(goTraces()).toHaveLength(0);
+  expect(introGlyphs().map(({ props }) => props.d)).toEqual(osdyCode);
+  const bands = () => pulseSlices().map((slice) => ({
+    y: slice.props.minY, height: slice.props.vbHeight, ink: slice.queryAll(({ type }) => type === 'RNSVGPath')[0].props.fill.payload,
+    shift: Math.round(StyleSheet.flatten(slice.parent?.props.style).transform[0].translateX / slice.props.bbWidth * 280 * 100) / 100,
+  }));
+  expect(bands().map(({ y, height, ink }) => ({ y, height, ink }))).toEqual([
+    { y: 68, height: 42, ink: cyan }, { y: 110, height: 48, ink: processColor('#bb9af7') }, { y: 158, height: 56, ink: cyan },
+  ]);
+  const steps = [[-49, 65, -54], [42, -51, 37], [-41.65, 55.25, -45.9], [26.46, -32.13, 23.31], [-23.52, 31.2, -25.92]];
+  for (const step of steps) {
+    expect(bands().map(({ shift }) => shift)).toEqual(step);
+    advance(83);
+    expect(bands().map(({ shift }) => shift)).toEqual(step);
+    advance(1);
   }
-  advance(250);
-  expect(glitchGlyphs()).toHaveLength(0);
-  expect(introGlyphs().map(({ props }) => props.d)).toEqual(lockup);
+  expect(pulseSlices()).toHaveLength(0);
+  const lockup = introGlyphs();
+  expect(lockup.map(({ props }) => props.d).slice(0, 8)).toEqual(osdyCode);
+  expect(lockup.slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
+  // Same viewBox and baseline as Osdy Code: full size, not a stamp.
+  expect(lockup.map((path) => glyphOrigin(path)?.[1])).toEqual(Array(10).fill(210));
+  expect(lockup.slice(8).map(glyphOrigin)).toEqual([[1068, 210], [1224, 210]]);
+  advance(5000);
+  expect(introGlyphs()).toHaveLength(10);
+  expectNoGoExtras();
 });
 
-test('Go slams in with a blast of shards, without the raccoon or the constellation, and they clear', () => {
+test('S1: Pulso has no ring, flare, shards or shake around Go', () => {
   openIntro();
   layout();
-  advance(1850);
-  expect(introGlyphs()).toHaveLength(10);
-  expect(goShards()).toHaveLength(0);
-  advance(120);
-  expect(goShards()).toHaveLength(16);
-  expect(cameoPaths()).toHaveLength(0);
-  expect(constellation()).toBeUndefined();
-  expect(wordmarkParticles()).toHaveLength(0);
-  advance(779);
-  expect(goShards()).toHaveLength(16);
+  const frame = () => introWordmark()?.queryAll(({ type }) => type === 'View' || type === 'AnimatedView')
+    .map(({ props }) => StyleSheet.flatten(props.style) ?? {}) ?? [];
+  let now = 0;
+  for (const at of [1600, 1720, 2000, 2780, 2900, 3200]) {
+    advance(at - now);
+    now = at;
+    expect(goShards()).toHaveLength(0);
+    expect(introWordmark()?.queryAll(({ type }) => type === 'RNSVGRadialGradient')).toHaveLength(0);
+    expect(frame().some((style) => style.borderWidth || style.borderRadius)).toBe(false);
+    expect(frame().some((style) => style.transform?.some((t: object) => 'translateY' in t || 'scale' in t))).toBe(false);
+  }
+});
+
+test('S1: reduced motion shows the static final lockup with amber Go and no cursor or trace', () => {
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro();
+  layout();
+  expect(introGlyphs().slice(8).map(({ props }) => props.fill.payload)).toEqual([amber, amber]);
+  expect(lockupCursors()).toHaveLength(0);
+  expectNoGoExtras();
+  expect(Animated.timing).not.toHaveBeenCalled();
+});
+
+test('S5: the intro gives pulse feedback once when animated Go settles, never when skipped or static', () => {
+  const pulseCount = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'pulse').length;
+  openIntro();
+  layout();
+  advance(1600);
+  advance(1599);
+  expect(pulseCount()).toBe(0);
   advance(1);
-  expect(goShards()).toHaveLength(0);
-  expect(introGlyphs()).toHaveLength(10);
+  expect(pulseCount()).toBe(1);
+  advance(5000);
+  expect(pulseCount()).toBe(1);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(feedback).mockClear();
+  openIntro('en');
+  layout();
+  advance(1600);
+  advance(800);
+  press();
+  advance(5000);
+  expect(pulseCount()).toBe(0);
+
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro();
+  layout();
+  advance(5000);
+  expect(pulseCount()).toBe(0);
+});
+
+test('S5: each touch on the raccoon badge gives badge feedback once, also with reduced motion', () => {
+  const touches = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'badge').length;
+  openIntro('en');
+  layout();
+  pressBadge('en');
+  expect(touches()).toBe(1);
+  act(() => badgeButton('en')!.props.onPressOut());
+  expect(touches()).toBe(1);
+  pressBadge('en');
+  expect(touches()).toBe(2);
+  act(() => root.unmount());
+  root = createRoot({ textComponentTypes: ['Text', 'AnimatedText'] });
+  jest.mocked(feedback).mockClear();
+  jest.mocked(useReducedMotion).mockReturnValue(true);
+  openIntro('en');
+  pressBadge('en');
+  expect(touches()).toBe(1);
+});
+
+test('the tagline rises after the glitch at the artboard times: lines at 3260 and 3380 ms, the heart at 3500 ms', () => {
+  openIntro();
+  layout();
+  const calls = jest.mocked(Animated.timing).mock.calls.map(([, config]) => config);
+  const charRises = calls.filter(({ duration }) => duration === 500).map(({ delay }) => delay!);
+  expect(charRises[0]).toBe(3260);
+  expect(charRises[tagline[0].length]).toBe(3380);
+  expect(Math.min(...charRises)).toBe(3260);
+  expect(calls.filter(({ duration }) => duration === 450).map(({ delay }) => delay)).toEqual([3500]);
 });
 
 test('the complete lockup reserves a single line inside a narrow viewport', () => {
@@ -454,7 +577,32 @@ test('the complete lockup reserves a single line inside a narrow viewport', () =
   jest.mocked(useReducedMotion).mockReturnValue(true);
   openIntro();
   expect(introGlyphs()).toHaveLength(10);
-  expect(baseWordmark()?.props.bbWidth).toBeLessThanOrEqual(248);
+  expect(lockupSvg()?.props.bbWidth).toBeLessThanOrEqual(248);
+});
+
+test('S3: paw and note particles rise only from the typed Osdy Code letters, never from Go', () => {
+  openIntro();
+  layout();
+  const scale = 358 / 1453;
+  // The G's leftmost ink is at x 1068 + 8 in the lockup viewBox, which starts at -47.
+  const goInkLeft = (390 - 358) / 2 + (1068 + 8 + 47) * scale;
+  // The raccoon's own mouth burst lives inside its badge button and is not a wordmark particle.
+  const origins = () => find('RNSVGSvgViewAndroid').flatMap((svg) => {
+    if (svg.parent?.type !== 'AnimatedView' || badgeButton('es')?.queryAll((node) => node === svg).length) return [];
+    if (!svg.queryAll(({ type, props }) => type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length) return [];
+    return [StyleSheet.flatten(svg.parent.props.style).left + svg.props.bbWidth / 2];
+  });
+  let seen = 0;
+  let emitted = 0;
+  for (let at = 10; at <= 4600; at += 10) {
+    advance(10);
+    const live = origins();
+    for (const x of live) expect(x).toBeLessThan(goInkLeft);
+    if (at > 1600) expect(live.length).toBeLessThanOrEqual(seen);
+    emitted = Math.max(emitted, live.length);
+    seen = live.length;
+  }
+  expect(emitted).toBeGreaterThan(0);
 });
 
 test('the wordmark reveals one SVG glyph at each scheduled key except the space', () => {
@@ -535,55 +683,102 @@ test('the pairing badge orbits, bursts and winks without navigating', () => {
   for (const callback of Object.values(navigation)) expect(callback).not.toHaveBeenCalled();
 });
 
-const pairingCursor = () => find('AnimatedView').find((node) => node.queryAll(({ type, props }) =>
-  type === 'RNSVGRect' && props.width === 98 && props.height === 17.45).length);
-
 const banner = () => find('View').find(({ props }) => props.testID === 'animated-banner');
-const bannerGlyphs = () => banner()?.queryAll(({ type }) => type === 'RNSVGPath').length;
+const bannerPaths = () => banner()?.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === -47)[0]
+  ?.queryAll(({ type }) => type === 'RNSVGPath') ?? [];
+const bannerGlyphs = () => bannerPaths().filter(({ props }) => glyphInk.includes(props.fill?.payload)).length;
+const bannerTraces = () => bannerPaths().filter(({ props }) => props.stroke?.payload === cyan).length;
 
-test('AnimatedBanner keeps the default eight-glyph Osdy Code wordmark', () => {
+// Banner time: Osdy Code types by 880 ms, the underscore charges at 1030, the glitch pulses at 2210 and Go settles at 2630.
+const pulses = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'pulse').length;
+const badgeTouches = () => jest.mocked(feedback).mock.calls.filter(([kind]) => kind === 'badge').length;
+
+test('S2/S5: AnimatedBanner plays the same Pulso lockup and gives pulse feedback once when Go settles', () => {
   act(() => root.render(<AnimatedBanner width={240} />));
-  advance(1200);
-  expect(banner()?.props.accessibilityLabel).toBe('Osdy Code');
-  expect(bannerGlyphs()).toBe(8);
+  expect(banner()?.props.accessibilityLabel).toBe('Osdy Code Go');
   const svg = banner()?.queryAll(({ type }) => type === 'RNSVGSvgViewAndroid')[0];
-  expect(svg?.props).toMatchObject({ bbWidth: 240, vbWidth: 1130 });
+  expect(svg?.props).toMatchObject({ bbWidth: 240, minX: -47, minY: 45, vbWidth: 1453, vbHeight: 229 });
+  advance(880);
+  expect(bannerGlyphs()).toBe(8);
+  advance(150);
+  expect(bannerTraces()).toBe(0);
+  advance(120);
+  expect(bannerGlyphs()).toBe(8);
+  expect(bannerTraces()).toBe(4);
+  advance(1060);
+  expect(banner()?.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === 1068)).toHaveLength(3);
+  advance(419);
+  expect(pulses()).toBe(0);
+  advance(1);
+  expect(pulses()).toBe(1);
+  expect(bannerGlyphs()).toBe(10);
+  expect(bannerTraces()).toBe(0);
+  expect(lockupCursors(banner())).toHaveLength(0);
+  advance(10000);
+  expect(pulses()).toBe(1);
+  expect(feedback).toHaveBeenCalledTimes(1);
+  expect(bannerGlyphs()).toBe(10);
 });
 
-test('the pairing banner types once, then holds the complete glyphs with a blinking cursor', () => {
+test('S2: the pairing banner types Osdy Code once and settles into the Pulso lockup', () => {
   openPairingWelcome();
-  expect(banner()?.props.accessibilityLabel).toBe('Osdy Code');
+  expect(banner()?.props.accessibilityLabel).toBe('Osdy Code Go');
   expect(bannerGlyphs()).toBe(0);
   advance(110);
   expect(bannerGlyphs()).toBe(1);
-  advance(1000);
+  advance(770);
   expect(bannerGlyphs()).toBe(8);
-  const timing = jest.mocked(Animated.timing);
-  const index = timing.mock.calls.findIndex(([, config]) => config.duration === 1060);
-  expect(index).toBeGreaterThanOrEqual(0);
-  const phase = timing.mock.calls[index][0] as Animated.Value;
-  expect(timing.mock.calls[index][1]).toMatchObject({ useNativeDriver: true, isInteraction: false });
-  expect(Animated.loop).toHaveBeenCalledWith(timing.mock.results[index].value);
-  const opacity = pairingCursor()?.props.style.opacity;
-  expect(opacity.__getValue()).toBe(1);
-  act(() => phase.setValue(.5));
-  expect(opacity.__getValue()).toBe(0);
+  advance(150);
+  advance(1599);
+  expect(bannerGlyphs()).toBe(8);
+  advance(1);
+  expect(bannerGlyphs()).toBe(10);
+  expect(lockupCursors(banner())).toHaveLength(0);
   advance(11000);
-  expect(bannerGlyphs()).toBe(8);
+  expect(bannerGlyphs()).toBe(10);
 });
 
-test('the pairing badge and cursor stay static with reduced motion', () => {
+test('S3: the self-typing banner releases paws and notes from each typed Osdy Code letter, never from Go', () => {
+  act(() => root.render(<AnimatedBanner width={240} />));
+  const scale = 240 / 1453;
+  const goInkLeft = (1068 + 8 + 47) * scale;
+  const origins = () => banner()!.queryAll(({ type, props }) => type === 'RNSVGSvgViewAndroid' && props.minX === 0 &&
+    props.vbWidth !== 98).filter((svg) => svg.parent?.type === 'AnimatedView' && svg.queryAll(({ type, props }) =>
+    type === 'RNSVGRect' && particleInk.includes(props.fill?.payload)).length)
+    .map((svg) => StyleSheet.flatten(svg.parent!.props.style).left + svg.props.bbWidth / 2);
+  advance(109);
+  expect(origins()).toHaveLength(0);
+  advance(1);
+  expect(origins()).toHaveLength(1);
+  let emitted = 0;
+  for (let at = 110; at < 2630; at += 10) {
+    advance(10);
+    const live = origins();
+    for (const x of live) expect(x).toBeLessThan(goInkLeft);
+    if (at >= 1030) expect(live.length).toBeLessThanOrEqual(emitted);
+    emitted = live.length;
+  }
+  expect(origins()).toHaveLength(0);
+});
+
+test('the pairing badge and lockup stay static with reduced motion, without paws or pulse feedback', () => {
   jest.mocked(useReducedMotion).mockReturnValue(true);
+  act(() => root.render(<AnimatedBanner width={240} />));
+  expect(bannerGlyphs()).toBe(10);
+  advance(5000);
+  expect(particlePixels()).toHaveLength(0);
+  expect(pulses()).toBe(0);
   openPairingWelcome();
   expect(badgeButton('es')).toBeDefined();
   pressBadge('es');
+  expect(badgeTouches()).toBe(1);
   act(() => badgeButton('es')!.props.onPressOut());
   advance(120);
   expect(particlePixels()).toHaveLength(0);
   expect(cometCore()).toBeUndefined();
   expect(paths()).not.toContain('M135 219 H155');
-  expect(bannerGlyphs()).toBe(8);
-  expect(pairingCursor()?.props.style.opacity).toBe(1);
+  expect(bannerGlyphs()).toBe(10);
+  expect(lockupCursors(banner())).toHaveLength(0);
   expect(Animated.loop).not.toHaveBeenCalled();
 });
 

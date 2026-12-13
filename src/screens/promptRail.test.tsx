@@ -27,6 +27,7 @@ jest.mock('react-native', () => ({
   Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 392 }),
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
+    createAnimatedComponent: (component: unknown) => component,
     timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
     sequence: jest.fn(), loop: () => ({ start: jest.fn(), stop: jest.fn() }) },
   Easing: { sin: jest.fn(), cubic: jest.fn(), inOut: (value: unknown) => value, out: (value: unknown) => value },
