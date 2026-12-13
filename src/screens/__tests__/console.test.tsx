@@ -7,7 +7,7 @@ import { Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type Keybo
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
-import { forgetDesktop, listDesktops, readToken } from '../../desktops';
+import { forgetDesktop, listDesktops, readToken, saveDesktop } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Terminal, Workspace } from '../../protocol';
@@ -28,7 +28,7 @@ jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions
 
 jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
 jest.mock('../../desktops', () => ({
-  listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(),
+  listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(), saveDesktop: jest.fn(),
 }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
@@ -39,9 +39,20 @@ jest.mock('expo-constants', () => ({
 }));
 const expoToken = 'ExponentPushToken[test]';
 const mockGetExpoPushTokenAsync = jest.fn().mockResolvedValue({ data: expoToken });
+const defaultNotificationAction = 'expo.modules.notifications.actions.DEFAULT';
+const notificationResponse = (data: Record<string, unknown>, actionIdentifier = defaultNotificationAction) => ({
+  actionIdentifier, notification: { request: { identifier: 'test-push', content: { data } } },
+});
+const mockGetLastNotificationResponse = jest.fn<ReturnType<typeof notificationResponse> | null, []>();
+const mockClearLastNotificationResponse = jest.fn();
+const mockAddNotificationResponseListener = jest.fn((_listener: (response: ReturnType<typeof notificationResponse>) => void) =>
+  ({ remove: jest.fn() }));
 const mockNotificationModule = jest.fn(() => ({
   setNotificationHandler: jest.fn(),
-  addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+  DEFAULT_ACTION_IDENTIFIER: defaultNotificationAction,
+  addNotificationResponseReceivedListener: mockAddNotificationResponseListener,
+  getLastNotificationResponse: mockGetLastNotificationResponse,
+  clearLastNotificationResponse: mockClearLastNotificationResponse,
   setNotificationChannelAsync: jest.fn().mockResolvedValue(null),
   AndroidImportance: { HIGH: 4 },
   getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
@@ -65,7 +76,7 @@ jest.mock('react-native', () => ({
     return mockReact.createElement('FlatList', props);
   }), Image: 'Image', KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal',
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
-  Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
+  Platform: { OS: 'android', constants: {} }, useWindowDimensions: () => ({ width: mockWidth, height: 800 }),
   PanResponder: { create: (panHandlers: object) => ({ panHandlers }) },
   Animated: { View: 'AnimatedView', Value: class { setValue() {} interpolate() { return 0; } },
     timing: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
@@ -132,6 +143,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   jest.useFakeTimers();
   jest.clearAllMocks();
+  mockGetLastNotificationResponse.mockReset().mockReturnValue(null);
   request.mockResolvedValue({ workspaces: [workspace] });
   mockWidth = 392;
   mockReducedMotion = true;
@@ -929,6 +941,190 @@ test.each([
     } finally {
       globalThis.WebSocket = originalWebSocket;
     }
+  });
+});
+
+const pushDesktops = ['First Mac', 'Push Mac', 'Pairing Mac'].map((name, index) => ({
+  id: `device-${index + 1}`, name, host: `100.64.0.${index + 1}`, port: 47615,
+}));
+const pushTarget = { kind: 'needs_you', device: pushDesktops[1].id, workspaceId: workspace.id, agentId: other.id };
+const firstWorkspace: Workspace = { id: 'elsewhere', name: 'Otro proyecto', root: '/elsewhere', tabs: [] };
+const pushWorkspaces = [firstWorkspace, { ...workspace, tabs: [
+  { ...workspace.tabs[0], agents: [{ ...agent, light: 'idle' as const, running: false }] },
+  workspace.tabs[1],
+] }];
+
+class PushDesktopSocket {
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  inventory?: (workspaces: Workspace[]) => void;
+  inventoryRequests = 0;
+  subscriptions: string[] = [];
+  close = jest.fn();
+
+  constructor(private readonly desktop: (typeof pushDesktops)[number]) {}
+
+  send(frame: string) {
+    const { id, method, params } = JSON.parse(frame);
+    const reply = (result: object) => this.onmessage?.({ data: JSON.stringify({ id, result }) });
+    if (method === 'hello' || method === 'pair') {
+      reply({ device: { id: this.desktop.id }, desktop: { name: this.desktop.name, version: '1' }, token: 'fixture' });
+    } else if (method === 'list_agents') {
+      this.inventoryRequests++;
+      this.inventory = (workspaces) => reply({ workspaces });
+    } else {
+      if (method === 'subscribe') this.subscriptions.push(params.agentId);
+      reply(method === 'list_sessions' ? { sessions: [] } : {});
+    }
+  }
+}
+
+async function withPushDesktops(run: (sockets: Map<string, PushDesktopSocket>) => Promise<void>) {
+  await jest.isolateModulesAsync(async () => {
+    const sockets = new Map<string, PushDesktopSocket>();
+    const originalWebSocket = globalThis.WebSocket;
+    globalThis.WebSocket = class extends PushDesktopSocket {
+      constructor(url: string) {
+        const desktop = pushDesktops.find(({ host, port }) => url === `ws://${host}:${port}/v1`)!;
+        super(desktop);
+        sockets.set(desktop.id, this);
+      }
+    } as unknown as typeof WebSocket;
+    try {
+      jest.mocked(listDesktops).mockResolvedValueOnce(pushDesktops.slice(0, 2));
+      jest.mocked(readToken).mockResolvedValue('fixture');
+      jest.mocked(useFonts).mockReturnValue([true, null]);
+      await act(async () => root.render(<App />));
+      act(() => nodes('Intro')[0].props.onDone());
+      expect([...sockets.keys()]).toEqual(pushDesktops.slice(0, 2).map(({ id }) => id));
+      await run(sockets);
+    } finally {
+      globalThis.WebSocket = originalWebSocket;
+    }
+  });
+}
+
+const tapNotification = (data: Record<string, unknown>, action?: string) => act(async () => {
+  mockAddNotificationResponseListener.mock.calls[0][0](notificationResponse(data, action));
+});
+const workspaceChip = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.switchWorkspace)
+  .flatMap((node) => node.queryAll((child) => child.type === 'Text').map((child) => child.children.join('')));
+const agentPanelButtons = () => nodes('Pressable').filter(({ props }) => props.accessibilityLabel === strings.openAgentPanel);
+
+async function openFirstPushDesktop(sockets: Map<string, PushDesktopSocket>) {
+  const [first, target] = [...sockets.values()];
+  await act(async () => { first.onopen!(); target.onopen!(); });
+  await act(async () => press(pushDesktops[0].name));
+  await act(async () => first.inventory!([firstWorkspace]));
+  expect(workspaceChip()).toEqual([firstWorkspace.name]);
+  return { first, target };
+}
+
+test('a warm notification tap opens the matching desktop’s agent once its inventory arrives', async () => {
+  await withPushDesktops(async (sockets) => {
+    const { first, target } = await openFirstPushDesktop(sockets);
+    await tapNotification(pushTarget);
+    expect(texts()).toContain(strings.workspacesLoading);
+    expect(target.inventoryRequests).toBe(1);
+    expect(target.subscriptions).toEqual([]);
+    await act(async () => target.inventory!(pushWorkspaces));
+    expect(first.subscriptions).toEqual([]);
+    expect(target.subscriptions).toEqual([other.id]);
+    expect(agentPanelButtons()).toHaveLength(1);
+    await act(async () => hardwareBack());
+    expect(workspaceChip()).toEqual([workspace.name]);
+  });
+});
+
+test('a cold notification tap waits for the paired desktop to connect and list agents', async () => {
+  mockGetLastNotificationResponse.mockReturnValue(notificationResponse({ ...pushTarget, kind: 'finished' }));
+  await withPushDesktops(async (sockets) => {
+    const [first, target] = [...sockets.values()];
+    expect(texts()).toContain(strings.status.connecting);
+    expect(workspaceChip()).toEqual([strings.workspaces]);
+    expect(target.inventoryRequests).toBe(0);
+    await act(async () => target.onopen!());
+    expect(texts()).toContain(strings.workspacesLoading);
+    expect(target.inventoryRequests).toBe(1);
+    expect(target.subscriptions).toEqual([]);
+    await act(async () => target.inventory!(pushWorkspaces));
+    expect(first.inventoryRequests).toBe(0);
+    expect(target.subscriptions).toEqual([other.id]);
+    expect(agentPanelButtons()).toHaveLength(1);
+    // Expo can report the launch response through the listener as well.
+    await tapNotification({ ...pushTarget, kind: 'finished' });
+    expect(target.subscriptions).toEqual([other.id]);
+    expect(mockClearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  });
+});
+
+test.each([
+  ['gone agent', { agentId: 'missing' }, workspace.name],
+  ['no agent id', { agentId: undefined }, workspace.name],
+  ['gone workspace', { workspaceId: 'missing' }, firstWorkspace.name],
+] as const)('a notification with %s shows the workspace or falls back to the desktop', async (_case, data, name) => {
+  await withPushDesktops(async (sockets) => {
+    const { target } = await openFirstPushDesktop(sockets);
+    await tapNotification({ ...pushTarget, ...data });
+    expect(target.inventoryRequests).toBe(1);
+    await act(async () => target.inventory!(pushWorkspaces));
+    expect(workspaceChip()).toEqual([name]);
+    expect(agentPanelButtons()).toHaveLength(0);
+    expect(target.subscriptions).toEqual([]);
+  });
+});
+
+test.each([
+  ['unknown device', { ...pushTarget, device: 'unpaired' }],
+  ['old desktop', { kind: 'finished' }],
+] as const)('a notification from an %s still returns to Desktops', async (_case, data) => {
+  await withPushDesktops(async (sockets) => {
+    const { first, target } = await openFirstPushDesktop(sockets);
+    await tapNotification(data);
+    expect(texts()).toEqual(expect.arrayContaining([strings.desktops, pushDesktops[0].name, pushDesktops[1].name]));
+    expect(workspaceChip()).toEqual([]);
+    expect(first.inventoryRequests).toBe(1);
+    expect(target.inventoryRequests).toBe(0);
+    expect(target.subscriptions).toEqual([]);
+    expect(saveDesktop).not.toHaveBeenCalled();
+    expect(forgetDesktop).not.toHaveBeenCalled();
+  });
+});
+
+test('a non-default notification action leaves the current screen alone', async () => {
+  await withPushDesktops(async (sockets) => {
+    const { first, target } = await openFirstPushDesktop(sockets);
+    await tapNotification(pushTarget, 'dismiss');
+    expect(workspaceChip()).toEqual([firstWorkspace.name]);
+    expect(first.inventoryRequests).toBe(1);
+    expect(target.inventoryRequests).toBe(0);
+    expect(target.subscriptions).toEqual([]);
+  });
+});
+
+test('a notification tap does not interrupt a pairing save or replace its outcome', async () => {
+  await withPushDesktops(async (sockets) => {
+    let finishSave!: () => void;
+    jest.mocked(saveDesktop).mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+    jest.mocked(listDesktops).mockResolvedValueOnce(pushDesktops);
+    cameraPermission(true);
+    press(strings.pair);
+    const desktop = pushDesktops[2];
+    act(() => nodes('CameraView')[0].props.onBarcodeScanned({
+      data: `osdy-remote://pair?v=1&host=${desktop.host}&port=${desktop.port}&name=Pairing%20Mac&code=${'a'.repeat(43)}`,
+    }));
+    const pairingSocket = sockets.get(desktop.id)!;
+    await act(async () => pairingSocket.onopen!());
+    expect(texts()).toContain(strings.saving);
+    expect(jest.mocked(saveDesktop).mock.calls).toEqual([[desktop, 'fixture']]);
+    await tapNotification(pushTarget);
+    expect(texts()).toContain(strings.saving);
+    expect(pairingSocket.close).not.toHaveBeenCalled();
+    await act(async () => finishSave());
+    expect(texts()).toContain(strings.pairingWelcome);
+    expect(sockets.get(pushTarget.device)?.inventoryRequests).toBe(0);
+    expect(pairingSocket.close).not.toHaveBeenCalled();
+    expect(saveDesktop).toHaveBeenCalledTimes(1);
   });
 });
 

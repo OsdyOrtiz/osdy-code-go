@@ -3,6 +3,7 @@ import { Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
+import { resolveNotificationTarget, type NotificationTarget } from '../notificationRoute';
 import type { Agent, DesktopInfo, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
@@ -48,6 +49,8 @@ type Props = DrawerOpener & {
   dialogGeneration?: number;
   onDropDialog: (agentId: string, requestId: string, generation: number) => void;
   notice?: string;
+  notificationTarget?: NotificationTarget;
+  onNotificationFallback?: () => void;
   selectedAgent?: OpenAgent;
   terminals?: TerminalNavigation & { selected?: OpenTerminal; unsupported: boolean };
   selectedHistory?: {
@@ -70,7 +73,7 @@ type Props = DrawerOpener & {
 export function DesktopScreen({
   name, desktop, desktopId, status, connection, listen, dialogs, dialogGeneration, onDropDialog, notice, selectedAgent,
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
-  onBack, onOpen, onHistory, onDesktops, terminals,
+  onBack, onOpen, onHistory, onDesktops, terminals, notificationTarget, onNotificationFallback,
 }: Props) {
   const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
   // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
@@ -94,6 +97,17 @@ export function DesktopScreen({
 
   const [workspaceId, setWorkspaceId] = useState<string>();
   const [activeTabId, setActiveTabId] = useState<string>();
+
+  useEffect(() => {
+    if (!notificationTarget || status !== 'connected' || !workspaces) return;
+    const { workspace, agent } = resolveNotificationTarget(notificationTarget, workspaces);
+    if (agent) openAgent({ id: agent.id, title: agent.title });
+    else {
+      if (workspace) selectWorkspace(workspace.id);
+      onNotificationFallback?.();
+    }
+  });
+
   // A saved workspace that no longer exists falls back to the first one below.
   useEffect(() => {
     if (desktopId === undefined) return;
@@ -272,8 +286,9 @@ export function DesktopScreen({
         generation={historyGeneration} onResume={onResume} />
     );
   } else {
-    content = <HomeScreen name={name} status={status} workspaces={workspaces} workspace={currentWorkspace}
-      loadFailed={loadFailed} notice={notice} connection={connection} listen={listen} dialogs={dialogs} dialogGeneration={dialogGeneration}
+    content = <HomeScreen name={name} status={status} workspaces={notificationTarget ? undefined : workspaces}
+      workspace={currentWorkspace} loadFailed={loadFailed} notice={notice} connection={connection} listen={listen}
+      dialogs={dialogs} dialogGeneration={dialogGeneration}
       onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={openAgent} />;
   }
 

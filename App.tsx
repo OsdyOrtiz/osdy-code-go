@@ -8,7 +8,7 @@ import { Inter_800ExtraBold_Italic } from '@expo-google-fonts/inter/800ExtraBold
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular';
 import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold';
 import { useFonts } from 'expo-font';
-import type { DevicePushToken } from 'expo-notifications';
+import type { DevicePushToken, NotificationResponse } from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, BackHandler, Platform } from 'react-native';
@@ -18,6 +18,7 @@ import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } fro
 import { reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import { AppSettingsProvider } from './src/features/account';
 import { loadLanguage, saveLanguage } from './src/language';
+import { notificationRoute, type NotificationTarget } from './src/notificationRoute';
 import type { Agent, Terminal, Workspace } from './src/protocol';
 import { forgetWithPush, pushRegistrations } from './src/push';
 import type { PairingQr } from './src/qr';
@@ -51,7 +52,7 @@ type Screen =
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
   | { kind: 'paired'; name: string; id: string }
   | { kind: 'pairingError'; name: string; error: 'saveFailed' | Extract<ConnectionStatus, `closed:${string}`> }
-  | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop' }
+  | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop'; notification?: NotificationTarget }
   | { kind: 'desktopPicker' | 'account' }
   | { kind: 'sessions'; workspace?: Pick<Workspace, 'id' | 'name'>; generation: number }
   | { kind: 'agent'; agent: Pick<Agent, 'id' | 'title'> & { resumedGeneration?: number } }
@@ -219,20 +220,26 @@ export default function App() {
           shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false,
         }),
       });
-      // Cold launches already open Desktops. Return there on warm notification taps too.
-      const responseListener = Notifications.addNotificationResponseReceivedListener(({ actionIdentifier, notification }) => {
-        const kind = notification.request.content.data?.kind;
-        if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || (kind !== 'needs_you' && kind !== 'finished')) return;
+      let handledNotificationId: string | undefined;
+      function onResponse({ actionIdentifier, notification: { request } }: NotificationResponse) {
+        const route = notificationRoute(request.content.data, actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER);
+        // The launch lookup and the listener can both see the same tap.
+        if (!route || request.identifier === handledNotificationId) return;
+        handledNotificationId = request.identifier;
+        Notifications.clearLastNotificationResponse();
         if (pairing.current && writing.current) return; // Let the save reach its outcome screen.
         closePairing();
         setDrawerOpen(false);
-        setStack([root]);
-      });
+        setStack(route.kind === 'desktop' ? [root, route] : [root]);
+      }
+      const responseListener = Notifications.addNotificationResponseReceivedListener(onResponse);
       unsubscribe = () => {
         tokenListener?.remove();
         responseListener.remove();
         Notifications.setNotificationHandler(null);
       };
+      const launchResponse = Notifications.getLastNotificationResponse();
+      if (launchResponse) onResponse(launchResponse);
 
       function register(targets: Iterable<readonly [Connection, number]>) {
         for (const { desktop, generation, params } of pushRegistrations(targets, expoToken, currentLanguage)) {
@@ -430,6 +437,12 @@ export default function App() {
   const delivered = connection && dialogs.get(connection);
   const currentDialogs = delivered?.generation === connection?.generation ? delivered : undefined;
 
+  useEffect(() => {
+    if (screen.kind !== 'desktop' || !screen.notification) return;
+    if (connection) connection.retryNow();
+    else if (!loading) setStack((current) => current.at(-1) === screen ? [root] : current);
+  }, [connection, loading, screen]);
+
   function changeLanguage(next: Language) {
     languageChosen.current = true;
     setLanguage(next);
@@ -469,7 +482,10 @@ export default function App() {
   function showShellTab(kind: 'account' | 'desktopPicker') {
     setStack((current) => {
       const index = current.findIndex((route) => route.kind === 'desktop');
-      return index === -1 ? current : [...current.slice(0, index + 1), { kind }];
+      const desktop = current[index];
+      if (desktop?.kind !== 'desktop') return current;
+      // Choosing another screen abandons a notification still waiting for inventory.
+      return [...current.slice(0, index), desktop.notification ? { kind: 'desktop', id: desktop.id } : desktop, { kind }];
     });
   }
 
@@ -522,6 +538,9 @@ export default function App() {
                   event: 'dialog_closed', data: { agentId, requestId },
                 }, generation)}
                 notice={screen.kind === 'desktop' && screen.notice ? strings[screen.notice] : undefined}
+                notificationTarget={screen.kind === 'desktop' ? screen.notification : undefined}
+                onNotificationFallback={() => setStack((current) => current.at(-1) === screen
+                  ? [root, { kind: 'desktop', id: desktop.id }] : current)}
                 selectedAgent={underlying?.kind === 'agent' ? underlying.agent : undefined}
                 terminals={{
                   selected: screen.kind === 'terminal' ? screen.terminal : undefined,
@@ -555,6 +574,7 @@ export default function App() {
                 })}
                 onOpen={(agent) => setStack((current) => {
                   const last = current[current.length - 1];
+                  if (screen.kind === 'desktop' && screen.notification && last !== screen) return current;
                   if (last.kind === 'agent') return [...current.slice(0, -1), { kind: 'agent', agent }];
                   return last.kind === 'desktop'
                     ? [...current.slice(0, -1), { kind: 'desktop', id: last.id }, { kind: 'agent', agent }]
