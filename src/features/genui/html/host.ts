@@ -3,6 +3,7 @@
 // user first, `ui/notifications/size-changed` sizes the card. A data-only update reaches the running page as a new
 // tool result; a new page or policy reloads it. Pure: the effects come in.
 
+import { expo } from '../../../../app.json';
 import type { GenUiEventParams, Surface } from '../../../protocol';
 import type { EventOutcome } from '../events';
 import { isRecord, same, type Json } from '../edits/util';
@@ -25,7 +26,7 @@ export const RESTART_BACKOFF_MS = 500;
 export const MAX_RESTARTS = 3;
 
 export const HOST_NAME = 'osdy-code-go';
-export const HOST_VERSION = '1.0.0';
+export const HOST_VERSION = expo.version;
 
 export type HostEffects = {
   /** Hands one message to the running page. */
