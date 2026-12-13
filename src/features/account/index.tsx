@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../../connection';
 import { setFeedbackPreference, useFeedbackPreferences, type FeedbackChannel } from '../../feedback';
 import type { Account, Accounts, DesktopInfo } from '../../protocol';
@@ -14,6 +14,7 @@ import { Spinner } from '../../ui/Spinner';
 import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, themedStyles, themes, typeSize,
   type Theme } from '../../ui/theme';
 import { originalThemeNames, themeCatalog } from '../../ui/themeCatalog';
+import { Touch } from '../../ui/Touch';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { palCopy } from '../pal/copy';
@@ -66,11 +67,11 @@ export function AccountScreen({ status, connection, desktop }: AccountScreenProp
       <Enter key={setting ?? 'list'} from={setting ? 24 : -24} reduced={reduced}>
         {setting ? <>
           <View style={styles.title}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t.backLabel} onPress={() => setSetting(null)}
+            <Touch accessibilityRole="button" accessibilityLabel={t.backLabel} onPress={() => setSetting(null)}
               style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
               <Icon name="left" size={20} color={colors.accent} />
               <Text style={[styles.backLabel, styles.onBackdrop]}>{t.back}</Text>
-            </Pressable>
+            </Touch>
             <Text accessibilityRole="header" style={styles.heading}>{setting === 'pal' ? pal.title : t.screens[setting]}</Text>
           </View>
           {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
@@ -192,7 +193,7 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
       <SectionTitle title={t.preferences} />
       <View style={styles.group}>
         {settings.map((setting, index) => (
-          <Pressable key={setting} accessibilityRole="button" accessibilityLabel={titles[setting]}
+          <Touch key={setting} accessibilityRole="button" accessibilityLabel={titles[setting]}
             accessibilityValue={{ text: values[setting] }} onPress={() => onOpen(setting)}
             style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
             <View style={[styles.tile, styles.tileActive]}>
@@ -203,12 +204,12 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
               <Text numberOfLines={1} style={styles.note}>{values[setting]}</Text>
             </View>
             <Icon name="right" size={18} color={colors.faint} />
-          </Pressable>
+          </Touch>
         ))}
         {/* Sound and haptic feedback, each with its own switch. */}
         {feedbackChannels.map((channel) => {
           const on = feedback[channel];
-          return <Pressable key={channel} accessibilityRole="switch" accessibilityLabel={t.feedback[channel]}
+          return <Touch key={channel} accessibilityRole="switch" accessibilityLabel={t.feedback[channel]}
             accessibilityState={{ checked: on }} onPress={() => setFeedbackPreference(channel, !on)}
             style={({ pressed }) => [styles.option, styles.divider, pressed && styles.pressed]}>
             <View style={[styles.tile, styles.tileActive]}>
@@ -218,7 +219,7 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
             <View accessible={false} style={[styles.track, on && styles.trackOn]}>
               <View style={[styles.thumb, on && styles.thumbOn]} />
             </View>
-          </Pressable>;
+          </Touch>;
         })}
       </View>
     </View>
@@ -233,11 +234,11 @@ function ActionLink({ title, label, disabled, onPress }: {
   title: string; label: string; disabled: boolean; onPress: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+    <Touch accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
       disabled={disabled} onPress={onPress}
       style={({ pressed }) => [styles.action, pressed && styles.pressed, disabled && styles.disabled]}>
       <Text style={styles.actionLabel}>{title}</Text>
-    </Pressable>
+    </Touch>
   );
 }
 
@@ -250,7 +251,7 @@ function LanguageSection() {
       <View style={styles.group}>
         {(['es', 'en'] as const).map((option, index) => {
           const selected = settings.language === option;
-          return <Pressable key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
+          return <Touch key={option} accessibilityRole="radio" accessibilityLabel={strings.languageName[option]}
             accessibilityState={{ selected, checked: selected }} onPress={() => settings.onLanguageChange(option)}
             style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
             <View style={[styles.tile, selected && styles.tileActive]}>
@@ -258,7 +259,7 @@ function LanguageSection() {
             </View>
             <Text style={[styles.label, styles.grow]}>{strings.languageName[option]}</Text>
             {selected && <Icon name="check" size={20} color={colors.accent} />}
-          </Pressable>;
+          </Touch>;
         })}
       </View>
     </View>
@@ -297,7 +298,7 @@ function ThemesSection({ reduced }: { reduced: boolean }) {
             const selected = active.name === name;
             const tone = t.themeTone[light ? 'light' : 'dark'];
             return <View key={name} style={cell}>
-              <Pressable accessibilityRole="radio" accessibilityLabel={name} accessibilityValue={{ text: tone }}
+              <Touch accessibilityRole="radio" accessibilityLabel={name} accessibilityValue={{ text: tone }}
                 accessibilityState={{ selected, checked: selected }} onPress={() => setTheme(name)}
                 style={({ pressed }) => [styles.themeTile, selected && styles.themeSelected, pressed && styles.pressed]}>
                 <ThemePreview palette={palette} info={infoOf.get(name) ?? palette.brand} />
@@ -308,7 +309,7 @@ function ThemesSection({ reduced }: { reduced: boolean }) {
                   </View>
                   {selected && <Icon name="check" size={16} color={colors.accent} />}
                 </View>
-              </Pressable>
+              </Touch>
             </View>;
           })}
         </View>

@@ -1,10 +1,11 @@
 import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent,
+  ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent,
 } from 'react-native';
 import type { Composer, Model, Plan } from '../../protocol';
 import { Button } from '../../ui/Button';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
+import { Touch } from '../../ui/Touch';
 import { contextLabel } from './ComposerBar';
 import { composerCopy, untilReset } from './copy';
 import { EffortSlider } from './EffortSlider';
@@ -68,10 +69,10 @@ function ModelChoices({ composer, modelPending, error, onSelectModel, onClose, c
             {...inputColors()}
             value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search"
             style={styles.searchInput} />
-          {!!query && <Pressable accessibilityRole="button" accessibilityLabel={t.clearSearch} onPress={() => setQuery('')}
+          {!!query && <Touch accessibilityRole="button" accessibilityLabel={t.clearSearch} onPress={() => setQuery('')}
             style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
             <Text style={styles.metaLabel}>×</Text>
-          </Pressable>}
+          </Touch>}
         </View>
         {/* The models scroll inside their own box so the sections after them stay close. */}
         <ScrollView ref={list} testID="model-list" nestedScrollEnabled keyboardShouldPersistTaps="handled"
@@ -124,13 +125,13 @@ function Choice({ label, meta, selected, disabled, onLayout, onPress }: {
   onLayout?: (event: LayoutChangeEvent) => void; onPress: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="radio" accessibilityLabel={meta ? `${label} · ${meta}` : label}
+    <Touch accessibilityRole="radio" accessibilityLabel={meta ? `${label} · ${meta}` : label}
       accessibilityState={{ checked: selected, disabled }} disabled={disabled} onLayout={onLayout}
       onPress={onPress} style={({ pressed }) => [styles.choice, selected && styles.selected, pressed && styles.pressed]}>
       <Text style={styles.choiceLabel}>{label}</Text>
       {meta && <Text style={styles.metaLabel}>{meta}</Text>}
       {selected && <Text style={textStyles.label}>✓</Text>}
-    </Pressable>
+    </Touch>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { feedback } from '../../feedback';
 import { Icon, type IconName } from '../../ui/Icon';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
@@ -27,6 +28,10 @@ const pixels = [
   [0.55, 28, 2, 0.20], [0.61, 11, 2, 0.70], [0.67, 22, 3, 0.35], [0.72, 7, 2, 0.85],
   [0.78, 16, 2, 0.15], [0.84, 26, 3, 0.60], [0.90, 12, 2, 0.40], [0.95, 20, 2, 0.95],
 ] as const;
+// S2: the vibration grows along the track, from the first third to the last.
+const effortCues = ['effortLight', 'effortMedium', 'effortHeavy'] as const;
+const effortCue = (stop: number, last: number) => effortCues[Math.min(2, Math.floor(3 * stop / Math.max(1, last)))];
+
 const twinkleSteps = Array.from({ length: 17 }, (_, i) => i / 16);
 const twinkle = (phase: number) => 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(2 * Math.PI * phase));
 
@@ -87,10 +92,13 @@ export function EffortSlider({ levels, value, onChange }: {
   useLayoutEffect(() => { current.current = { value, onChange }; }, [value, onChange]);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
-  const select = useCallback((stop: number) => {
+  // The stop last cued while dragging: crossing to a new one cues it once, the release on it never again.
+  const cued = useRef(index);
+  const select = useCallback((stop: number, dragged = false) => {
     const at = Math.max(0, Math.min(last, stop));
     const next = levels[at];
     if (next === undefined || next === current.current.value) return;
+    if (!dragged) feedback(effortCue(at, last));
     current.current.value = next;
     // Like the desktop after set_thinking_level, the surge waits for the desktop to accept the level,
     // and only plays if that level is still the one shown (a later change or a rejection wins).
@@ -105,27 +113,35 @@ export function EffortSlider({ levels, value, onChange }: {
     const fractionAt = (x: number) => span ? Math.max(0, Math.min(1, (x - TRACK_HEIGHT / 2) / span)) : 0;
     const stopAt = (x: number) => Math.round(fractionAt(x) * last);
     // Commits on the snap only: each commit is a set_thinking_level request and restarts the surge, so crossing stops previews them (headline, labels) instead of selecting each one.
+    const cross = (stop: number) => {
+      if (stop === cued.current) return;
+      cued.current = stop;
+      feedback(effortCue(stop, last));
+    };
     const snap = (x: number) => {
       dragging.current = false;
       setHover(null);
       const stop = stopAt(x);
       moveTo(stop / Math.max(1, last));
-      select(stop);
+      cross(stop);
+      select(stop, true);
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => span > 0 && last > 0,
       onPanResponderGrant: ({ nativeEvent }) => {
         startX = nativeEvent.locationX;
         dragging.current = true;
+        cued.current = Math.max(0, levels.indexOf(current.current.value));
       },
       onPanResponderMove: (_, { dx }) => {
         position.setValue(fractionAt(startX + dx));
         setHover(stopAt(startX + dx));
+        cross(stopAt(startX + dx));
       },
       onPanResponderRelease: (_, { dx }) => snap(startX + dx),
       onPanResponderTerminate: (_, { dx }) => snap(startX + dx),
     });
-  }, [last, span, select, moveTo, position]);
+  }, [last, span, select, moveTo, position, levels]);
 
   const knobOffset = useMemo(() => position.interpolate({ inputRange: [0, 1], outputRange: [0, span] }), [position, span]);
   // The fill is a full-track pill slid left inside the clipped track (its right end follows the knob);

@@ -3,6 +3,7 @@ import { Animated, Text } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { Composer as ComposerState } from '../../../protocol';
+import { feedback } from '../../../feedback';
 import { language, setLanguage } from '../../../strings';
 import { useReducedMotion } from '../../../ui/useReducedMotion';
 import { useState } from 'react';
@@ -51,6 +52,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 // The native pickers and file reads are replaced; the upload protocol runs for real against `request`.
 jest.mock('../pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
+jest.mock('../../../feedback', () => ({ feedback: jest.fn() }));
 const mockScrollTo = jest.fn();
 
 const NOW = Date.UTC(2026, 6, 15, 12, 0);
@@ -829,4 +831,92 @@ test('a file the desktop sends as an image gets a thumbnail; other files show an
   await settle();
   expect(root.container.queryAll((node) => node.props.testID === 'attachment-thumbnail')
     .map((node) => node.props.source)).toEqual([{ uri: 'file:///cache/captura' }]);
+});
+
+const cues = () => jest.mocked(feedback).mock.calls.map(([kind]) => kind);
+const levelRequests = () => request.mock.calls.filter(([method]) => method === 'set_thinking_level');
+
+test('S1: the composer buttons and the model choice each give one tap; rendering and a disabled choice give none', async () => {
+  render();
+  expect(cues()).toEqual([]);
+  press('Modelo: gpt-5.5');
+  expect(cues()).toEqual(['tap']);
+  press('gpt-5.4-mini · openai-codex');
+  expect(cues()).toEqual(['tap', 'tap']);
+  expect(request.mock.calls.filter(([method]) => method === 'set_model')).toHaveLength(1);
+  const pending = root.container.queryAll((node) => node.props.accessibilityRole === 'radio' && node.props.disabled === true);
+  expect(pending.length).toBeGreaterThan(0);
+  act(() => pending[0].props.onPress());
+  expect(cues()).toEqual(['tap', 'tap']);
+  await settle();
+  press('Cerrar');
+  expect(cues()).toEqual(['tap', 'tap', 'tap']);
+  press('Contexto: 43%');
+  expect(cues()).toEqual(['tap', 'tap', 'tap', 'tap']);
+});
+
+test('S2: dragging across distinct stops cues each stop once, stronger as the level rises, and commits on release', async () => {
+  openSlider();
+  layoutTrack(300);
+  jest.mocked(feedback).mockClear();
+  request.mockClear();
+  // Medium (x = 176) to low and further left inside low: one cue for the new stop, none for the same one.
+  drag(176, [126, 102]);
+  expect(header()).toContain('Razonamiento ligero');
+  expect(cues()).toEqual(['effortMedium']);
+  // The release lands on the stop already cued: no second buzz, one desktop request.
+  release(176, 102);
+  expectEffort('Bajo');
+  expect(cues()).toEqual(['effortMedium']);
+  expect(levelRequests()).toEqual([['set_thinking_level', { agentId: 'a1', level: 'low' }, { generation: 1 }]]);
+  await settle();
+  jest.mocked(feedback).mockClear();
+  // From low (x = 124) up to xhigh, lingering on it: medium, high, xhigh, then nothing more.
+  drag(124, [150, 200, 240, 280, 290]);
+  expect(cues()).toEqual(['effortMedium', 'effortHeavy', 'effortHeavy']);
+  release(124, 290);
+  expect(cues()).toEqual(['effortMedium', 'effortHeavy', 'effortHeavy']);
+  expectEffort('Muy alto');
+  expect(levelRequests()).toHaveLength(2);
+  await settle();
+  // Back to the stop it started on: each preview cues, the unchanged release neither cues nor requests.
+  jest.mocked(feedback).mockClear();
+  drag(280, [228, 280]);
+  release(280, 280);
+  expect(cues()).toEqual(['effortHeavy', 'effortHeavy']);
+  expect(levelRequests()).toHaveLength(2);
+});
+
+test('S2: a touch on the track, a stop label or an adjustable action cues only a changed stop', async () => {
+  openSlider();
+  layoutTrack(300);
+  jest.mocked(feedback).mockClear();
+  // A touch without movement jumps straight to its stop: one cue on the release.
+  drag(270, []);
+  expect(cues()).toEqual([]);
+  release(270, 270);
+  expect(cues()).toEqual(['effortHeavy']);
+  await settle();
+  // Touching the stop already shown: no cue.
+  drag(280, []);
+  release(280, 280);
+  press('m.alto');
+  expect(cues()).toEqual(['effortHeavy']);
+  press('mín');
+  expectEffort('Mínimo');
+  const adjust = (actionName: string) => act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName } }));
+  adjust('increment');
+  adjust('increment');
+  adjust('decrement');
+  adjust('decrement');
+  adjust('decrement');
+  expectEffort('Desactivado');
+  adjust('decrement');
+  expectEffort('Desactivado');
+  expect(cues()).toEqual(['effortHeavy', 'effortLight', 'effortMedium', 'effortMedium', 'effortMedium', 'effortLight', 'effortLight']);
+  await settle();
+  // A desktop patch changing the level only renders: no cue.
+  jest.mocked(feedback).mockClear();
+  act(() => root.render(<Harness composer={{ ...desktop, thinkingLevel: 'high' }} />));
+  expect(cues()).toEqual([]);
 });

@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { strings } from '../strings';
 import { Icon, type IconName } from './Icon';
 import { colors, font, themedStyles } from './theme';
+import { Touch } from './Touch';
 
 export type ShellTab = 'home' | 'history' | 'desktops' | 'account';
 
@@ -17,11 +18,11 @@ export function TabBar({ active, onSelect, onNewSession, newSessionPending = fal
     const selected = active === tab;
     const color = selected ? colors.accent : colors.faint;
     return (
-      <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={strings[tab]}
+      <Touch key={tab} accessibilityRole="tab" accessibilityLabel={strings[tab]}
         accessibilityState={{ selected }} onPress={() => onSelect(tab)} style={styles.slot}>
         <Icon name={icon} color={color} size={22} />
         <Text numberOfLines={1} style={[styles.label, { color }]}>{strings[tab]}</Text>
-      </Pressable>
+      </Touch>
     );
   };
   const disabled = !onNewSession || newSessionPending;
@@ -29,10 +30,10 @@ export function TabBar({ active, onSelect, onNewSession, newSessionPending = fal
     <View style={[styles.bar, { paddingBottom: Math.max(bottom, 8) }]}>
       {tabs.slice(0, 2).map(slot)}
       <View style={styles.slot}>
-        <Pressable disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, busy: newSessionPending }}
+        <Touch disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, busy: newSessionPending }}
           accessibilityLabel={strings.newSession} onPress={onNewSession} style={[styles.add, disabled && styles.disabled]}>
           <Icon name="plus" color={colors.bg} />
-        </Pressable>
+        </Touch>
       </View>
       {tabs.slice(2).map(slot)}
     </View>

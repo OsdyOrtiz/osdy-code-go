@@ -3,7 +3,7 @@ import { act } from 'react';
 import { Animated, BackHandler, Linking } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection, type ConnectionStatus } from '../../../connection';
-import { DEFAULT_FEEDBACK_PREFERENCES, feedbackPreferences, setFeedbackPreference } from '../../../feedback';
+import { DEFAULT_FEEDBACK_PREFERENCES, feedback, feedbackPreferences, setFeedbackPreference } from '../../../feedback';
 import type { Accounts, DesktopInfo, Dialog } from '../../../protocol';
 import { AgentScreen } from '../../../screens/AgentScreen';
 import type { Listen, RemoteFrame } from '../../../screens/remoteEvents';
@@ -11,7 +11,7 @@ import { setLanguage, strings } from '../../../strings';
 import { backgroundMotion, DEFAULT_BACKGROUND_MOTION, setBackgroundMotion } from '../../../ui/motionPreference';
 import { currentTheme, DEFAULT_THEME, setTheme, themes } from '../../../ui/theme';
 import { themeCatalog } from '../../../ui/themeCatalog';
-import { AccountScreen } from '..';
+import { AccountScreen, AppSettingsProvider } from '..';
 
 jest.mock('react-native', () => ({
   Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
@@ -36,6 +36,7 @@ jest.mock('expo-local-authentication', () => ({}));
 jest.mock('../../composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
+jest.mock('../../../feedback', () => ({ ...jest.requireActual('../../../feedback'), feedback: jest.fn() }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { get expoConfig() { return mockExpoConfig; } } }));
 
 let mockExpoConfig: { version: string; android?: { versionCode: number } } | null;
@@ -718,4 +719,62 @@ test('switching to a Claude account stays pending until its own row is active', 
   patch({ accounts: { ...mixed, claudeAccounts: [{ name: 'Studio', active: false }, { name: 'Lab', active: true }] } });
   expect(texts()).not.toContain('Cambiando a Lab…');
   expect(control('Usar esta cuenta: Studio').props.disabled).not.toBe(true);
+});
+
+test('S1: settings rows, back, language and theme choices each give one tap; rendering gives none', async () => {
+  jest.mocked(feedback).mockClear();
+  const onLanguageChange = jest.fn();
+  act(() => root.render(<AppSettingsProvider language="es" onLanguageChange={onLanguageChange}>
+    <AccountScreen status="connected" connection={connection} />
+  </AppSettingsProvider>));
+  expect(feedback).not.toHaveBeenCalled();
+  await press('Idioma');
+  expect(heading()).toBe('Idioma');
+  await press(strings.languageName.en);
+  expect(onLanguageChange).toHaveBeenCalledWith('en');
+  await press('Volver a Ajustes');
+  expect(heading()).toBe('Ajustes');
+  await press('Temas');
+  try {
+    await press('Dracula');
+    expect(currentTheme().name).toBe('Dracula');
+  } finally {
+    act(() => setTheme(DEFAULT_THEME));
+  }
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap'], ['tap'], ['tap'], ['tap']]);
+});
+
+test('S1: each feedback switch taps after it changes, so turning Vibración off never vibrates', async () => {
+  // What the channels are when the tap plays: feedback() only vibrates while haptics are on.
+  const channels: object[] = [];
+  jest.mocked(feedback).mockReset().mockImplementation(() => { channels.push(feedbackPreferences()); });
+  render();
+  expect(channels).toEqual([]);
+  await press('Sonidos');
+  await press('Vibración');
+  expect(feedbackPreferences()).toEqual({ sound: true, haptics: false });
+  await press('Vibración');
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap'], ['tap']]);
+  expect(channels).toEqual([{ sound: true, haptics: true }, { sound: true, haptics: false }, { sound: true, haptics: true }]);
+  jest.mocked(feedback).mockReset();
+});
+
+test('S1: choosing a background motion step taps once per change, by label, track or accessibility action', async () => {
+  render();
+  await press('Temas');
+  act(() => bar().props.onLayout({ nativeEvent: { layout: { width: 328 } } }));
+  jest.mocked(feedback).mockClear();
+  await press('Apagadas');
+  // The step already chosen: nothing changes, nothing taps.
+  await press('Apagadas');
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap']]);
+  act(() => {
+    bar().props.onPanResponderGrant({ nativeEvent: { locationX: 300 } });
+    bar().props.onPanResponderRelease({}, { dx: 0 });
+  });
+  expect(backgroundMotion()).toBe('fast');
+  motionAction('increment');
+  motionAction('decrement');
+  expect(backgroundMotion()).toBe('normal');
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap'], ['tap']]);
 });

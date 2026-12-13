@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Animated, Easing, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Linking, StyleSheet, Text, View } from 'react-native';
 import type { DesktopInfo } from '../../protocol';
 import { AnimatedLogo } from '../../ui/Brand';
 import { Glass } from '../../ui/Glass';
@@ -12,6 +12,7 @@ import { alpha, mix } from '../../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { accountCopy } from './copy';
+import { Touch as Pressable } from '../../ui/Touch';
 
 const repository = 'https://github.com/OsdyOrtiz/osdy-code-go';
 const author = 'Osdy Ortiz';

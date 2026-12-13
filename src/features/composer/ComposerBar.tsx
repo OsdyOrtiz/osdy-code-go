@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import type { Plan } from '../../protocol';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
+import { Touch } from '../../ui/Touch';
 import { composerCopy, effortName } from './copy';
 import { ComposerSheet, UsageBar } from './parts';
 import type { AttachSource } from './pickers';
@@ -111,12 +112,12 @@ export function ContextMeter({ context, onPress }: { context?: ContextUsage; onP
   const t = composerCopy();
   const label = contextLabel(context);
   return (
-    <Pressable testID="context-meter" accessibilityRole="button" accessibilityLabel={`${t.context}: ${label}`}
+    <Touch testID="context-meter" accessibilityRole="button" accessibilityLabel={`${t.context}: ${label}`}
       onPress={onPress} hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       style={({ pressed }) => [styles.meter, pressed && styles.dim]}>
       <Ring percent={context.percent ?? 0} size={14} />
       <Text style={[styles.meterText, styles.percent]}>{label}</Text>
-    </Pressable>
+    </Touch>
   );
 }
 
@@ -159,10 +160,10 @@ export function AttachmentTray({ chips, notice, onRemove }: AttachmentTrayProps)
         return (
           <View key={key} testID="attachment-chip" style={[styles.file, status === 'failed' && styles.failed]}>
             {isImage(chip) ? (
-              <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${t.viewImage} ${name}`}
+              <Touch accessibilityRole="imagebutton" accessibilityLabel={`${t.viewImage} ${name}`}
                 onPress={() => setViewing(key)} hitSlop={6} style={({ pressed }) => [styles.preview, pressed && styles.dim]}>
                 <Image testID="attachment-thumbnail" source={{ uri }} style={styles.thumbnail} accessible={false} />
-              </Pressable>
+              </Touch>
             ) : (
               <View testID="attachment-file-icon" style={styles.preview} accessible={false}>
                 <Icon name="file" size={16} color={colors.muted} />
@@ -228,10 +229,10 @@ function Control({ label, onPress, disabled, fixed, children }: {
   children: ReactNode;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
+    <Touch accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
       onPress={onPress} style={({ pressed }) => [styles.target, fixed && styles.fixed, (pressed || disabled) && styles.dim]}>
       {children}
-    </Pressable>
+    </Touch>
   );
 }
 

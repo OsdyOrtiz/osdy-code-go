@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
+import { feedback } from '../../feedback';
 import { Icon, type IconName } from '../../ui/Icon';
 import { backgroundMotions, type BackgroundMotion } from '../../ui/motionPreference';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
@@ -51,7 +52,10 @@ export function MotionBar({ value, onChange, reduced }: {
   useLayoutEffect(() => { current.current = { value, onChange }; }, [value, onChange]);
   const select = useCallback((stop: number) => {
     const next = backgroundMotions[Math.max(0, Math.min(last, stop))];
-    if (next !== current.current.value) current.current.onChange(next);
+    if (next === current.current.value) return;
+    current.current.onChange(next);
+    // S1: one tap per chosen step, whether by label, track or accessibility action.
+    feedback('tap');
   }, []);
   const pan = useMemo(() => {
     let startX = 0;
