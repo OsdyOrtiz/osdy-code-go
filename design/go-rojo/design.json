@@ -1,0 +1,27 @@
+{
+  "title": "Osdy Code Go — tres variantes de la intro",
+  "brief": "Tres formas de darle al «Go» un momento propio sin perder la identidad de la intro móvil: impacto ámbar, trazo cian y una mezcla de ambos.",
+  "artboards": [
+    {
+      "file": "01-impacto.html",
+      "title": "Impacto ámbar",
+      "tradeoff": "El «Go» aterriza en ámbar y se quiebra en cortes azules y violetas. Los anillos y las chispas hacen que sea la opción más intensa.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "02-senal.html",
+      "title": "Señal cian",
+      "tradeoff": "El cursor viaja, dibuja el contorno real de «Go» y lo llena del cian de los ojos del mapache. Es la opción más calma y le da más espacio al logo, a cambio de un trazo más largo.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "03-pulso.html",
+      "title": "Pulso",
+      "tradeoff": "Del guion ámbar sale un trazo cian que dibuja «Go» a tamaño completo mientras «Code» sigue visible. Solo «Go» se corta en franjas y vuelve a quedar en ámbar, sin otros efectos que distraigan del glitch.",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}
