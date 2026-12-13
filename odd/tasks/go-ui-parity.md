@@ -20,15 +20,16 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 | ID | Specs | Repo | Route | Status | Commit |
 |---|---|---|---|---|---|
 | T1 | S1 | app | worker | done | d82cf63 | About redesign |
-| T2 | S2, S6, S8 | app | worker | pending | — | `+` modal Agent/Terminal; merged subagents+jobs tab |
+| T2 | S2, S6, S8 | app | worker | done | 73b87d9 | `+` modal Agent/Terminal; merged subagents+jobs tab |
 | T3 | S3, S5, S7 | desktop | worker | done | desktop 04570d9d | Protocol doc: `read_file`, Pal list/select, git read + action methods |
 | T4 | S5, S7 | desktop | worker | in progress | — | Rust handlers for `read_file` and Pal list/select |
 | T5 | S3, S4 | desktop | worker | pending | — | Rust handlers for git read (diff, log, refs) and actions |
-| T6 | S5, S7 | app | worker | pending | — | Types + file viewer + Pal picker in Settings |
+| T6 | S5, S7 | app | worker | in progress | — | Types + file viewer + Pal picker in Settings |
 | T7 | S3, S4 | app | worker | pending | — | Git UI: changes/diff/commit, branches/history/ops, biometric gate |
 | T8 | S1–S7 | both | verify | pending | — | Independent verify (item 2: remote file read + destructive git) |
 
 Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
+- Slice boundary: app d82cf63..73b87d9 (T1, T2, ~828 lines) is the first reviewable slice.
 
 ## Log
 
