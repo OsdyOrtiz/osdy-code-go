@@ -37,11 +37,11 @@ Branches: `feat/go-ui-parity` in OsdyCodeGo; `feat/remote-git-files-pal` in osdy
 | T10 | S10 | app | worker | done | 8f9e9d4 | Terminal visual polish |
 | T11 | S11 | app | worker | done | 847e9de | Intro types Osdy Code, then a wow "Go" |
 | T12 | S12 | app | worker | done | 78793af | Go landing: glitch, raccoon cameo, constellation |
-| T13 | S14 | desktop | worker | in progress | — | Push `data` carries device, workspaceId, agentId |
+| T13 | S14 | desktop | worker | done | desktop c8ee11bf | Push `data` carries device, workspaceId, agentId |
 | T14 | S14 | app | worker | done | 4d34c59 | Notification tap deep-links to the agent screen |
 | T15 | S15 | app | worker | done | b597134 | Theme picker grouped: Osdy originals / classics |
-| T16 | S3, S5, S7, S9, S13 | desktop | worker | pending (after T13) | — | Fix T8 findings with the verifier's regression tests |
-| T8 | S1–S15 | both | verify | findings (L17); re-verify after T16 | — | Independent verify (item 2: remote file read + destructive git) |
+| T16 | S3, S5, S7, S9, S13 | desktop | worker | done | desktop 0b1aeed5 | Fix T8 findings with the verifier's regression tests |
+| T8 | S1–S15 | both | verify | re-verify in progress | — | Independent verify (item 2: remote file read + destructive git) |
 
 Risk: item 2 (security — remote file reads and destructive git from the phone); T5 also item 1 (irreversible repo effects: discard, reset). T3–T5 and T7 get their own commits and an independent verify.
 - Slice boundary: app d82cf63..73b87d9 (T1, T2, ~828 lines) is the first reviewable slice.
