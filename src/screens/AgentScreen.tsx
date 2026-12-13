@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { watchAgentFeedback } from '../agentFeedback';
 import { fitsUtf8, RemoteError, type Connection, type ConnectionStatus } from '../connection';
@@ -41,6 +41,7 @@ import { isDirListing, isJobOutput, isTranscriptEvent, type Listen } from './rem
 import { styles } from './styles';
 import type { DockedPanel } from './DesktopScreen';
 import type { DrawerOpener } from './WorkspaceDrawer';
+import { Touch as Pressable } from '../ui/Touch';
 
 type Props = DrawerOpener & {
   /** Unfolded: the chat panel docked beside the transcript. */

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../../connection';
 import type { Review, ReviewChangeScope } from '../../protocol';
 import { isReviewChange } from '../../screens/remoteEvents';
@@ -7,6 +7,7 @@ import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { reviewCopy } from './copy';
+import { Touch as Pressable } from '../../ui/Touch';
 
 type Step =
   | { kind: 'scope'; enabled: boolean }

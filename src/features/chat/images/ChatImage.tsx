@@ -8,6 +8,8 @@ import { colors, font, radii, spacing, themedStyles } from '../../../ui/theme';
 import { chatCopy } from '../copy';
 import { ChatIcon } from '../icons';
 import { imageKey, servable, transcriptImage, type ImageSource } from './download';
+import { feedback } from '../../../feedback';
+import { Touch } from '../../../ui/Touch';
 
 // The desktop's picture height cap (session/view.rs: a screenshot at most 360 high).
 const MAX_HEIGHT = 360;
@@ -95,7 +97,12 @@ function Tile({ image, number, onOpen }: { image: ImageRef; number: number; onOp
   const uri = loaded.status === 'ready' && !broken ? loaded.uri : undefined;
   return (
     <Pressable accessibilityRole="imagebutton" accessibilityLabel={label} accessibilityState={{ disabled: !uri }}
-      onPress={() => { if (uri) onOpen({ uri, label }); }} style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
+      onPress={() => {
+        if (!uri) return;
+        onOpen({ uri, label });
+        // S1: a light tap only when the image opens.
+        feedback('tap');
+      }} style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
       {uri ? <Image source={{ uri }} resizeMode="cover" onError={() => setBroken(true)} style={styles.tileImage} /> :
         loaded.status === 'loading' ? <Spinner size={16} /> :
         <Unavailable outdated={loaded.status === 'failed' && loaded.outdated} />}
@@ -147,10 +154,10 @@ function ImageViewer({ uri, label, onClose }: { uri: string; label: string; onCl
     <Modal visible animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
       {/* Android lays a Modal out below the status bar; iOS waits for a test device. */}
       <View style={styles.viewer}>
-        <Pressable accessibilityRole="button" accessibilityLabel={chatCopy().closeImage} onPress={onClose}
+        <Touch accessibilityRole="button" accessibilityLabel={chatCopy().closeImage} onPress={onClose}
           style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
           <ChatIcon name="x" size={20} color={colors.fg} />
-        </Pressable>
+        </Touch>
         <Image accessibilityLabel={label} source={{ uri }} resizeMode="contain" style={styles.full} />
       </View>
     </Modal>

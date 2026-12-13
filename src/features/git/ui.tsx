@@ -2,21 +2,25 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
+import { Touch } from '../../ui/Touch';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { gitCopy } from './copy';
 
-export function GitButton({ title, label, icon, onPress, disabled, tone, selected }: {
+export function GitButton({ title, label, icon, onPress, disabled, tone, selected, sends }: {
   title: string; label?: string; icon?: IconName; onPress: () => void; disabled?: boolean;
   tone?: 'primary' | 'danger'; selected?: boolean;
+  /** Sends a prompt, which has its own cue once the desktop accepts it, so the press adds no tap. */
+  sends?: boolean;
 }) {
   const tint = tone === 'danger' ? colors.danger : selected || tone === 'primary' ? colors.accent : colors.fg;
-  return <Pressable accessibilityRole={selected === undefined ? 'button' : 'tab'} accessibilityLabel={label ?? title}
+  const Press = sends ? Pressable : Touch;
+  return <Press accessibilityRole={selected === undefined ? 'button' : 'tab'} accessibilityLabel={label ?? title}
     disabled={disabled} accessibilityState={{ disabled, selected }} onPress={onPress}
     style={({ pressed }) => [styles.button, (selected || tone === 'primary') && styles.activeButton,
       (pressed || disabled) && styles.dimmed]}>
     {icon && <Icon name={icon} color={tint} size={15} />}
     <Text style={[styles.buttonText, { color: tint }]}>{title}</Text>
-  </Pressable>;
+  </Press>;
 }
 
 export function Card({ title, icon, children, warning }: { title: string; icon?: IconName; children: ReactNode; warning?: boolean }) {
@@ -30,11 +34,11 @@ export function Card({ title, icon, children, warning }: { title: string; icon?:
 }
 
 export function Choice({ title, checked, onPress, disabled }: { title: string; checked: boolean; onPress: () => void; disabled?: boolean }) {
-  return <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={title}
+  return <Touch accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={title}
     disabled={disabled} onPress={onPress} style={[styles.line, styles.touch]}>
     <View style={[styles.check, checked && styles.activeButton]}>{checked && <Icon name="check" size={14} color={colors.accent} />}</View>
     <Text style={styles.note}>{title}</Text>
-  </Pressable>;
+  </Touch>;
 }
 
 export function Field({ label, value, onChange, multiline, disabled, maxLength = 512 }: {

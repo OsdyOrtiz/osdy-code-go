@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection } from '../../connection';
 import type { Results } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
@@ -9,6 +9,7 @@ import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { palCopy } from './copy';
 import { PalPreview } from './PalLogo';
+import { Touch as Pressable } from '../../ui/Touch';
 
 type Page = Results['list_pals'];
 type Operation = { cursor?: string } | { palId: string };

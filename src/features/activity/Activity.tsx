@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { RemoteError } from '../../connection';
 import type { Activity, Job, Results, Subagent } from '../../protocol';
 import { language, strings } from '../../strings';
@@ -9,6 +9,7 @@ import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { activityCopy } from './copy';
+import { Touch as Pressable } from '../../ui/Touch';
 
 const groups = ['subagents', 'jobs'] as const;
 type ActivityGroup = (typeof groups)[number];

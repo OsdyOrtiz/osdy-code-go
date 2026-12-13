@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError } from '../../connection';
 import type { GitCommit, GitDiffSelector, GitStatus } from '../../protocol';
@@ -12,6 +12,7 @@ import { CommitDetail, History } from './History';
 import { mergeRows, useGitRead, useGitSession, type GitScope, type Run } from './model';
 import { Refs } from './Refs';
 import { Card, Chip, GitButton, ReadState, ScrollChoices, styles } from './ui';
+import { Touch as Pressable } from '../../ui/Touch';
 
 const tabs = { changes: 'file', refs: 'branch', history: 'history', sync: 'activity' } as const satisfies Record<string, IconName>;
 type Tab = keyof typeof tabs;

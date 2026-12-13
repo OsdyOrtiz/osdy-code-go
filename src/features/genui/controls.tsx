@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { colors, font, radii, spacing, themedStyles } from '../../ui/theme';
 import { genuiCopy } from './copy';
 import { chipFill, look } from './look';
 import type { Editor } from './useEditor';
+import { Touch as Pressable } from '../../ui/Touch';
 
 export type ActionTone = 'primary' | 'ghost' | 'accepted' | 'rejected';
 

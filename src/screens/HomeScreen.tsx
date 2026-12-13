@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, LayoutAnimation, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Connection, ConnectionStatus } from '../connection';
 import type { DialogQueues } from '../dialogs';
 import { formatElapsed, subagentStatusLabel } from '../features/activity';
@@ -10,6 +10,7 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { alpha } from '../ui/palette';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
+import { Touch } from '../ui/Touch';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { DialogCard } from './DialogCard';
 import { homeCopy } from './homeCopy';
@@ -167,12 +168,12 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <View style={styles.top}>
-        <Pressable accessibilityRole="button" accessibilityLabel={strings.switchWorkspace} onPress={onOpenDrawer}
+        <Touch accessibilityRole="button" accessibilityLabel={strings.switchWorkspace} onPress={onOpenDrawer}
           style={styles.workspaceChip}>
           <Icon name="folder" size={20} color={colors.accent} />
           <Text numberOfLines={1} style={styles.chipText}>{workspace?.name ?? strings.workspaces}</Text>
           <Icon name="down" size={14} color={colors.muted} />
-        </Pressable>
+        </Touch>
       </View>
       <View style={styles.hero}>
         <AnimatedLogo size={76} interactive />
@@ -245,7 +246,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
               return (
                 // Siblings, not nested: the accordion row keeps its own press and screen reader focus.
                 <View key={agent.id} style={index > 0 ? styles.divider : undefined}>
-                  <Pressable accessibilityRole="button" onPress={open}
+                  <Touch accessibilityRole="button" onPress={open}
                     style={({ pressed }) => [styles.row, (progress || subagentList.length > 0) && styles.rowTop,
                       pressed && styles.pressed]}>
                     <View style={styles.tile}>
@@ -256,20 +257,20 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
                       <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
                     </View>
                     <Icon name="right" size={18} color={colors.faint} />
-                  </Pressable>
+                  </Touch>
                   {subagentList.length > 0 && (
                     <SubagentAccordion subagents={subagentList} expanded={isExpanded}
                       onToggle={() => toggleSubagents(agent.id)} />
                   )}
                   {(isExpanded || progress) && (
-                    <Pressable accessible={false} style={styles.agentFoot} onPress={open}>
+                    <Touch accessible={false} style={styles.agentFoot} onPress={open}>
                       {isExpanded && <SubagentRows subagents={subagentList} />}
                       {progress && (
                         <View style={styles.track}>
                           <Animated.View style={[styles.progress, { opacity: pulse }]} />
                         </View>
                       )}
-                    </Pressable>
+                    </Touch>
                   )}
                 </View>
               );
@@ -279,7 +280,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
           <View style={styles.group}>
             {openEntries.length === 0 && <Text style={styles.note}>{copy.noOpenSessions}</Text>}
             {openEntries.map(({ agent, workspaceName }, index) => (
-              <Pressable key={agent.id} accessibilityRole="button"
+              <Touch key={agent.id} accessibilityRole="button"
                 style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
                 onPress={() => onOpen({ id: agent.id, title: agent.title })}>
                 <View style={styles.tile}>
@@ -290,14 +291,14 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
                   <Text numberOfLines={1} style={styles.meta}>{workspaceName} · {strings.light[agent.light]}</Text>
                 </View>
                 <Icon name="right" size={18} color={colors.faint} />
-              </Pressable>
+              </Touch>
             ))}
           </View>
           <Text accessibilityRole="header" style={styles.section}>{copy.recentSessions}</Text>
           <View style={styles.group}>
             {recentNote && <Text accessibilityLiveRegion="polite" style={styles.note}>{recentNote}</Text>}
             {recentRows.map((entry, index) => (
-              <Pressable key={JSON.stringify([entry.workspaceId, entry.session.id])} accessibilityRole="button"
+              <Touch key={JSON.stringify([entry.workspaceId, entry.session.id])} accessibilityRole="button"
                 style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
                 onPress={() => void resume(entry)}>
                 <View style={styles.tile}>
@@ -308,7 +309,7 @@ export function HomeScreen({ name, status, workspaces, workspace, loadFailed, no
                   <Text numberOfLines={1} style={styles.meta}>{entry.workspaceName} · {when(entry.date)}</Text>
                 </View>
                 <Icon name="right" size={18} color={colors.faint} />
-              </Pressable>
+              </Touch>
             ))}
             {resumeNote && <Text accessibilityLiveRegion="polite"
               style={[styles.note, (recentNote || recentRows.length > 0) && styles.divider]}>{resumeNote}</Text>}
@@ -324,11 +325,11 @@ function SubagentAccordion({ subagents, expanded, onToggle }: {
 }) {
   const summary = strings.subagentsSummary(subagents.length, subagents.filter(({ status }) => status === 'running').length);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={summary} accessibilityState={{ expanded }}
+    <Touch accessibilityRole="button" accessibilityLabel={summary} accessibilityState={{ expanded }}
       onPress={onToggle} style={styles.accordion}>
       <Text numberOfLines={1} style={styles.accordionText}>{summary}</Text>
       <Icon name={expanded ? 'down' : 'right'} size={16} color={colors.muted} />
-    </Pressable>
+    </Touch>
   );
 }
 

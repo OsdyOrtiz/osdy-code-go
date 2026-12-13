@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { RemoteError } from '../../connection';
 import type { GitCommit, GitCommitDetail, GitHead, GitLog, GitLogScope } from '../../protocol';
 import { Icon } from '../../ui/Icon';
@@ -9,6 +9,7 @@ import { gitCopy } from './copy';
 import { commitId, inputFits, mergeRows, useGitRead, type GitSession, type Run } from './model';
 import { CreateRef, NewWorktree } from './Refs';
 import { Card, Chip, Choice, Counts, Field, GitButton, ReadState, ScrollChoices, styles } from './ui';
+import { Touch as Pressable } from '../../ui/Touch';
 
 type Scope = NonNullable<GitLogScope['scope']>;
 const mergeLog = (previous: GitLog, page: GitLog): GitLog => ({ ...page,
@@ -96,7 +97,7 @@ export function CommitDetail({ commit, head, session, busy, openDiff, onExplain 
         <Text selectable style={styles.code}>{detail.hash}</Text>
         <Text style={styles.note}>{[commit.author, ...commit.coauthors].join(' · ')}</Text>
         <Text selectable style={styles.code}>{detail.message}</Text>
-        <GitButton title={t.explain} icon="sparkles" disabled={disabled} onPress={onExplain} />
+        <GitButton title={t.explain} icon="sparkles" disabled={disabled} onPress={onExplain} sends />
         {detail.truncated && <Text style={styles.note}>{t.truncated}</Text>}
       </Card>
       <Card title={`${t.tabs.changes} · ${detail.files.length}`} icon="file">

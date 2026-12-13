@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { alpha } from '../../../ui/palette';
 import { colors, font, radii, spacing, themedStyles } from '../../../ui/theme';
 import { Action, EditorFooter } from '../controls';
@@ -8,6 +8,7 @@ import { dispatches, dropped } from '../edits/kanban';
 import { chipFill, look } from '../look';
 import type { KanbanCard, KanbanColumn, KanbanSpec } from '../specs';
 import type { Editor } from '../useEditor';
+import { Touch as Pressable } from '../../../ui/Touch';
 
 type Controls = { editor: Editor; selected?: string; select(id: string | undefined): void; columns: KanbanColumn[];
   byColumn: Map<string, KanbanCard[]> };

@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { alpha } from '../../../ui/palette';
 import { colors, currentTheme, font, radii, spacing, themedStyles } from '../../../ui/theme';
 import { Action, EditorFooter } from '../controls';
@@ -9,6 +9,7 @@ import { same } from '../edits/util';
 import { chipFill, look, toneColor } from '../look';
 import { cellText, statusTone, type Column, type TableRow, type TableSpec } from '../specs';
 import type { Editor } from '../useEditor';
+import { Touch as Pressable } from '../../../ui/Touch';
 
 /** Rows drawn inline; the rest are counted. */
 export const TABLE_ROWS = 100;

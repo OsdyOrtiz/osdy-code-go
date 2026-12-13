@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import type { Terminal, Workspace } from '../protocol';
@@ -9,6 +9,7 @@ import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { timing } from '../ui/brand/motion';
+import { Touch } from '../ui/Touch';
 import { colors, font, radii, spacing, themed, themedStyles } from '../ui/theme';
 import { ComposerSheet, inputColors, textStyles } from '../features/composer/parts';
 import { authenticateBiometrics } from './biometrics';
@@ -225,19 +226,19 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       <View style={styles.header}>
         <AnimatedLogo size={44} />
         <AnimatedBanner width={124} heading />
-        {docked && <Pressable accessibilityRole="button" accessibilityLabel={strings.closeDrawer}
+        {docked && <Touch accessibilityRole="button" accessibilityLabel={strings.closeDrawer}
           onPress={() => requestClose()} style={styles.close}>
           <Icon name="left" size={18} color={colors.muted} />
-        </Pressable>}
+        </Touch>}
       </View>
-      <Pressable accessibilityRole="button" onPress={() => requestClose(onDesktops)} style={styles.desktop}>
+      <Touch accessibilityRole="button" onPress={() => requestClose(onDesktops)} style={styles.desktop}>
         <Icon name="monitor" size={18} color={colors.wordmarkOsdy} />
         <View style={styles.flex}>
           <Text numberOfLines={1} style={styles.title}>{name}</Text>
           <Text style={styles.meta}>{connected ? strings.connectedTailnet : strings.status[status]}</Text>
         </View>
         <Icon name="right" size={14} color={colors.faint} />
-      </Pressable>
+      </Touch>
       <View style={styles.search}>
         <Icon name="search" size={16} color={colors.faint} />
         <TextInput accessibilityLabel={strings.searchTabs} placeholder={strings.searchTabs} placeholderTextColor={colors.faint}
@@ -256,7 +257,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
           return (
             <View key={workspace.id}>
               <View style={styles.group}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+                <Touch accessibilityRole="button" accessibilityState={{ expanded: open }}
                   style={styles.workspace} onPress={() => {
                     setExpanded((previous) => ({ ...previous, [workspace.id]: !open }));
                     if (!open) onSelectWorkspace(workspace.id);
@@ -267,13 +268,13 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                   <Text numberOfLines={1} style={[styles.title, styles.flex]}>{workspace.name}</Text>
                   <Text style={styles.count}>{workspace.tabs.length}</Text>
                   <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
-                </Pressable>
-                <Pressable disabled={!!newSession?.pending} accessibilityRole="button"
+                </Touch>
+                <Touch disabled={!!newSession?.pending} accessibilityRole="button"
                   accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
                   accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
                   onPress={() => setAddWorkspaceId(workspace.id)}>
                   <Icon name="plus" size={16} color={colors.muted} />
-                </Pressable>
+                </Touch>
               </View>
               {pendingHere && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.newSessionOpening}</Text>}
               {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
@@ -300,7 +301,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                 return (
                   <View key={tab.id}>
                     <View style={styles.tabRow}>
-                      <Pressable accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
+                      <Touch accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
                         accessibilityState={{ selected, disabled }} disabled={disabled}
                         style={[styles.tab, styles.flex, selected && styles.selectedTab]} onPress={() => {
                           if (!tab.started) {
@@ -316,7 +317,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                           <Icon name="paw" size={15} color={colors.faint} />}
                         <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
                         {!tab.started && <Text style={styles.start}>{action}</Text>}
-                      </Pressable>
+                      </Touch>
                       <CloseRowButton label={strings.closeSession(tab.title)} busy={closingTab}
                         onPress={() => setConfirmClose(tabKey)} />
                     </View>
@@ -329,7 +330,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                       const current = item.id === activeAgentId;
                       const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
                       return (
-                        <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
+                        <Touch key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
                           accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
                           onPress={() => navigate(() => {
                             onSelectWorkspace(workspace.id);
@@ -339,7 +340,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                             <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
                             <Icon name="paw" size={13} color={colors.faint} />}
                           <Text numberOfLines={1} style={[styles.tabTitle, current && styles.selectedText]}>{item.title}</Text>
-                        </Pressable>
+                        </Touch>
                       );
                     })}
                     {terminals && Array.isArray(tab.terminals) && tab.terminals.filter(isTerminalEntry).map((terminal) => {
@@ -349,7 +350,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                       return (
                         <View key={terminal.id}>
                           <View style={styles.tabRow}>
-                            <Pressable accessibilityRole="button" accessibilityLabel={terminal.title}
+                            <Touch accessibilityRole="button" accessibilityLabel={terminal.title}
                               accessibilityState={{ disabled }} disabled={disabled}
                               style={[styles.tab, styles.terminalRow, styles.flex]} onPress={() => void enterTerminal(workspace.id, terminal)}>
                               <Text style={styles.terminalGlyph}>{'›_'}</Text>
@@ -357,7 +358,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
                                 <Text numberOfLines={1} style={styles.title}>{terminal.title}</Text>
                                 <Text numberOfLines={1} style={styles.meta}>{terminal.cwd}</Text>
                               </View>
-                            </Pressable>
+                            </Touch>
                             <CloseRowButton label={strings.terminal.close(terminal.title)} busy={closingTerminal}
                               disabled={terminalBusy} onPress={() => setConfirmClose(terminalKey)} />
                           </View>
@@ -380,7 +381,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       </ScrollView>
       {connected && !closing && addWorkspaceId !== undefined &&
         <ComposerSheet centered title={strings.newSession} onClose={() => setAddWorkspaceId(undefined)}>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.agent}
+          <Touch accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.agent}
             style={({ pressed }) => [styles.addChoice, pressed && styles.choicePressed]} onPress={() => {
               setAddWorkspaceId(undefined);
               void onNewSession(addWorkspaceId).then((next) => {
@@ -392,8 +393,8 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
             }}>
             <Icon name="paw" size={18} color={colors.accent} />
             <Text style={textStyles.label}>{strings.workspaceAdd.agent}</Text>
-          </Pressable>
-          {terminals && <Pressable accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.terminal}
+          </Touch>
+          {terminals && <Touch accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.terminal}
             disabled={terminalBusy} accessibilityState={{ disabled: terminalBusy }}
             style={({ pressed }) => [styles.addChoice, terminalBusy ? styles.addPending : pressed && styles.choicePressed]}
             onPress={() => {
@@ -402,7 +403,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
             }}>
             <Icon name="term" size={18} color={colors.accent} />
             <Text style={textStyles.label}>{strings.workspaceAdd.terminal}</Text>
-          </Pressable>}
+          </Touch>}
         </ComposerSheet>}
     </>
   );
@@ -411,7 +412,7 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
   return (
     <View collapsable={false} style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Animated.View style={[styles.dim, { opacity }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={strings.closeDrawer}
+        <Touch accessibilityRole="button" accessibilityLabel={strings.closeDrawer}
           onPress={() => requestClose()} style={StyleSheet.absoluteFill} />
       </Animated.View>
       <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.panel, { transform: [{ translateX }] }]}>
@@ -425,11 +426,11 @@ function CloseRowButton({ label, busy, disabled = false, onPress }: {
   label: string; busy: boolean; disabled?: boolean; onPress: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label}
+    <Touch accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}
       style={[styles.closeTab, (disabled || busy) && styles.addPending]} onPress={onPress}>
       <Text style={styles.closeGlyph}>×</Text>
-    </Pressable>
+    </Touch>
   );
 }
 

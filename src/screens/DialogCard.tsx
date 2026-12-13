@@ -9,6 +9,7 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
+import { feedback } from '../feedback';
 
 export function DialogCard({ agentId, dialog, generation, connection, onStale, session = false, modal = false }: {
   agentId: string;
@@ -76,7 +77,7 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
         {dialog.options.map((option, index) => (
           <Pressable key={index} accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy}
             style={({ pressed }) => [island.option, pressed && island.optionPressed, busy && island.disabled]}
-            onPress={() => void answer({ value: option })}>
+            onPress={() => { void answer({ value: option }); feedback('tap'); }}>
             <Text style={island.optionText}>{option || strings.emptyOption}</Text>
             <Icon name="right" size={16} color={colors.muted} />
           </Pressable>

@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../../connection';
 import type { ImageRef, Item } from '../../../protocol';
+import { feedback } from '../../../feedback';
 import { setLanguage } from '../../../strings';
 import { ChatImagesProvider, ChatItem } from '..';
 import { transcriptImage } from '../images/download';
@@ -12,6 +13,7 @@ jest.mock('react-native', () => {
     Modal: 'Modal', Linking: { openURL: jest.fn() } };
 });
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('../../../feedback', () => ({ feedback: jest.fn() }));
 
 // Node's hash without Node's types; an image's id is its SHA-256.
 type NodeCrypto = { createHash(algorithm: 'sha256'): { update(data: Uint8Array): { digest(encoding: 'hex'): string } } };
@@ -256,6 +258,27 @@ describe('rendering', () => {
     expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
     act(() => close.props.onPress());
     expect(nodes('Modal')).toHaveLength(0);
+  });
+
+  test('S1: a tile stays natively pressable while its image loads but taps only once it can open', async () => {
+    jest.mocked(feedback).mockClear();
+    const a = picture();
+    render({ kind: 'user', text: 'x', images: [a.ref] });
+    await flush();
+    const tile = () => labelled('Imagen 1')[0];
+    expect(tile().props.disabled).toBeUndefined();
+    expect(tile().props.accessibilityState).toEqual({ disabled: true });
+    act(() => tile().props.onPress());
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(feedback).not.toHaveBeenCalled();
+    await serve(a.bytes);
+    expect(tile().props.disabled).toBeUndefined();
+    act(() => tile().props.onPress());
+    expect(nodes('Modal')).toHaveLength(1);
+    expect(jest.mocked(feedback).mock.calls).toEqual([['tap']]);
+    act(() => labelled('Cerrar imagen')[0].props.onPress());
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap']]);
   });
 
   test('a re-render with the same images downloads nothing again', async () => {

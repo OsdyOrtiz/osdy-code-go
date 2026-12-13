@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { Item, ItemStatus } from '../../protocol';
 import { strings } from '../../strings';
 import { alpha, mix } from '../../ui/palette';
@@ -14,6 +14,7 @@ import { ImageTiles, imageRefs, ToolImages } from './images/ChatImage';
 import { Markdown } from './Markdown';
 import { noticeLook, type Severity } from './notice';
 import { commandLanguage, toolCard, type ToolCard, type ToolIcon } from './tools';
+import { Touch as Pressable } from '../../ui/Touch';
 
 // The desktop's well sizes (session/view.rs INPUT_LINES, OUTPUT_LINES): a command from its head, an output from its tail.
 const INPUT_LINES = 6;

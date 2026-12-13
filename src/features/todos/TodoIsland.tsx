@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { Todo } from '../../protocol';
 import { Icon } from '../../ui/Icon';
 import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '../../ui/theme';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { todoCopy } from './copy';
+import { Touch as Pressable } from '../../ui/Touch';
 
 const BAR_HEIGHTS = [8, 12, 9, 14, 11, 6];
 const MAX_BODY = 288;

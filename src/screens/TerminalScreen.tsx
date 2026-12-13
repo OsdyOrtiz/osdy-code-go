@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { Connection } from '../connection';
 import { toBase64 } from '../features/composer/uploads';
@@ -14,6 +14,7 @@ import { Icon } from '../ui/Icon';
 import { backgroundMotion, motionSpeed, subscribeBackgroundMotion } from '../ui/motionPreference';
 import { mix } from '../ui/palette';
 import { colors, currentTheme, font, radii, spacing, subscribeTheme, themedStyles, typeSize } from '../ui/theme';
+import { Touch as Pressable } from '../ui/Touch';
 
 type Props = {
   connection: Connection;

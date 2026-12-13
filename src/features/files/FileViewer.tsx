@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection } from '../../connection';
 import type { FilePreview } from '../../protocol';
 import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { filesCopy } from './copy';
+import { Touch as Pressable } from '../../ui/Touch';
 
 type PreviewState = { file: FilePreview } | { error: string };
 

@@ -2200,3 +2200,38 @@ test('folding while a panel is docked closes it; unfolding again starts closed',
   expect(docked('docked-agent-panel')).toHaveLength(0);
   expect(texts()).not.toContain(strings.agentPanel);
 });
+
+test('S1: the Inicio workspace chip, an agent row and the drawer rows each give one tap and still navigate', async () => {
+  act(() => root.render(<HomeScreen name="Mac" status="connected" connection={connection} listen={listen} loadFailed={false}
+    workspace={workspace} dialogs={new Map()} onDropDialog={onDropDialog} onOpenDrawer={onOpenDrawer} onOpen={onOpen} />));
+  expect(feedback).not.toHaveBeenCalled();
+  press(strings.switchWorkspace);
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap']]);
+
+  mockWidth = 599;
+  jest.mocked(feedback).mockClear();
+  const idle: Agent = { ...other, title: 'Segundo agente inactivo' };
+  const group = { ...workspace, tabs: [{ ...workspace.tabs[0], agents: [agent, idle] }] };
+  request.mockResolvedValue({ workspaces: [group] });
+  await act(async () => root.render(<DesktopScreen drawerOpen name="Desktop" status="connected"
+    connection={connection} listen={listen} dialogs={new Map()} onDropDialog={onDropDialog}
+    onBack={onBack} onOpen={onOpen} />));
+  expect(feedback).not.toHaveBeenCalled();
+  const drawer = nodes('View').find(({ props }) => props.accessibilityViewIsModal);
+  press(idle.title, drawer);
+  expect(onOpen).toHaveBeenCalledWith({ id: idle.id, title: idle.title });
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap']]);
+});
+
+test('S1: the chat header and the agent panel tabs each give one tap and still open', () => {
+  renderAgent();
+  expect(feedback).not.toHaveBeenCalled();
+  press(strings.switchWorkspace);
+  expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+  press(strings.openAgentPanel);
+  const tab = (label: string) => nodes('Pressable').find(({ props }) => props.accessibilityRole === 'tab' && props.accessibilityLabel === label);
+  act(() => tab(strings.agentPanelTabs.folders)!.props.onPress());
+  expect(tab(strings.agentPanelTabs.folders)!.props.accessibilityState.selected).toBe(true);
+  expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap'], ['tap']]);
+});

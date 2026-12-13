@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { Connection } from '../../connection';
 import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
@@ -6,6 +6,7 @@ import { colors, font, themedStyles } from '../../ui/theme';
 import { previewsCopy } from './copy';
 import { previewLabel, type Problem } from './model';
 import { usePreviews } from './usePreviews';
+import { Touch as Pressable } from '../../ui/Touch';
 
 const problemText = (problem: Problem) => problem === 'outdated' ? previewsCopy().outdated : problem.text;
 

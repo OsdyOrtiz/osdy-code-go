@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import type { ConnectionStatus, Connection } from '../../connection';
 import type { Profile, ProfileEdit, ProfileMode, Profiles, ServiceTier } from '../../protocol';
 import { strings } from '../../strings';
@@ -12,6 +12,7 @@ import { profilesCopy } from './copy';
 import { pickProfileText, shareProfileExport } from './files';
 import { ALL, ORCHESTRATOR, commonValue, draftOf, effortLevels, modelOf, offersTier, type Draft } from './routes';
 import { useProfiles, type ProfileAction } from './useProfiles';
+import { Touch as Pressable } from '../../ui/Touch';
 
 export type ProfilesSectionProps = { agentId?: string; status: ConnectionStatus; connection: Connection };
 

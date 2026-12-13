@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import { RemoteError, type Connection } from '../../connection';
 import type {
@@ -11,6 +11,7 @@ import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '..
 import { untilReset } from '../composer/copy';
 import { ComposerSheet, textStyles } from '../composer/parts';
 import { compactNumber, dollars, elapsed, lastSegment, usageCopy } from './copy';
+import { Touch as Pressable } from '../../ui/Touch';
 
 export type UsageSheetProps = {
   visible: boolean;

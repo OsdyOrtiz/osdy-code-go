@@ -12,6 +12,7 @@ import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/them
 import { useWideLayout } from '../ui/useWideLayout';
 import { isSessionPage, isSessionResumed } from './remoteEvents';
 import { styles } from './styles';
+import { tapping } from '../ui/Touch';
 
 type Props = {
   workspace: Workspace;
@@ -174,10 +175,10 @@ export function SessionsScreen({ workspace, workspaces, connection, generation, 
           <View accessibilityRole="radiogroup" accessibilityLabel={strings.historyScope} style={local.segments}>
             {[false, true].map((option) => <Pressable key={String(option)} accessibilityRole="radio"
               accessibilityState={{ selected: option === all, checked: option === all }}
-              style={[local.segment, option === all && local.selected]} onPress={() => {
+              style={[local.segment, option === all && local.selected]} onPress={tapping(() => {
                 setAll(option);
                 setResumeProblem(undefined);
-              }}>
+              })}>
               <Text style={[local.segmentLabel, option === all && local.selectedLabel]}>
                 {option ? strings.historyAllProjects : strings.historyThisProject}
               </Text>
@@ -198,7 +199,7 @@ export function SessionsScreen({ workspace, workspaces, connection, generation, 
             {day && <Text accessibilityRole="header" style={local.day}>{day}</Text>}
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }} disabled={loading}
               style={({ pressed }) => [local.row, current && local.current, pressed && local.pressed]}
-              onPress={() => void resume(workspaceId, session)}>
+              onPress={tapping(() => void resume(workspaceId, session), loading)}>
               {current && <View style={local.stripe} />}
               <View style={local.tile}>
                 <Icon name={current ? 'check' : 'paw'} size={15} color={current ? colors.accent : colors.muted} />

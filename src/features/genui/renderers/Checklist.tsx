@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { alpha } from '../../../ui/palette';
 import { colors, font, radii, spacing, themedStyles } from '../../../ui/theme';
@@ -9,6 +9,7 @@ import { idsOf, moved, nextStep, running, runOf, statusOf, stepNumber, steps } f
 import { chipFill, look } from '../look';
 import type { ChecklistItem, ChecklistSpec, ItemStatus } from '../specs';
 import type { Editor } from '../useEditor';
+import { Touch as Pressable } from '../../../ui/Touch';
 
 const count = (items: ChecklistItem[]): { done: number; total: number } => items.reduce((sum, item) => {
   const nested = count(item.items);

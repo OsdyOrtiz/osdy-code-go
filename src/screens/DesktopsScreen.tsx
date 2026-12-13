@@ -1,4 +1,4 @@
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
@@ -13,6 +13,7 @@ import { Spinner } from '../ui/Spinner';
 import type { Update } from '../update';
 import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
+import { Touch as Pressable } from '../ui/Touch';
 
 const statusColor = themed((): Record<ConnectionStatus, string> => ({
   connected: colors.ok,

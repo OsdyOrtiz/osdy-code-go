@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { alpha } from '../../../ui/palette';
 import { colors, currentTheme, font, radii, spacing, themedStyles } from '../../../ui/theme';
 import { Action, EditorFooter } from '../controls';
@@ -9,6 +9,7 @@ import { formatNumber, type Json } from '../edits/util';
 import { chipFill, look } from '../look';
 import { cellText, type FormField, type FormSpec } from '../specs';
 import type { Editor } from '../useEditor';
+import { Touch as Pressable } from '../../../ui/Touch';
 
 type Answer = { value: unknown; onChange?: (value: unknown) => void; disabled: boolean };
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { Connection } from '../../connection';
 import type { Activity } from '../../protocol';
 import { formatElapsed } from '../activity';
@@ -9,6 +9,7 @@ import { colors, font, themedStyles } from '../../ui/theme';
 import { previewsCopy } from './copy';
 import type { Problem } from './model';
 import { useJobCancel } from './useJobCancel';
+import { Touch as Pressable } from '../../ui/Touch';
 
 const problemText = (problem: Problem) => problem === 'outdated' ? previewsCopy().stopOutdated : problem.text;
 const noJobs: [] = [];

@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import { strings } from '../strings';
@@ -9,6 +9,7 @@ import { Glass } from '../ui/Glass';
 import { Icon } from '../ui/Icon';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
+import { Touch as Pressable } from '../ui/Touch';
 
 type Props = { name: string } & (
   | { status: ConnectionStatus; onOpen: () => void }

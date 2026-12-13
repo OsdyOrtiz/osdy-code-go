@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
 import { AccountsSection } from '../features/account';
@@ -18,6 +18,7 @@ import { strings } from '../strings';
 import { Icon, type IconName } from '../ui/Icon';
 import { colors, font, spacing, themedStyles, typeSize } from '../ui/theme';
 import { useOverlayTransition } from './WorkspaceDrawer';
+import { Touch as Pressable } from '../ui/Touch';
 
 export type ListDir = (path: string) => Promise<Results['list_dir']>;
 

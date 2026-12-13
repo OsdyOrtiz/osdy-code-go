@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { fitsUtf8, RemoteError } from '../../connection';
 import type { GitDiffSelector, GitHead, GitPath, GitStatus } from '../../protocol';
 import { Icon } from '../../ui/Icon';
@@ -7,6 +7,7 @@ import { colors } from '../../ui/theme';
 import { gitCopy } from './copy';
 import { inputFits, type GitSession, type Run } from './model';
 import { Card, Chip, Choice, Counts, Field, GitButton, styles } from './ui';
+import { Touch as Pressable } from '../../ui/Touch';
 
 export type OpenDiff = (path: string, selection: GitDiffSelector) => void;
 const messageLimit = 16 * 1024;

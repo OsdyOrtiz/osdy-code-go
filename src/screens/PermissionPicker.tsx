@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
 import { ComposerSheet } from '../features/composer/parts';
 import type { PermissionMode, Results } from '../protocol';
@@ -9,6 +9,7 @@ import { Icon } from '../ui/Icon';
 import { colors, font, radii, spacing, themedStyles } from '../ui/theme';
 import { authenticateBiometrics } from './biometrics';
 import { styles } from './styles';
+import { Touch as Pressable } from '../ui/Touch';
 
 const modes = ['normal', 'auto', 'yolo', 'super-yolo'] as const;
 

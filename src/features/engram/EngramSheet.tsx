@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Connection } from '../../connection';
 import type { EngramScope, Memory } from '../../protocol';
 import { Button } from '../../ui/Button';
@@ -13,6 +13,7 @@ import {
   canLoadMore, moreListing, parseSections, RECENT_PAGE, updatedLabel, type Problem, type SectionKind, type Strip,
 } from './model';
 import { useEngram } from './useEngram';
+import { Touch as Pressable } from '../../ui/Touch';
 
 // The desktop's memory/view.rs colors, by theme role: purple is the accent, petal magenta, champagne amber.
 function kindColor(kind: string) {
