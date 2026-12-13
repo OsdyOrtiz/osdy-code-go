@@ -850,15 +850,30 @@ test('Escritorios shows the hero and known status without changing open, forget,
     node.props.accessibilityLabel === 'Desvincular: PC');
   act(() => forget?.props.onPress());
   expect(onForget).not.toHaveBeenCalled();
-  const alerts = jest.mocked(Alert.alert).mock.calls;
-  expect(alerts[0]).toEqual([
-    '¿Desvincular «PC»?', 'Para volver a conectarte, vas a tener que vincular este escritorio de nuevo.',
-    [{ text: 'Cancelar', style: 'cancel' }, { text: 'Desvincular', style: 'destructive', onPress: expect.any(Function) }],
+  // An in-app dialog in the app's design, not the system alert.
+  expect(Alert.alert).not.toHaveBeenCalled();
+  const dialog = () => {
+    const modals = nodes('Modal');
+    expect(modals).toHaveLength(1);
+    expect(modals[0].props).toMatchObject({ transparent: true, animationType: 'fade',
+      supportedOrientations: ['portrait', 'landscape'] });
+    expect(modals[0].queryAll((node) => node.props.accessibilityViewIsModal)).toHaveLength(1);
+    return modals[0];
+  };
+  expect(dialog().queryAll((node) => node.type === 'Text').map((node) => node.children.join(''))).toEqual([
+    '¿Desvincular «PC»?', 'Para volver a conectarte, vas a tener que vincular este escritorio de nuevo.', 'Cancelar', 'Desvincular',
   ]);
-  act(() => alerts[0][2]![0].onPress?.());
+  press('Cancelar', dialog());
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(onForget).not.toHaveBeenCalled();
+  // Android back cancels.
+  press('Desvincular: PC');
+  act(() => dialog().props.onRequestClose());
+  expect(nodes('Modal')).toHaveLength(0);
   expect(onForget).not.toHaveBeenCalled();
   press('Desvincular: PC');
-  act(() => alerts[1][2]![1].onPress!());
+  press('Desvincular', dialog());
+  expect(nodes('Modal')).toHaveLength(0);
   press('Vincular un escritorio');
   expect(onOpen.mock.calls).toEqual([['d']]);
   expect(onForget.mock.calls).toEqual([['p']]);
@@ -974,7 +989,7 @@ test.each([
       press('Escritorios');
       press('Desvincular: Second');
       expect(registrations()).toEqual([[en, es], [en, es], []]);
-      act(() => jest.mocked(Alert.alert).mock.calls[0][2]![1].onPress!());
+      press('Desvincular', nodes('Modal')[0]);
       const cleared = { expoToken: null };
       expect(registrations()).toEqual([[en, es], [en, es, cleared], []]);
       expect(forgetDesktop).not.toHaveBeenCalled();

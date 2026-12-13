@@ -1,4 +1,6 @@
-import { Alert, Linking, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { Linking, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
@@ -46,6 +48,7 @@ export function DesktopsScreen({
   const { width } = useWindowDimensions();
   const firstTitleSize = Math.max(20, Math.min(26, 26 - (390 - width) / 10));
   const disabled = loading || busy;
+  const [forgetting, setForgetting] = useState<Desktop>();
   const empty = !loading && !message && !desktops.length;
   const [guideLead, guideAction, guideTail] = strings.pairingGuide;
   const pairAction = (
@@ -120,10 +123,7 @@ export function DesktopsScreen({
             </Pressable> : <View style={local.details}>{details}</View>}
             <Pressable accessibilityRole="button" accessibilityLabel={strings.forgetDesktop(desktop.name)}
               accessibilityState={{ disabled }} disabled={disabled}
-              onPress={() => Alert.alert(strings.confirmForget(desktop.name), strings.forgetMessage, [
-                { text: strings.cancel, style: 'cancel' },
-                { text: strings.forget, style: 'destructive', onPress: () => onForget(desktop.id) },
-              ])}
+              onPress={() => setForgetting(desktop)}
               style={({ pressed }) => [local.forget, disabled && local.disabled, pressed && local.pressed]}>
               <Text style={local.forgetLabel}>{strings.forget}</Text>
             </Pressable>
@@ -142,6 +142,23 @@ export function DesktopsScreen({
       </View>}
       {!empty && pairAction}
     </ScrollView>
+    {forgetting && <Modal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={() => setForgetting(undefined)}>
+      <SafeAreaProvider>
+        <SafeAreaView style={local.scrim}>
+          <Glass accessibilityViewIsModal style={local.dialog}>
+            <Text accessibilityRole="header" style={local.dialogTitle}>{strings.confirmForget(forgetting.name)}</Text>
+            <Text style={local.dialogMessage}>{strings.forgetMessage}</Text>
+            <View style={local.dialogActions}>
+              <Button variant="secondary" style={local.dialogAction} title={strings.cancel}
+                onPress={() => setForgetting(undefined)} />
+              <Button variant="primary" style={[local.dialogAction, local.destructive]} title={strings.forget}
+                onPress={() => { setForgetting(undefined); onForget(forgetting.id); }} />
+            </View>
+          </Glass>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </Modal>}
     </>
   );
 }
@@ -185,5 +202,13 @@ const local = themedStyles(() => ({
   cta: { minHeight: 54, marginTop: spacing.lg, padding: spacing.lg, borderRadius: radii.pane, overflow: 'hidden',
     backgroundColor: colors.wordmarkOsdy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   firstCta: { marginTop: 'auto', minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radii.card },
+  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  dialog: { width: '100%', maxWidth: 440, padding: spacing.xxl, gap: spacing.lg, borderRadius: radii.island,
+    backgroundColor: colors.popover, borderColor: colors.border },
+  dialogTitle: { color: colors.fg, fontSize: typeSize.title, ...font.bold },
+  dialogMessage: { ...font.regular, color: colors.muted, fontSize: typeSize.body, lineHeight: 23 },
+  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, marginTop: spacing.sm },
+  dialogAction: { flexGrow: 1, flexBasis: 128, minHeight: 48 },
+  destructive: { backgroundColor: colors.danger },
   ctaLabel: { color: colors.onAccent, fontSize: typeSize.body, ...font.extrabold, flexShrink: 1, textAlign: 'center' },
 }));
