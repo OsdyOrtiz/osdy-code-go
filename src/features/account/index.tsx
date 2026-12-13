@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { ConnectionStatus } from '../../connection';
+import type { Connection, ConnectionStatus } from '../../connection';
 import type { Account, Accounts, DesktopInfo } from '../../protocol';
 import { styles as screenStyles } from '../../screens/styles';
 import { language as currentLanguage, strings, type Language } from '../../strings';
@@ -15,6 +15,8 @@ import { colors, currentTheme, font, radii, setTheme, spacing, subscribeTheme, t
 import { themeCatalog } from '../../ui/themeCatalog';
 import { useReducedMotion } from '../../ui/useReducedMotion';
 import { useWideLayout } from '../../ui/useWideLayout';
+import { palCopy } from '../pal/copy';
+import { PalPicker } from '../pal/PalPicker';
 import { About } from './About';
 import { accountCopy } from './copy';
 import { MotionBar } from './MotionBar';
@@ -29,14 +31,15 @@ export function AppSettingsProvider({ language, onLanguageChange, children }: Ap
 }
 
 /** A setting's own screen; `null` is the list of settings. */
-type Setting = 'language' | 'themes' | 'about';
+type Setting = 'language' | 'themes' | 'pal' | 'about';
 // A theme change remounts every screen: reopen the screen that was showing under the previous theme.
 let remembered: { setting: Setting | null; theme: string } | undefined;
 
-export type AccountScreenProps = { status: ConnectionStatus; desktop?: DesktopInfo };
+export type AccountScreenProps = { status: ConnectionStatus; connection: Connection; desktop?: DesktopInfo };
 
-export function AccountScreen({ status, desktop }: AccountScreenProps) {
+export function AccountScreen({ status, connection, desktop }: AccountScreenProps) {
   const t = accountCopy();
+  const pal = palCopy();
   const [setting, setSetting] = useState<Setting | null>(() =>
     remembered && remembered.theme !== currentTheme().name ? remembered.setting : null);
   useEffect(() => { remembered = { setting, theme: currentTheme().name }; }, [setting]);
@@ -67,10 +70,13 @@ export function AccountScreen({ status, desktop }: AccountScreenProps) {
               <Icon name="left" size={20} color={colors.accent} />
               <Text style={[styles.backLabel, styles.onBackdrop]}>{t.back}</Text>
             </Pressable>
-            <Text accessibilityRole="header" style={styles.heading}>{t.screens[setting]}</Text>
+            <Text accessibilityRole="header" style={styles.heading}>{setting === 'pal' ? pal.title : t.screens[setting]}</Text>
           </View>
           {setting === 'language' ? <LanguageSection /> : setting === 'themes' ? <ThemesSection reduced={reduced} />
-            : <About desktop={status === 'connected' ? desktop : undefined} />}
+            : setting === 'pal' ? (status === 'connected'
+              ? <PalPicker key={connection.generation} connection={connection} generation={connection.generation} />
+              : <Text style={[styles.note, styles.onBackdrop]}>{pal.offline}</Text>)
+              : <About desktop={status === 'connected' ? desktop : undefined} />}
         </> : <>
           <Text accessibilityRole="header" style={styles.heading}>{strings.account}</Text>
           <SettingsList onOpen={setSetting} />
@@ -142,9 +148,9 @@ export function AccountsSection({ accounts, notice: problem, actions }: {
 }
 
 const settingIcons: Record<Setting, IconName> = {
-  language: 'feather', themes: 'sparkles', about: 'info',
+  language: 'feather', themes: 'sparkles', pal: 'paw', about: 'info',
 };
-const settings = ['language', 'themes', 'about'] as const;
+const settings = ['language', 'themes', 'pal', 'about'] as const;
 
 /** Each screen slides and fades in from its side; with reduced motion it simply appears. */
 function Enter({ from, reduced, children }: { from: number; reduced: boolean; children: ReactNode }) {
@@ -166,12 +172,15 @@ function Enter({ from, reduced, children }: { from: number; reduced: boolean; ch
 /** The preference rows: icon, title, the current value and a chevron to its own screen. */
 function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
   const t = accountCopy();
+  const pal = palCopy();
+  const titles = { ...t.screens, pal: pal.title };
   const language = useContext(AppSettingsContext)?.language ?? currentLanguage;
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const motion = useSyncExternalStore(subscribeBackgroundMotion, backgroundMotion);
   const values: Record<Setting, string> = {
     language: strings.languageName[language],
     themes: `${theme.name} · ${t.motionValues[motion]}`,
+    pal: pal.subtitle,
     about: t.aboutValue,
   };
   return (
@@ -179,14 +188,14 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
       <SectionTitle title={t.preferences} />
       <View style={styles.group}>
         {settings.map((setting, index) => (
-          <Pressable key={setting} accessibilityRole="button" accessibilityLabel={t.screens[setting]}
+          <Pressable key={setting} accessibilityRole="button" accessibilityLabel={titles[setting]}
             accessibilityValue={{ text: values[setting] }} onPress={() => onOpen(setting)}
             style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
             <View style={[styles.tile, styles.tileActive]}>
               <Icon name={settingIcons[setting]} size={18} color={colors.accent} />
             </View>
             <View style={styles.grow}>
-              <Text style={styles.label}>{t.screens[setting]}</Text>
+              <Text style={styles.label}>{titles[setting]}</Text>
               <Text numberOfLines={1} style={styles.note}>{values[setting]}</Text>
             </View>
             <Icon name="right" size={18} color={colors.faint} />

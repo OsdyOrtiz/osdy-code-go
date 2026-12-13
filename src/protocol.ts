@@ -39,6 +39,8 @@ export type Request =
   | { id: string; method: 'close_session'; params: { tabId: string } }
   | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
+  /** A file path relative to the agent's `cwd`, with the same visibility rules as `list_dir`. */
+  | { id: string; method: 'read_file'; params: { agentId: string; path: string } }
   | { id: string; method: 'set_model'; params: { agentId: string; model: string; provider?: string } }
   | { id: string; method: 'set_thinking_level'; params: { agentId: string; level: string } }
   | { id: string; method: 'compact'; params: { agentId: string } }
@@ -49,8 +51,11 @@ export type Request =
   | { id: string; method: 'usage_stats'; params?: { range?: StatsRange; refresh?: boolean } }
   | { id: string; method: 'get_profiles'; params: { agentId: string } }
   | { id: string; method: 'profile_action'; params: ProfileActionParams }
-  /** `offset`: bytes already received, below the sheet's size. */
+  /** `sprite`: a live or catalog preview sheet. `offset`: bytes already received, below the sheet's size. */
   | { id: string; method: 'pal_sprite'; params: { sprite: string; offset: number } }
+  /** Omit `cursor` on the first page; pass `nextCursor` back unchanged. */
+  | { id: string; method: 'list_pals'; params?: { cursor?: string } }
+  | { id: string; method: 'select_pal'; params: { palId: string } }
   | { id: string; method: 'set_review_mode'; params: { agentId: string; enabled: boolean; scope: ReviewChangeScope } }
   | { id: string; method: 'confirm_review_mode'; params: { agentId: string; token: string } }
   | { id: string; method: 'upload_begin'; params: { agentId: string; name: string; size: number } }
@@ -115,6 +120,7 @@ export type Results = {
   register_push: Record<string, never>;
   /** One folder level, folders first; at most 500 entries, `truncated` when more were left out. */
   list_dir: { entries: Entry[]; truncated?: true };
+  read_file: FilePreview;
   /** Once the agent switched; new thinking levels arrive in the next patch. */
   set_model: { model: Model };
   /** Once the agent accepted the level; `not_ready` when it refused (the desktop undoes its change). */
@@ -128,8 +134,12 @@ export type Results = {
   /** The desktop's Profiles screen (`/gentle:profiles`) for the agent's tab. */
   get_profiles: Profiles;
   profile_action: ProfileActionResult;
-  /** Up to 524288 bytes of the current Pal's sheet from `offset`, base64 in `data`; `total` is its size. */
+  /** Up to 524288 bytes of a live or catalog Pal's sheet from `offset`, base64 in `data`; `total` is its size. */
   pal_sprite: { data: string; offset: number; total: number; mime: string };
+  /** Up to 50 rows. `selectedId` is the resolved selection, even if the live Pal is off. */
+  list_pals: { pals: PalChoice[]; selectedId: string | null; nextCursor?: string; truncated?: true };
+  /** Once applied to the desktop's settings; the live Pal still comes from the `pal` event. */
+  select_pal: { selectedId: string };
   /** `confirm`: nothing changed yet, show `text` and send `token` back only if approved; `state`: applied. */
   set_review_mode: { confirm: { text: string; token: string } } | { state: ReviewState };
   /** A stale or unknown token is `bad_request`: ask again with `set_review_mode`. */
@@ -292,6 +302,9 @@ export type GitChange = {
 };
 
 export type Entry = { name: string; kind: 'dir' | 'file' };
+
+/** Read-only file preview: `size` in bytes, with at most 128 KiB of UTF-8 text or no content for binary. */
+export type FilePreview = { kind: 'text'; text: string; size: number; truncated?: true } | { kind: 'binary'; size: number };
 
 // Phase 3 composer: osdy-code-desktop/docs/remote-protocol.md#types (Composer, Model, Context, Plan, PlanWindow),
 // #events and #requests (set_model, set_thinking_level, compact). A snapshot without composer is unsupported;
@@ -518,8 +531,8 @@ export type SyncDone = { ok: boolean; message: string; ignored?: string };
 /** A loopback `http` URL the agent's tool output printed; `id` is opaque and stable per origin. */
 export type Preview = { id: string; url: string };
 
-// Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal). Read-only; a desktop without it never sends
-// `pal` and answers `pal_sprite` with `unknown_method`.
+// Pal: osdy-code-desktop/docs/remote-protocol.md#pal and #types (Pal, PalChoice). A desktop without the live Pal
+// never sends `pal` and answers `pal_sprite` with `unknown_method`; the catalog methods are additive.
 export type PalPose = 'idle' | 'running' | 'waiting' | 'review' | 'jumping' | 'failed';
 
 /**
@@ -529,6 +542,9 @@ export type PalPose = 'idle' | 'running' | 'waiting' | 'review' | 'jumping' | 'f
 export type Pal = {
   id: string; name: string; version: 1 | 2; sprite: string; pose: PalPose | (string & {}); row: number; frames: number[];
 };
+
+/** A library row; `preview` may name a sheet even when the Pal isn't selected or on screen. */
+export type PalChoice = { id: string; name: string; preview: { sprite: string; version: 1 | 2 } | null };
 
 // Generative UI: osdy-code-desktop/docs/remote-protocol.md#generative-ui. A desktop without it answers
 // `genui_surfaces` and `genui_event` with `unknown_method` and sends no `ui` on items.

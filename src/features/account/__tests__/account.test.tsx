@@ -84,7 +84,7 @@ const emit = (frame: object) => act(() => { for (const listener of listeners) li
 const snapshot = (fields: object) => emit({ event: 'snapshot', data: { agentId, epoch: 1, omitted: 0, items: [], ...fields } });
 const patch = (fields: object) => emit({ event: 'patch', data: { agentId, epoch: 1, from: 0, items: [], running: false, ...fields } });
 const render = (props: { desktop?: DesktopInfo; status?: ConnectionStatus } = {}) =>
-  act(() => root.render(<AccountScreen status={props.status ?? 'connected'} desktop={props.desktop} />));
+  act(() => root.render(<AccountScreen status={props.status ?? 'connected'} connection={connection} desktop={props.desktop} />));
 const confirmation = { id: 'request', kind: 'confirm', title: '¿Cambiar de cuenta?', message: 'Osdy Gentle' } as const;
 const renderAgent = (dialog?: Dialog) =>
   act(() => root.render(<AgentScreen agentId={agentId} gone={false} status="connected" connection={connection}
@@ -356,12 +356,13 @@ test('the bar answers the accessibility increment and decrement actions and stop
   expect(control('Temas').props.accessibilityValue).toEqual({ text: 'Mapache Neon Tokyo · Animaciones apagadas' });
 });
 
-test('Ajustes lists only language, themes and About with their current values, without reading agent data', () => {
+test('Ajustes lists preferences, including Osdy Pal, without making desktop requests', () => {
   render();
   expect(heading()).toBe('Ajustes');
   const rows = find('Pressable').filter(({ props }) => props.accessibilityRole === 'button');
   expect(rows.map(({ props }) => [props.accessibilityLabel, props.accessibilityValue.text])).toEqual([
-    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'], ['Acerca de', 'Información del proyecto']]);
+    ['Idioma', 'Español'], ['Temas', 'Mapache Neon Tokyo · Animaciones normales'],
+    ['Osdy Pal', 'Cambia el Pal elegido en tu escritorio.'], ['Acerca de', 'Información del proyecto']]);
   for (const row of rows) expect(row.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
   expect(texts()).toEqual(expect.arrayContaining(['Preferencias', 'Español']));
   for (const absent of ['Cuentas y modelos', 'Cuentas Osdy', 'Personal', 'Oscuros', 'Animaciones del fondo', 'Osdy Code Go']) {

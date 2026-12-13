@@ -5,7 +5,7 @@ import { isPalSprite } from '../../screens/remoteEvents';
 /** The desktop offers no sheet over 16 MiB. */
 const maxSheetBytes = 16 * 1024 * 1024;
 
-// One download per sheet, shared by every chat that asks while it runs.
+// One download per sheet, shared by the live logo and catalog previews.
 const downloads = new Map<string, Promise<string>>();
 
 /**
@@ -13,6 +13,8 @@ const downloads = new Map<string, Promise<string>>();
  * Rejects with the desktop's error: `not_found` once the Pal changed, `unknown_method` on an older desktop.
  */
 export function palSheet(connection: Connection, generation: number, sprite: string): Promise<string> {
+  // The digest is also the cache filename, including for catalog previews.
+  if (!/^[0-9a-f]{64}$/.test(sprite)) return Promise.reject(new RemoteError('bad_response'));
   let download = downloads.get(sprite);
   if (!download) {
     download = fetchSheet(connection, generation, sprite).finally(() => downloads.delete(sprite));

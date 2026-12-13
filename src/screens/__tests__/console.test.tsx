@@ -645,7 +645,7 @@ test('the model sheet holds the real permission modes and the desktop RDD switch
   expect(texts()).toContain(`${strings.mode.auto} · ${strings.savedAsDefault}`);
 });
 
-test('Ajustes shows only language, themes and About and returns to the same inventory', async () => {
+test('Ajustes shows preferences and returns to the same inventory', async () => {
   function Shell() {
     const [showAccount, setShowAccount] = useState(false);
     const account = { showAccount, onAccount: () => setShowAccount(true) };
@@ -662,7 +662,7 @@ test('Ajustes shows only language, themes and About and returns to the same inve
   expect(nodes('Text').some((node) => node.props.accessibilityRole === 'header' && node.children.join('') === 'Ajustes')).toBe(true);
   // Ajustes opens on its list of settings; each one has its own screen.
   expect(nodes('Pressable').filter((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityValue)
-    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Acerca de']);
+    .map((node) => node.props.accessibilityLabel)).toEqual(['Idioma', 'Temas', 'Osdy Pal', 'Acerca de']);
   expect(texts()).not.toContain('Cargando cuentas…');
   expect(texts()).not.toContain('Simulado');
   expect(texts()).not.toContain('Modo de revisión (RDD)');

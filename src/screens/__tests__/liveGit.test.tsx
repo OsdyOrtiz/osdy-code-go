@@ -201,7 +201,7 @@ test('Carpetas lists the root on open and expands a folder with the joined path'
   const order = texts();
   expect(order.indexOf('crates')).toBeLessThan(order.indexOf('docs'));
   expect(order.indexOf('docs')).toBeLessThan(order.indexOf('Cargo.toml'));
-  expect(nodes('Pressable').some((node) => node.props.accessibilityLabel === 'Cargo.toml')).toBe(false);
+  expect(sentAfterSubscribe()).toHaveLength(1);
 
   press('crates');
   expect(sentAfterSubscribe()[1]).toEqual({ id: '4', method: 'list_dir', params: { agentId, path: 'crates' } });
@@ -243,4 +243,60 @@ test('a folder error stays on that folder; the rest of the tree keeps working', 
   press('empty');
   await reply('5', { result: { entries: [] } });
   expect(texts()).toContain('Carpeta vacía.');
+});
+
+test('a nested file opens a two-axis read-only preview, then returns to the open tree', async () => {
+  snapshot({});
+  openTab('Carpetas');
+  await reply('3', { result: { entries: [{ name: 'docs', kind: 'dir' }] } });
+  press('docs');
+  await reply('4', { result: { entries: [{ name: 'notes.txt', kind: 'file' }] } });
+  press('notes.txt');
+  expect(sentAfterSubscribe()[2]).toEqual({ id: '5', method: 'read_file', params: { agentId, path: 'docs/notes.txt' } });
+  const [viewer] = nodes('Modal').filter((node) => node.props.visible);
+  const previewTexts = () => nodes('Modal').find((node) => node.props.visible)
+    ?.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+  expect(previewTexts()).toEqual(expect.arrayContaining(['docs/notes.txt', 'Cargando archivo…']));
+  await reply('5', { result: { kind: 'text', text: 'hello\n  again\n', size: 14 } });
+  expect(previewTexts()).toContain('hello\n  again\n');
+  expect(previewTexts()).not.toContain('Cargando archivo…');
+  const [loaded] = nodes('Modal').filter((node) => node.props.visible);
+  const scrolls = loaded.queryAll((node) => node.type === 'ScrollView');
+  expect(scrolls.map(({ props }) => !!props.horizontal).sort()).toEqual([false, true]);
+  expect(loaded.queryAll((node) => node.type === 'TextInput')).toHaveLength(0);
+  act(() => viewer.props.onRequestClose());
+  expect(previewTexts()).toBeUndefined();
+  expect(texts()).toContain('notes.txt');
+  expect(sentAfterSubscribe()).toHaveLength(3);
+});
+
+test.each([
+  ['a truncated file', { result: { kind: 'text', text: 'prefix', size: 200_000, truncated: true } },
+    'Vista previa recortada. Solo se muestra el comienzo del archivo.', 'prefix'],
+  ['a binary file', { result: { kind: 'binary', size: 3261 } },
+    'Este archivo es binario y no se puede mostrar como texto.', undefined],
+  ['a missing file', { error: { code: 'not_found', message: 'gone' } },
+    'Este archivo ya no está disponible.', undefined],
+  ['an old desktop', { error: { code: 'unknown_method', message: 'read_file' } },
+    'Actualiza Osdy Code Desktop para leer archivos.', undefined],
+  ['an unreadable file', { error: { code: 'not_ready', message: 'cannot read' } },
+    'No se pudo leer el archivo.', undefined],
+])('the file viewer handles %s', async (_, body, message, content) => {
+  snapshot({});
+  openTab('Carpetas');
+  await reply('3', { result: { entries: [{ name: 'notes.txt', kind: 'file' }] } });
+  press('notes.txt');
+  expect(sentAfterSubscribe()[1]).toEqual({ id: '4', method: 'read_file', params: { agentId, path: 'notes.txt' } });
+  await reply('4', body);
+  const [viewer] = nodes('Modal').filter((node) => node.props.visible);
+  const copy = viewer.queryAll((node) => node.type === 'Text').map((node) => node.children.join(''));
+  expect(copy).toContain(message);
+  expect(copy).not.toContain('Cargando archivo…');
+  const scrolls = viewer.queryAll((node) => node.type === 'ScrollView');
+  if (content) expect(copy).toContain(content);
+  else expect(scrolls).toHaveLength(0);
+  press('Cerrar archivo');
+  expect(nodes('Modal').filter((node) => node.props.visible)).toHaveLength(0);
+  expect(texts()).toContain('notes.txt');
+  expect(sentAfterSubscribe()).toHaveLength(2);
 });

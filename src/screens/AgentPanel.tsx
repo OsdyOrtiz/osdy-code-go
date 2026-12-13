@@ -6,6 +6,7 @@ import { AccountsSection } from '../features/account';
 import { accountCopy } from '../features/account/copy';
 import { ActivityPanel, type LoadJobOutput } from '../features/activity';
 import { EngramTab, engramCopy } from '../features/engram';
+import { FileViewer } from '../features/files/FileViewer';
 import { PreviewsTab, previewsCopy } from '../features/previews';
 import { ProfilesSection, profilesCopy } from '../features/profiles';
 import type { Activity, Entry, Git, GitChange, Results } from '../protocol';
@@ -102,7 +103,9 @@ export function AgentPanel({
       <ScrollView key={tab} style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {tab === 'activity' && <ActivityPanel activity={activity} loadJobOutput={loadJobOutput} embedded />}
         {tab === 'folders' && (
-          <Section title={strings.projectFolders}><FolderTree listDir={listDir} /></Section>
+          <Section title={strings.projectFolders}>
+            <FolderTree key={sessionKey} listDir={listDir} {...session} reducedMotion={reducedMotion} />
+          </Section>
         )}
         {tab === 'git' && (!git ? (
           <Text style={styles.meta}>{git === null ? strings.gitUnavailable : strings.gitLoading}</Text>
@@ -177,7 +180,10 @@ function folderError(error: unknown): string {
 }
 
 /** Lazy project tree: the root on open, then one `list_dir` per folder the first time it expands. */
-function FolderTree({ listDir }: { listDir: ListDir }) {
+function FolderTree({ listDir, agentId, connection, generation, reducedMotion }: {
+  listDir: ListDir; agentId: string; connection: Connection; generation: number; reducedMotion: boolean;
+}) {
+  const [file, setFile] = useState<string>();
   const [listings, setListings] = useState<Record<string, Listing>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const active = useRef(true);
@@ -216,10 +222,11 @@ function FolderTree({ listDir }: { listDir: ListDir }) {
         {listing.entries.map(({ name, kind }) => {
           const child = path ? `${path}/${name}` : name;
           if (kind === 'file') return (
-            <View key={`f:${name}`} style={[styles.row, indent]}>
+            <Pressable key={`f:${name}`} accessibilityRole="button" accessibilityLabel={name} onPress={() => setFile(child)}
+              style={({ pressed }) => [styles.row, styles.fileRow, indent, pressed && styles.pressed]}>
               <Icon name="file" size={14} color={colors.muted} />
               <Text numberOfLines={1} style={[styles.text, styles.flex]}>{name}</Text>
-            </View>
+            </Pressable>
           );
           const open = expanded.has(child);
           return (
@@ -238,7 +245,11 @@ function FolderTree({ listDir }: { listDir: ListDir }) {
       </>
     );
   };
-  return level('', 0);
+  return <>
+    {level('', 0)}
+    {file !== undefined && <FileViewer key={file} path={file} agentId={agentId} connection={connection} generation={generation}
+      reducedMotion={reducedMotion} onClose={() => setFile(undefined)} />}
+  </>;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -277,6 +288,7 @@ const styles = themedStyles(() => ({
   meta: { color: colors.muted, ...font.regular, fontSize: 13 },
   label: { color: colors.muted, fontSize: 12, ...font.semibold, textTransform: 'uppercase', letterSpacing: 0.7 },
   row: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
+  fileRow: { minHeight: 44 },
   flex: { flex: 1, minWidth: 0 },
   text: { color: colors.fg, ...font.regular, fontSize: 13 },
   status: { width: 14, ...font.monoBold, fontSize: 12 },

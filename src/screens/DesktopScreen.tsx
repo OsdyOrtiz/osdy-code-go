@@ -246,7 +246,7 @@ export function DesktopScreen({
       />
     );
   } else if (showAccount) {
-    content = <AccountScreen status={status} desktop={desktop} />;
+    content = <AccountScreen status={status} connection={connection} desktop={desktop} />;
   } else if (showDesktops) {
     const tabCount = status === 'connected'
       ? workspaces?.reduce((total, group) => total + group.tabs.length, 0) : undefined;
