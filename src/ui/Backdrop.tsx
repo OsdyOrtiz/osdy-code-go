@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Animated, StyleSheet, View, type LayoutRectangle } from 'react-native';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Motif, motifs } from './backdrop/motifs';
 import { between, noise, wave } from './backdrop/motion';
 import { backgroundMotion, motionSpeed, subscribeBackgroundMotion } from './motionPreference';
@@ -48,6 +48,7 @@ function LiveSky({ layout, speed }: { layout?: LayoutRectangle; speed: number })
 }
 
 const PARTICLES = 40;
+const STAR = 'M5 0L6.2 3.8L10 5L6.2 6.2L5 10L3.8 6.2L0 5L3.8 3.8Z';
 const particleColors = () =>
   [colors.accent, colors.teal, colors.magenta, colors.wordmarkOsdy, colors.amber, colors.ok, colors.danger];
 
@@ -58,14 +59,15 @@ const particleColors = () =>
 function SkyParticles({ clocks, still }: { clocks: readonly Animated.Value[]; still?: number }) {
   // Read at render time so the motes follow the active theme.
   const palette = particleColors();
+  const stars = currentTheme().name === 'Tokyo Night OLED';
   return Array.from({ length: still ?? PARTICLES }, (_, index) => {
     const color = palette[index % palette.length];
-    const size = between(index, 1, 1.5, 4.5);
+    const size = between(index, 1, 1.5, 4.5) * (stars ? 2.5 : 1);
     return (
       <Animated.View key={index} testID="sky-particle" pointerEvents="none" style={[styles.particle, {
         left: `${between(index, 2, 2, 98)}%`, top: `${between(index, 3, 2, 98)}%`,
-        width: size, height: size, borderRadius: size,
-        backgroundColor: color, shadowColor: color,
+        width: size, height: size, shadowColor: color,
+        ...(!stars && { borderRadius: size, backgroundColor: color }),
         opacity: wave(clocks[index % 3], noise(index, 4), 0.25, 0.35, 1 + (index % 2)),
         transform: [
           still === undefined
@@ -73,7 +75,9 @@ function SkyParticles({ clocks, still }: { clocks: readonly Animated.Value[]; st
             : { scale: wave(clocks[index % 3], noise(index, 5), 0.3, 1, 1 + (index % 2)) },
           { translateX: wave(clocks[[6, 8, 9, 11][index % 4]], noise(index, 7), between(index, 8, 6, 16)) },
         ],
-      }]} />
+      }]}>
+        {stars && <Svg width={size} height={size} viewBox="0 0 10 10"><Path d={STAR} fill={color} /></Svg>}
+      </Animated.View>
     );
   });
 }

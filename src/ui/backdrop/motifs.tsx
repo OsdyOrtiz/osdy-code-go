@@ -5,7 +5,6 @@ import { mix, type Palette } from '../palette';
 import { along, between, noise, stepped, swing, travel, wave } from './motion';
 import { raccoon } from './raccoon';
 import { CANOPIES, SAKURA_COLORS, canopyPaths } from './sakura';
-import { bay, bayLayer, moonLayer, NIGHT, skyLayer, TOWER_DECK, towerLayer } from './tokyo';
 
 type Clocks = readonly Animated.Value[];
 type Area = { width: number; height: number };
@@ -789,168 +788,6 @@ const ROSE = { rows: ['.hr..l..', 'drrd.ll.', 'ddrsssss'] };
 const ROSE_PATHS = canopyPaths(ROSE).paths;
 const ROSE_COLORS: Record<string, string> = { r: NEON_PINK, h: TOKYO.pink, d: '#b0174f', s: '#1d4a44', l: '#2a6b5e' };
 
-const SPARKLE = 'M5 0L6.2 3.8L10 5L6.2 6.2L5 10L3.8 6.2L0 5L3.8 3.8Z';
-const turning = (clock: Animated.Value, degrees: number) => clock.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${degrees}deg`] });
-
-/**
- * Tokyo Night OLED: a midnight eclipse over Tokyo Bay on true black. A broken crescent burns inside a violet and pink
- * corona whose streamers turn slowly both ways, with a diamond ring bead flaring at its tip; a cyan light trail arcs
- * under it, its glowing head flying the arc now and then; Tokyo Tower stands in its warm landmark light on the left,
- * the Rainbow Bridge and a low skyline line the horizon, and sparse neon reflections shimmer on the black water
- * while a lantern boat crosses the bay. The static layers come from tokyo.tsx; the live pieces run on the shared
- * clocks. The middle of the screen stays dark for content, and the generic particles stay in place as sparse stars.
- */
-function eclipse(scene: Scene) {
-  const { clocks, area } = scene;
-  const layout = bay(area);
-  const { moon, r, horizon, tip, samples, tower } = layout;
-
-  const halo = r * 2.4;
-  const breath = piece(900, {
-    x: moon.x - halo, y: moon.y - halo, width: 2 * halo, height: 2 * halo,
-    opacity: wave(clocks[5], 0, 0.2, 0.5), transform: [{ scale: wave(clocks[6], 0.25, 0.05, 1) }],
-    children: (
-      <Svg width={2 * halo} height={2 * halo}>
-        <Defs>
-          <RadialGradient id="eclipse-halo" cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0.4" stopColor={NIGHT.pink} stopOpacity={0.45} />
-            <Stop offset="1" stopColor={NIGHT.pink} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Circle cx={halo} cy={halo} r={halo} fill="url(#eclipse-halo)" />
-      </Svg>
-    ),
-  });
-
-  // Two rings of tapered streamers, one turning each way, so the corona never looks the same twice.
-  const reach = r * 2.2;
-  const streamers = range(2).map((ring) => {
-    const rays = range(7).map((k) => {
-      const angle = (2 * Math.PI * (k + noise(k, 241 + ring))) / 7;
-      const length = r * between(k, 243 + ring, 1.35, 2.15);
-      const spread = between(k, 245 + ring, 0.08, 0.16);
-      const point = (a: number, radius: number) => `${(reach + radius * Math.cos(a)).toFixed(1)} ${(reach + radius * Math.sin(a)).toFixed(1)}`;
-      return `M${point(angle - spread, r * 0.96)}Q${point(angle, r * 1.25)} ${point(angle, length)}Q${point(angle, r * 1.25)} ${point(angle + spread, r * 0.96)}Z`;
-    });
-    return piece(901 + ring, {
-      x: moon.x - reach, y: moon.y - reach, width: 2 * reach, height: 2 * reach,
-      opacity: wave(clocks[[7, 8][ring]], noise(ring, 247), 0.15, 0.6),
-      transform: [{ rotate: turning(clocks[[4, 3][ring]], ring ? -360 : 360) }],
-      children: (
-        <Svg width={2 * reach} height={2 * reach}>
-          <Path testID="eclipse-streamers" d={rays.join('')} fill={ring ? NIGHT.pink : NIGHT.violet} fillOpacity={0.3} />
-        </Svg>
-      ),
-    });
-  });
-
-  // Baily's last bead: a diamond ring at the crescent's upper tip that flares once per turn.
-  const flare = [[0, 0.3], [0.42, 0.3], [0.46, 1], [0.54, 0.45], [0.62, 0.3], [1, 0.3]] as const;
-  const bead = piece(903, {
-    x: tip.x - 8, y: tip.y - 8, width: 16, height: 16, color: NIGHT.pink, glow: 12,
-    opacity: along(clocks[9], 0.2, flare),
-    transform: [{ scale: along(clocks[9], 0.2, flare.map(([key, value]) => [key, 0.5 + value] as const)) }],
-    children: <Svg width={16} height={16} viewBox="0 0 10 10"><Path testID="eclipse-bead" d={SPARKLE} fill="#ffffff" /></Svg>,
-  });
-
-  const twinkles = range(5).map((i) => {
-    const size = between(i, 251, 5, 8);
-    let x = between(i, 252, 0.04, 0.96) * area.width;
-    const y = between(i, 253, 0.05, 0.55) * horizon;
-    if (Math.hypot(x - moon.x, y - moon.y) < r * 1.4) x = area.width - x; // never inside the eclipse
-    return piece(910 + i, {
-      x, y, width: size, height: size, color: i % 2 ? NIGHT.cyan : NIGHT.fg, glow: 5,
-      opacity: wave(clocks[i % 3], noise(i, 254), 0.35, 0.4, 1 + (i % 2)),
-      transform: [{ scale: wave(clocks[(i + 1) % 3], noise(i, 255), 0.3, 0.8) }],
-      children: <Svg width={size} height={size} viewBox="0 0 10 10"><Path d={SPARKLE} fill={i % 2 ? NIGHT.cyan : NIGHT.fg} /></Svg>,
-    });
-  });
-
-  // The trail's head flies the whole arc in about a third of its 28 s clock, then the sky waits for the next pass.
-  const flight = 0.36;
-  const keys = samples.map((_, k) => (flight * k) / (samples.length - 1));
-  const head = piece(920, {
-    x: -13, y: -2, width: 26, height: 4, color: NIGHT.cyan, glow: 10,
-    opacity: along(clocks[7], 0, [[0, 0], [0.02, 1], [flight - 0.04, 1], [flight, 0], [1, 0]]),
-    transform: [
-      { translateX: along(clocks[7], 0, [...samples.map(({ x }, k) => [keys[k], x] as const), [1, samples[samples.length - 1].x]]) },
-      { translateY: along(clocks[7], 0, [...samples.map(({ y }, k) => [keys[k], y] as const), [1, samples[samples.length - 1].y]]) },
-      { rotate: clocks[7].interpolate({
-        inputRange: [...keys, 1], outputRange: [...samples, samples[samples.length - 1]].map(({ angle }) => `${angle.toFixed(1)}deg`),
-      }) },
-    ],
-    children: (
-      <Svg width={26} height={4} viewBox="0 0 26 4">
-        {range(5).map((step) => (
-          <Rect key={step} x={step * 4} y={step < 2 ? 1.5 : 1} width={4} height={step < 2 ? 1 : 2} fill={NIGHT.cyan} fillOpacity={0.15 + step * 0.17} />
-        ))}
-        <Rect testID="eclipse-trail-head" x={20} y={0.5} width={5} height={3} rx={1.5} fill="#ffffff" />
-      </Svg>
-    ),
-  });
-
-  const scale = tower.width / 100;
-  const deck = piece(930, {
-    x: tower.left + TOWER_DECK.x * scale, y: tower.top + TOWER_DECK.y * scale,
-    width: TOWER_DECK.width * scale, height: TOWER_DECK.height * scale, color: NIGHT.amber, glow: 8,
-    opacity: wave(clocks[6], 0.1, 0.2, 0.5), transform: [],
-    children: (
-      <Svg width={TOWER_DECK.width * scale} height={TOWER_DECK.height * scale}>
-        <Rect testID="eclipse-deck" width={TOWER_DECK.width * scale} height={TOWER_DECK.height * scale} fill={NIGHT.lamp} fillOpacity={0.4} />
-      </Svg>
-    ),
-  });
-  const light = piece(931, {
-    x: tower.left + tower.width / 2 - 2, y: tower.top - 2, width: 4, height: 4, color: NIGHT.red, glow: 6,
-    opacity: along(clocks[0], 0, [[0, 0.1], [0.5, 0.1], [0.55, 1], [0.68, 1], [0.75, 0.1], [1, 0.1]]), transform: [],
-    children: <Svg width={4} height={4}><Circle testID="eclipse-tower-light" cx={2} cy={2} r={2} fill={NIGHT.red} /></Svg>,
-  });
-
-  // Sparse glints shimmer on the water under the eclipse, the tower and the bridge, widening and dimming in place.
-  const water = area.height - horizon;
-  const columns = [
-    ...range(6).map((k) => ({ x: moon.x + between(k, 261, -0.3, 0.3) * r, color: k % 2 ? NIGHT.violet : NIGHT.pink, span: r * 0.7 })),
-    ...range(3).map((k) => ({ x: tower.left + tower.width * between(k, 262, 0.35, 0.65), color: k % 2 ? NIGHT.vermilion : NIGHT.amber, span: tower.width * 0.35 })),
-    ...range(3).map((k) => ({ x: area.width * between(k, 263, 0.52, 0.95), color: k % 2 ? NIGHT.blue : NIGHT.cyan, span: 16 })),
-  ];
-  const glints = columns.map(({ x, color, span }, i) => {
-    const width = between(i, 264, 8, Math.max(10, span));
-    return piece(940 + i, {
-      x: x - width / 2, y: horizon + between(i, 265, 0.08, 0.9) * water, width, height: 1.5, color, glow: 4,
-      opacity: wave(clocks[i % 3], noise(i, 266), 0.3, 0.4, 1 + (i % 2)),
-      transform: [
-        { translateX: wave(clocks[[5, 6, 10][i % 3]], noise(i, 267), between(i, 268, 2, 7)) },
-        { scaleX: wave(clocks[(i + 1) % 3], noise(i, 269), 0.35, 0.85) },
-      ],
-      children: <Svg width={width} height={1.5}><Rect testID="eclipse-glint" width={width} height={1.5} rx={0.75} fill={color} /></Svg>,
-    });
-  });
-
-  // A yakatabune, its paper lanterns lit, drifts across the bay about once every 74 s, rocking gently.
-  const size = Math.min(1.6, Math.max(1, Math.min(area.width, area.height) / 390));
-  const [boatWidth, boatHeight] = [36 * size, 14 * size];
-  const boat = piece(960, {
-    x: 0, y: horizon + water * 0.42, width: boatWidth, height: boatHeight, opacity: 0.95,
-    transform: [
-      { translateX: travel(clocks[4], 0.3, 1, -boatWidth, area.width + boatWidth) },
-      { rotate: swing(clocks[1], 0, 1.5) },
-    ],
-    children: (
-      <Svg width={boatWidth} height={boatHeight} viewBox="0 0 36 14">
-        <Path d="M4 4L8 2H28L32 4Z" fill={NIGHT.black} stroke={NIGHT.amber} strokeOpacity={0.45} strokeWidth={0.5} />
-        <Rect x={6} y={4} width={24} height={4} fill={NIGHT.black} />
-        <Rect x={7} y={5} width={22} height={2} fill={NIGHT.amber} fillOpacity={0.75} />
-        <Path testID="eclipse-boat" d="M1 8H35L32 11H4Z" fill={NIGHT.black} stroke={NIGHT.amber} strokeOpacity={0.5} strokeWidth={0.5} />
-        {[9, 15, 21, 27].map((x, k) => <Circle key={x} cx={x} cy={3.2} r={0.9} fill={k % 2 ? NIGHT.red : NIGHT.lamp} />)}
-        <Path d="M6 12.4h6v0.6h-6zM15 12.6h7v0.5h-7zM25 12.4h5v0.6h-5z" fill={NIGHT.amber} fillOpacity={0.3} />
-      </Svg>
-    ),
-  });
-
-  return [skyLayer(layout), breath, ...streamers, moonLayer(layout), bead, ...twinkles, head, bayLayer(layout), towerLayer(layout),
-    deck, light, ...glints, boat];
-}
-
 /** `stillParticles`: this theme keeps that many generic particles, twinkling and swaying in place, never drifting up. */
 type Motif = { id: string; draw: (scene: Scene) => ReactNode[]; stillParticles?: number };
 
@@ -971,7 +808,6 @@ export const motifs: Record<string, Motif> = {
   'Cloud Drift': { id: 'clouds', draw: clouds },
   'Leasing Atlántida': { id: 'sparks', draw: sparks(26, (p) => [p.accent, p.danger, p.amber]) },
   'Mapache Neon Tokyo': { id: 'mapache', draw: mapache, stillParticles: 28 },
-  'Tokyo Night OLED': { id: 'eclipse', draw: eclipse, stillParticles: 14 },
 };
 
 export function Motif({ name, ...scene }: Scene & { name: string }) {

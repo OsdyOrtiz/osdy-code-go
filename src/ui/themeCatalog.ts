@@ -2,8 +2,7 @@
 // Scenes are not ported; `sky` keeps a scene theme's backdrop colors.
 import type { ThemeSource } from './palette';
 
-// The desktop generates the palette list below; Go's picker grouping is maintained here. Go lists Tokyo Night OLED,
-// its own eclipse scene, among the originals right after Mapache Neon Tokyo, so its entry moves up to follow it.
+// The desktop generates the palette list below; Go's picker grouping is maintained here.
 export const originalThemeNames: ReadonlySet<string> = new Set([
   'Studio Light', 'Clay Light', 'Mapache Neon Tokyo', 'Tokyo Night OLED', 'Aurora', 'Petals', 'Moonlit', 'Koi Pond', 'Sakura Dusk',
   'Neon Rain', 'Jellyfish', 'Lantern Night', 'Fireflies', 'Snow Cabin', 'Star Voyage', 'Honu Lagoon',
