@@ -10,6 +10,12 @@ Every push to `main` builds a signed APK and publishes it under [Releases](https
 
 On launch, release builds check the latest GitHub release and show a **New version available** notice on the Desktops screen with a download button when its build number is higher than theirs. Installing the APK is still up to the user; local dev builds skip the check.
 
+## Workspace groups
+
+On supporting desktops, the workspaces drawer shows groups in desktop order. Tap a group name to collapse or expand it on this phone; the current workspace stays visible. The phone starts with the desktop's setting and remembers your changes separately for each desktop and group.
+
+Use the actions button beside a workspace to create a group with it, move it, or ungroup it. Use the actions button beside a group to rename it, change its badge, or delete it. Deleting a group leaves its workspaces and sessions open. Older desktops still show a flat workspace list without group actions.
+
 ## Development
 
 ```bash

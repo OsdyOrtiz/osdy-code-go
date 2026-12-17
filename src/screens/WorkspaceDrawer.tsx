@@ -1,15 +1,17 @@
 import { SvgXml } from 'react-native-svg';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
-import type { Terminal, Workspace } from '../protocol';
+import type { Terminal, Workspace, WorkspaceGroup } from '../protocol';
 import type { NewSessionState, OpenAgent } from './DesktopScreen';
 import { strings } from '../strings';
 import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { workspaceBadge } from './workspaceBadge';
+import { WorkspaceGroupActions, type GroupActionTarget } from './WorkspaceGroupActions';
+import { loadGroupCollapsed, saveGroupCollapsed } from '../workspaceMemory';
 import { timing } from '../ui/brand/motion';
 import { Touch } from '../ui/Touch';
 import { colors, font, radii, spacing, themed, themedStyles } from '../ui/theme';
@@ -33,6 +35,8 @@ type Props = {
   name: string;
   status: ConnectionStatus;
   workspaces?: Workspace[];
+  desktopId?: string;
+  workspaceGroups?: { groups: WorkspaceGroup[]; connection: Connection; generation: number };
   currentWorkspaceId?: string;
   activeAgentId?: string;
   activeTabId?: string;
@@ -128,10 +132,11 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
   };
 }
 
-export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, activeAgentId, activeTabId,
+export function WorkspaceDrawer({ name, status, workspaces, desktopId, workspaceGroups, currentWorkspaceId, activeAgentId, activeTabId,
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
   newSession, onNewSession, onCloseSession, terminals, docked = false }: Props) {
   const [query, setQuery] = useState('');
+  const [groupAction, setGroupAction] = useState<{ target: GroupActionTarget; connection: Connection; generation: number }>();
   const [addWorkspaceId, setAddWorkspaceId] = useState<string>();
   // Keep session and terminal row IDs separate even if the desktop reuses an ID.
   const [confirmClose, setConfirmClose] = useState<string>();
@@ -223,6 +228,153 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
     return !term || tabs.length ? [{ workspace, index, tabs }] : [];
   });
 
+  const groups = workspaceGroups?.groups;
+  const groupCopy = strings.workspaceGroups;
+  const sections = groups && new Map(groups.map(({ id }) => [id, [] as typeof visible]));
+  const ungrouped = sections ? visible.filter((row) => {
+    const members = row.workspace.group === undefined ? undefined : sections.get(row.workspace.group);
+    if (!members) return true;
+    members.push(row);
+    return false;
+  }) : visible;
+  const openGroups = (target: GroupActionTarget) => {
+    if (!workspaceGroups || hasCloseStarted() || workspaceGroups.connection.generation !== workspaceGroups.generation) return;
+    setGroupAction({ target, connection: workspaceGroups.connection, generation: workspaceGroups.generation });
+  };
+  const renderWorkspace = ({ workspace, index, tabs }: (typeof visible)[number]) => {
+    const badge = workspaceBadge(workspace.badge);
+    const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
+    const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
+    const pendingHere = mine && !!newSession?.pending;
+    const sessionProblem = mine ? newSession?.problem : undefined;
+    return (
+      <View key={workspace.id}>
+        <View style={styles.group}>
+          <Touch accessibilityRole="button" accessibilityState={{ expanded: open }}
+            style={styles.workspace} onPress={() => {
+              setExpanded((previous) => ({ ...previous, [workspace.id]: !open }));
+              if (!open) onSelectWorkspace(workspace.id);
+            }}>
+            <View style={[styles.avatar, { backgroundColor: badge.color ?? avatarColors[index % avatarColors.length] }]}>
+              {badge.xml ? <SvgXml xml={badge.xml} width={16} height={16} color={colors.onAccent} /> :
+                <Text style={styles.avatarLetter}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>}
+            </View>
+            <Text numberOfLines={1} style={[styles.title, styles.flex]}>{workspace.name}</Text>
+            <Text style={styles.count}>{workspace.tabs.length}</Text>
+            <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
+          </Touch>
+          {groups !== undefined && <GroupMenuButton label={groupCopy.workspaceActions(workspace.name)}
+            onPress={() => openGroups({ kind: 'workspace', workspace })} />}
+          <Touch disabled={!!newSession?.pending} accessibilityRole="button"
+            accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
+            accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
+            onPress={() => setAddWorkspaceId(workspace.id)}>
+            <Icon name="plus" size={16} color={colors.muted} />
+          </Touch>
+        </View>
+        {pendingHere && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.newSessionOpening}</Text>}
+        {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
+          {strings[sessionProblem]}
+        </Text>}
+        {terminalProblem?.workspaceId === workspace.id && (terminalProblem.kind !== 'desktopTooOld' || !terminals) &&
+          <Text accessibilityLiveRegion="polite" style={styles.notice}>
+            {strings.terminal[terminalProblem.kind]}
+          </Text>}
+        {open && tabs.map((tab) => {
+          const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
+          const next = currentAgent ?? tab.agents[0];
+          const selected = !!currentAgent || activeTabId === tab.id || (!activeAgentId && !activeTabId &&
+            workspace.id === currentWorkspaceId && workspace.tabs[0]?.id === tab.id);
+          const waiting = tab.agents.some(({ light }) => light === 'needs_you');
+          const live = tab.agents.some(({ light }) => light === 'working' || light === 'subagents' || light === 'jobs');
+          const busy = !!starting[tab.id];
+          const disabled = busy || (tab.started && !next);
+          const error = startErrors[tab.id];
+          const action = busy ? strings.startingTab : strings.startTab;
+          const tabKey = `tab:${tab.id}`;
+          const closingTab = !!closingRows[tabKey];
+          const closeError = closeErrors[tabKey];
+          return (
+            <View key={tab.id}>
+              <View style={styles.tabRow}>
+                <Touch accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
+                  accessibilityState={{ selected, disabled }} disabled={disabled}
+                  style={[styles.tab, styles.flex, selected && styles.selectedTab]} onPress={() => {
+                    if (!tab.started) {
+                      onSelectWorkspace(workspace.id);
+                      onStartTab(tab.id);
+                    } else if (next) navigate(() => {
+                      onSelectWorkspace(workspace.id);
+                      onOpen({ id: next.id, title: next.title });
+                    });
+                  }}>
+                  {selected && <View style={styles.stripe} />}
+                  {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
+                    <Icon name="paw" size={15} color={colors.faint} />}
+                  <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
+                  {!tab.started && <Text style={styles.start}>{action}</Text>}
+                </Touch>
+                <CloseRowButton label={strings.closeSession(tab.title)} busy={closingTab}
+                  onPress={() => setConfirmClose(tabKey)} />
+              </View>
+              {confirmClose === tabKey && !closingTab &&
+                <CloseConfirmation question={strings.closeSessionQuestion}
+                  warning={live || tab.agents.some(({ running }) => running) ? strings.closeSessionRunning : undefined}
+                  onCancel={() => setConfirmClose(undefined)} onConfirm={() => closeRow(tabKey, () => onCloseSession(tab.id))} />}
+              {closeError && <Text accessibilityLiveRegion="polite" style={styles.error}>{closeError}</Text>}
+              {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
+                const current = item.id === activeAgentId;
+                const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
+                return (
+                  <Touch key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
+                    accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
+                    onPress={() => navigate(() => {
+                      onSelectWorkspace(workspace.id);
+                      onOpen({ id: item.id, title: item.title });
+                    })}>
+                    {item.light === 'needs_you' || itemLive ?
+                      <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
+                      <Icon name="paw" size={13} color={colors.faint} />}
+                    <Text numberOfLines={1} style={[styles.tabTitle, current && styles.selectedText]}>{item.title}</Text>
+                  </Touch>
+                );
+              })}
+              {terminals && Array.isArray(tab.terminals) && tab.terminals.filter(isTerminalEntry).map((terminal) => {
+                const terminalKey = `terminal:${terminal.id}`;
+                const closingTerminal = !!closingRows[terminalKey];
+                const disabled = terminalBusy || closingTerminal;
+                return (
+                  <View key={terminal.id}>
+                    <View style={styles.tabRow}>
+                      <Touch accessibilityRole="button" accessibilityLabel={terminal.title}
+                        accessibilityState={{ disabled }} disabled={disabled}
+                        style={[styles.tab, styles.terminalRow, styles.flex]} onPress={() => void enterTerminal(workspace.id, terminal)}>
+                        <Text style={styles.terminalGlyph}>{'›_'}</Text>
+                        <View style={styles.flex}>
+                          <Text numberOfLines={1} style={styles.title}>{terminal.title}</Text>
+                          <Text numberOfLines={1} style={styles.meta}>{terminal.cwd}</Text>
+                        </View>
+                      </Touch>
+                      <CloseRowButton label={strings.terminal.close(terminal.title)} busy={closingTerminal}
+                        disabled={terminalBusy} onPress={() => setConfirmClose(terminalKey)} />
+                    </View>
+                    {confirmClose === terminalKey && !disabled &&
+                      <CloseConfirmation question={strings.terminal.closeQuestion} onCancel={() => setConfirmClose(undefined)}
+                        onConfirm={() => closeRow(terminalKey, () => closeTerminal(terminal.id))} />}
+                    {closeErrors[terminalKey] && <Text accessibilityLiveRegion="polite" style={styles.error}>
+                      {closeErrors[terminalKey]}
+                    </Text>}
+                  </View>
+                );
+              })}
+              {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
   const panel = (
     <>
       <View style={styles.header}>
@@ -247,142 +399,22 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
           value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} style={styles.input} {...inputColors()} />
       </View>
       <ScrollView contentContainerStyle={[styles.list, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled">
-        {connected && (!workspaces?.length || !visible.length) && (
+        {connected && ((!workspaces?.length && !groups?.length) || (!!term && !visible.length)) && (
           <Text accessibilityLiveRegion="polite" style={styles.meta}>{loadFailed ? strings.workspacesFailed :
-            !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : strings.noMatchingTabs}</Text>
+            !workspaces ? strings.workspacesLoading : !workspaces.length && !groups?.length ? strings.workspacesEmpty :
+              strings.noMatchingTabs}</Text>
         )}
-        {connected && visible.map(({ workspace, index, tabs }) => {
-          const badge = workspaceBadge(workspace.badge);
-          const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
-          const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
-          const pendingHere = mine && !!newSession?.pending;
-          const sessionProblem = mine ? newSession?.problem : undefined;
-          return (
-            <View key={workspace.id}>
-              <View style={styles.group}>
-                <Touch accessibilityRole="button" accessibilityState={{ expanded: open }}
-                  style={styles.workspace} onPress={() => {
-                    setExpanded((previous) => ({ ...previous, [workspace.id]: !open }));
-                    if (!open) onSelectWorkspace(workspace.id);
-                  }}>
-                  <View style={[styles.avatar, { backgroundColor: badge.color ?? avatarColors[index % avatarColors.length] }]}>
-                    {badge.xml ? <SvgXml xml={badge.xml} width={16} height={16} color={colors.onAccent} /> :
-                      <Text style={styles.avatarLetter}>{Array.from(workspace.name.trim())[0]?.toUpperCase()}</Text>}
-                  </View>
-                  <Text numberOfLines={1} style={[styles.title, styles.flex]}>{workspace.name}</Text>
-                  <Text style={styles.count}>{workspace.tabs.length}</Text>
-                  <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
-                </Touch>
-                <Touch disabled={!!newSession?.pending} accessibilityRole="button"
-                  accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
-                  accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
-                  onPress={() => setAddWorkspaceId(workspace.id)}>
-                  <Icon name="plus" size={16} color={colors.muted} />
-                </Touch>
-              </View>
-              {pendingHere && <Text accessibilityLiveRegion="polite" style={styles.notice}>{strings.newSessionOpening}</Text>}
-              {sessionProblem && <Text accessibilityLiveRegion="polite" style={styles.notice}>
-                {strings[sessionProblem]}
-              </Text>}
-              {terminalProblem?.workspaceId === workspace.id && (terminalProblem.kind !== 'desktopTooOld' || !terminals) &&
-                <Text accessibilityLiveRegion="polite" style={styles.notice}>
-                  {strings.terminal[terminalProblem.kind]}
-                </Text>}
-              {open && tabs.map((tab) => {
-                const currentAgent = tab.agents.find(({ id }) => id === activeAgentId);
-                const next = currentAgent ?? tab.agents[0];
-                const selected = !!currentAgent || activeTabId === tab.id || (!activeAgentId && !activeTabId &&
-                  workspace.id === currentWorkspaceId && workspace.tabs[0]?.id === tab.id);
-                const waiting = tab.agents.some(({ light }) => light === 'needs_you');
-                const live = tab.agents.some(({ light }) => light === 'working' || light === 'subagents' || light === 'jobs');
-                const busy = !!starting[tab.id];
-                const disabled = busy || (tab.started && !next);
-                const error = startErrors[tab.id];
-                const action = busy ? strings.startingTab : strings.startTab;
-                const tabKey = `tab:${tab.id}`;
-                const closingTab = !!closingRows[tabKey];
-                const closeError = closeErrors[tabKey];
-                return (
-                  <View key={tab.id}>
-                    <View style={styles.tabRow}>
-                      <Touch accessibilityRole="button" accessibilityLabel={tab.started ? tab.title : `${tab.title} · ${action}`}
-                        accessibilityState={{ selected, disabled }} disabled={disabled}
-                        style={[styles.tab, styles.flex, selected && styles.selectedTab]} onPress={() => {
-                          if (!tab.started) {
-                            onSelectWorkspace(workspace.id);
-                            onStartTab(tab.id);
-                          } else if (next) navigate(() => {
-                            onSelectWorkspace(workspace.id);
-                            onOpen({ id: next.id, title: next.title });
-                          });
-                        }}>
-                        {selected && <View style={styles.stripe} />}
-                        {waiting || live ? <View style={[styles.dot, { backgroundColor: waiting ? colors.warn : colors.wordmarkOsdy }]} /> :
-                          <Icon name="paw" size={15} color={colors.faint} />}
-                        <Text numberOfLines={1} style={[styles.tabTitle, selected && styles.selectedText]}>{tab.title}</Text>
-                        {!tab.started && <Text style={styles.start}>{action}</Text>}
-                      </Touch>
-                      <CloseRowButton label={strings.closeSession(tab.title)} busy={closingTab}
-                        onPress={() => setConfirmClose(tabKey)} />
-                    </View>
-                    {confirmClose === tabKey && !closingTab &&
-                      <CloseConfirmation question={strings.closeSessionQuestion}
-                        warning={live || tab.agents.some(({ running }) => running) ? strings.closeSessionRunning : undefined}
-                        onCancel={() => setConfirmClose(undefined)} onConfirm={() => closeRow(tabKey, () => onCloseSession(tab.id))} />}
-                    {closeError && <Text accessibilityLiveRegion="polite" style={styles.error}>{closeError}</Text>}
-                    {tab.started && tab.agents.length > 1 && tab.agents.map((item) => {
-                      const current = item.id === activeAgentId;
-                      const itemLive = item.light === 'working' || item.light === 'subagents' || item.light === 'jobs';
-                      return (
-                        <Touch key={item.id} accessibilityRole="button" accessibilityLabel={item.title}
-                          accessibilityState={{ selected: current }} style={[styles.tab, styles.agentRow, current && styles.selectedTab]}
-                          onPress={() => navigate(() => {
-                            onSelectWorkspace(workspace.id);
-                            onOpen({ id: item.id, title: item.title });
-                          })}>
-                          {item.light === 'needs_you' || itemLive ?
-                            <View style={[styles.dot, { backgroundColor: item.light === 'needs_you' ? colors.warn : colors.wordmarkOsdy }]} /> :
-                            <Icon name="paw" size={13} color={colors.faint} />}
-                          <Text numberOfLines={1} style={[styles.tabTitle, current && styles.selectedText]}>{item.title}</Text>
-                        </Touch>
-                      );
-                    })}
-                    {terminals && Array.isArray(tab.terminals) && tab.terminals.filter(isTerminalEntry).map((terminal) => {
-                      const terminalKey = `terminal:${terminal.id}`;
-                      const closingTerminal = !!closingRows[terminalKey];
-                      const disabled = terminalBusy || closingTerminal;
-                      return (
-                        <View key={terminal.id}>
-                          <View style={styles.tabRow}>
-                            <Touch accessibilityRole="button" accessibilityLabel={terminal.title}
-                              accessibilityState={{ disabled }} disabled={disabled}
-                              style={[styles.tab, styles.terminalRow, styles.flex]} onPress={() => void enterTerminal(workspace.id, terminal)}>
-                              <Text style={styles.terminalGlyph}>{'›_'}</Text>
-                              <View style={styles.flex}>
-                                <Text numberOfLines={1} style={styles.title}>{terminal.title}</Text>
-                                <Text numberOfLines={1} style={styles.meta}>{terminal.cwd}</Text>
-                              </View>
-                            </Touch>
-                            <CloseRowButton label={strings.terminal.close(terminal.title)} busy={closingTerminal}
-                              disabled={terminalBusy} onPress={() => setConfirmClose(terminalKey)} />
-                          </View>
-                          {confirmClose === terminalKey && !disabled &&
-                            <CloseConfirmation question={strings.terminal.closeQuestion} onCancel={() => setConfirmClose(undefined)}
-                              onConfirm={() => closeRow(terminalKey, () => closeTerminal(terminal.id))} />}
-                          {closeErrors[terminalKey] && <Text accessibilityLiveRegion="polite" style={styles.error}>
-                            {closeErrors[terminalKey]}
-                          </Text>}
-                        </View>
-                      );
-                    })}
-                    {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings[error]}</Text>}
-                  </View>
-                );
-              })}
-            </View>
-          );
-        })}
+        {connected && groups?.map((group) => (
+          <WorkspaceGroupSection key={JSON.stringify([desktopId, group.id])} group={group} desktopId={desktopId} searching={!!term}
+            onActions={() => openGroups({ kind: 'group', group })}>
+            {(open) => sections?.get(group.id)?.filter(({ workspace }) => open || workspace.id === currentWorkspaceId).map(renderWorkspace)}
+          </WorkspaceGroupSection>
+        ))}
+        {connected && ungrouped.map(renderWorkspace)}
       </ScrollView>
+      {connected && !closing && workspaceGroups && groupAction?.connection === workspaceGroups.connection &&
+        groupAction.generation === workspaceGroups.generation &&
+        <WorkspaceGroupActions target={groupAction.target} {...workspaceGroups} onClose={() => setGroupAction(undefined)} />}
       {connected && !closing && addWorkspaceId !== undefined &&
         <ComposerSheet centered title={strings.newSession} onClose={() => setAddWorkspaceId(undefined)}>
           <Touch accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.agent}
@@ -424,6 +456,51 @@ export function WorkspaceDrawer({ name, status, workspaces, currentWorkspaceId, 
       </Animated.View>
     </View>
   );
+}
+
+function WorkspaceGroupSection({ group, desktopId, searching, onActions, children }: {
+  group: WorkspaceGroup; desktopId?: string; searching: boolean; onActions: () => void;
+  children: (open: boolean) => ReactNode;
+}) {
+  const [local, setLocal] = useState<boolean>();
+  useEffect(() => {
+    if (desktopId === undefined) return;
+    let active = true;
+    void loadGroupCollapsed(desktopId, group.id).then((saved) => {
+      if (active) setLocal((current) => current ?? saved);
+    });
+    return () => { active = false; };
+  }, [desktopId, group.id]);
+  const collapsed = local ?? group.collapsed;
+  const open = searching || !collapsed;
+  const badge = workspaceBadge(group.badge);
+  return (
+    <View>
+      <View style={styles.groupHeader}>
+        <Touch accessibilityRole="button" accessibilityLabel={group.name} accessibilityState={{ expanded: open, disabled: searching }}
+          disabled={searching} style={styles.workspace} onPress={() => {
+            const next = !collapsed;
+            setLocal(next);
+            if (desktopId !== undefined) void saveGroupCollapsed(desktopId, group.id, next);
+          }}>
+          <View style={[styles.avatar, { backgroundColor: badge.color ?? colors.raised }]}>
+            {badge.xml ? <SvgXml xml={badge.xml} width={16} height={16} color={badge.color ? colors.onAccent : colors.fg} /> :
+              <Icon name="folder" size={16} color={badge.color ? colors.onAccent : colors.muted} />}
+          </View>
+          <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.flex]}>{group.name}</Text>
+          <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
+        </Touch>
+        <GroupMenuButton label={strings.workspaceGroups.groupActions(group.name)} onPress={onActions} />
+      </View>
+      <View style={styles.groupMembers}>{children(open)}</View>
+    </View>
+  );
+}
+
+function GroupMenuButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return <Touch accessibilityRole="button" accessibilityLabel={label} style={styles.add} onPress={onPress}>
+    <Icon name="menu" size={16} color={colors.muted} />
+  </Touch>;
 }
 
 function CloseRowButton({ label, busy, disabled = false, onPress }: {
@@ -472,6 +549,8 @@ const styles = themedStyles(() => ({
   input: { flex: 1, color: colors.fg, ...font.regular, fontSize: 13, paddingVertical: 6 },
   list: { paddingHorizontal: 8 },
   group: { flexDirection: 'row', alignItems: 'center' },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.well },
+  groupMembers: { marginLeft: spacing.md },
   workspace: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingLeft: 8 },
   avatar: { width: 26, height: 26, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   avatarLetter: { color: colors.onAccent, fontSize: 12, ...font.extrabold },
