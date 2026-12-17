@@ -1,4 +1,4 @@
-import type { Workspace } from '../protocol';
+import type { Badge } from '../protocol';
 
 // Desktop BadgeIcon → Lucide SVGs from gpui-kit-assets 0.9.0.
 // See assets/workspaces/LICENSE-LUCIDE.txt. Only local artwork reaches SvgXml.
@@ -74,7 +74,9 @@ const icons: Record<string, string> = {
   bird: svg('<path d="M16 7h.01" /> <path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20" /> <path d="m20 7 2 .5-2 .5" /> <path d="M10 18v3" /> <path d="M14 17.75V21" /> <path d="M7 18a6 6 0 0 0 3.84-10.61" />'),
 };
 
-export function workspaceBadge(badge: Workspace['badge']) {
+export const badgeIcons = Object.keys(icons);
+
+export function workspaceBadge(badge: Badge | undefined) {
   const { icon, color } = badge ?? {};
   return {
     xml: typeof icon === 'string' && Object.hasOwn(icons, icon) ? icons[icon] : undefined,
