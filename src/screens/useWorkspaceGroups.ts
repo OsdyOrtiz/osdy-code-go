@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { GestureResponderEvent, LayoutChangeEvent } from 'react-native';
 import { RemoteError, type Connection } from '../connection';
 import type { Workspace, WorkspaceGroup } from '../protocol';
@@ -7,12 +7,30 @@ import { strings } from '../strings';
 type Target = { workspace: Workspace } | { groupId: string | null };
 type Zone = { x: number; y: number; width: number; height: number };
 
-export function useWorkspaceGroups(workspaceGroups?: { groups: WorkspaceGroup[]; connection: Connection; generation: number }) {
+type Scope = { connection: Connection; generation: number };
+
+/** Pass `workspaceGroups` only while connected to a desktop that advertises groups. */
+export function useWorkspaceGroups(workspaceGroups?: Scope & { groups: WorkspaceGroup[] }) {
   const [dragging, setDragging] = useState<string>();
   const [hover, setHover] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // A failure belongs to the connection and generation it happened on, and ends when grouping is unavailable.
+  const [failure, setFailure] = useState<Scope>();
+  const failed = !!failure && failure.connection === workspaceGroups?.connection &&
+    failure.generation === workspaceGroups.generation;
+  // A disconnect can come back on the same generation, so each unavailable spell starts a new session;
+  // a reply that fails across one is stale.
+  const available = workspaceGroups !== undefined;
+  const [availability, setAvailability] = useState({ available, session: 0 });
+  if (availability.available !== available) {
+    setAvailability({ available, session: availability.session + (available ? 0 : 1) });
+    if (!available) setFailure(undefined);
+  }
+  const session = availability.session;
+  const live = useRef({ workspaceGroups, session });
+  useLayoutEffect(() => { live.current = { workspaceGroups, session }; });
   const origin = useRef({ x: 0, y: 0 });
+  const pulled = useRef(0);
   const layouts = useRef(new Map<string, Zone>());
   const targets = new Map<string, Target>();
 
@@ -30,8 +48,9 @@ export function useWorkspaceGroups(workspaceGroups?: { groups: WorkspaceGroup[];
     if (busy || !workspaceGroups) return;
     const { connection, generation } = workspaceGroups;
     if (connection.generation !== generation) return;
+    const started = session;
     setBusy(true);
-    setFailed(false);
+    setFailure(undefined);
     try {
       const other = target && 'workspace' in target ? target.workspace : undefined;
       if (other?.id === source.id) return;
@@ -56,7 +75,11 @@ export function useWorkspaceGroups(workspaceGroups?: { groups: WorkspaceGroup[];
         }
       }
     } catch {
-      if (connection.generation === generation) setFailed(true);
+      const current = live.current;
+      if (current.session === started && current.workspaceGroups?.connection === connection &&
+          current.workspaceGroups.generation === generation && connection.generation === generation) {
+        setFailure({ connection, generation });
+      }
     } finally {
       setBusy(false);
     }
@@ -64,12 +87,13 @@ export function useWorkspaceGroups(workspaceGroups?: { groups: WorkspaceGroup[];
 
   // All targets are direct children of the same scroll content. Only the grip
   // takes the responder, so swiping anywhere else still scrolls normally.
+  // `origin` is that content's top-left on screen, so safe-area insets and a docked or overlay drawer cancel out.
   function hit(event: GestureResponderEvent) {
-    if (origin.current.x - event.nativeEvent.pageX >= 32 && targets.has('ungroup')) return 'ungroup';
+    if (pulled.current - event.nativeEvent.pageX >= 32 && targets.has('ungroup')) return 'ungroup';
+    const x = event.nativeEvent.pageX - origin.current.x;
     const y = event.nativeEvent.pageY - origin.current.y;
     for (const id of targets.keys()) {
       const rect = layouts.current.get(id);
-      const x = event.nativeEvent.pageX;
       if (rect && x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) return id;
     }
   }
@@ -85,8 +109,11 @@ export function useWorkspaceGroups(workspaceGroups?: { groups: WorkspaceGroup[];
       testID: 'drag-' + workspace.id,
       onStartShouldSetResponder: () => !busy && layouts.current.has(id),
       onResponderGrant: ({ nativeEvent }: GestureResponderEvent) => {
-        origin.current = { x: nativeEvent.pageX,
-          y: nativeEvent.pageY - nativeEvent.locationY - (layouts.current.get(id)?.y ?? 0) };
+        // The grip is the row's first child, so its left edge is the row's.
+        const row = layouts.current.get(id);
+        pulled.current = nativeEvent.pageX;
+        origin.current = { x: nativeEvent.pageX - nativeEvent.locationX - (row?.x ?? 0),
+          y: nativeEvent.pageY - nativeEvent.locationY - (row?.y ?? 0) };
         setDragging(workspace.id);
       },
       onResponderTerminationRequest: () => false,

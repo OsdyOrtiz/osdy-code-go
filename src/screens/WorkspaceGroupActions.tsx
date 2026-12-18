@@ -22,8 +22,8 @@ export function WorkspaceGroupActions({ target, groups, connection, generation, 
 }) {
   const copy = strings.workspaceGroups;
   const [step, setStep] = useState<Step>(start);
-  // A new group starts with the same name a dragged pair gets.
-  const [name, setName] = useState(target.kind === 'group' ? target.group.name : copy.defaultName);
+  // The shortcut starts with the name a dragged pair gets; the menu's create step stays blank until typed.
+  const [name, setName] = useState(target.kind === 'group' ? target.group.name : start === 'create' ? copy.defaultName : '');
   const [badge, setBadge] = useState<BadgeInput>({});
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string>();

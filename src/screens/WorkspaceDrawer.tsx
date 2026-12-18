@@ -242,7 +242,8 @@ export function WorkspaceDrawer({ name, status, workspaces, workspaceGroups, fol
     return false;
   }) : visible;
   // Dragging needs every target in the same scroll content, so groups render as flat rows, not nested sections.
-  const grouping = useWorkspaceGroups(workspaceGroups);
+  // Disconnected or on a legacy inventory the hook gets nothing, which also drops an earlier drag error.
+  const grouping = useWorkspaceGroups(connected ? workspaceGroups : undefined);
   const organized = connected && !!groups && !term;
   const current = workspaces?.find(({ id }) => id === currentWorkspaceId);
   const dragged = workspaces?.find(({ id }) => id === grouping.dragging);

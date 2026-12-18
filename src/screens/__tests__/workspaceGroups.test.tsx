@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'test-renderer';
 import { RemoteError, type Connection } from '../../connection';
 import { setLanguage } from '../../strings';
 import { DesktopScreen } from '../DesktopScreen';
+import { WorkspaceDrawer } from '../WorkspaceDrawer';
 import { isInventory, type Listen, type RemoteFrame } from '../remoteEvents';
 
 jest.mock('react-native', () => {
@@ -133,6 +134,9 @@ test('a supporting desktop with no groups can create from a workspace, omitting 
   await open();
   await press('Workspace actions: Repo');
   await press('New group with this workspace');
+  // Only the drawer's New group shortcut starts with a name; the menu's create step starts blank.
+  expect(nodes('TextInput').find((node) => node.props.accessibilityLabel === 'Group name')?.props.value).toBe('');
+  expect(button('Create group').props.disabled).toBe(true);
   await enterName('  ');
   expect(button('Create group').props.disabled).toBe(true);
   expect(mutations()).toEqual([]);
@@ -303,4 +307,84 @@ test('a fold saved by the published groups release still applies', async () => {
   await open();
   expect(button('Projects').props.accessibilityState.expanded).toBe(false);
   expect(texts()).not.toContain('Docs');
+});
+
+const zones = ['ungroup', 'group-2:empty', 'group-1:projects', 'workspace-w', 'workspace-d', 'workspace-flat'];
+const zone = (id: string) => nodes('View').find((node) => node.props.testID === id)!.props;
+/** Rows sit 8 points into the scroll content, which starts `inset` points from the screen's left edge. */
+const layOut = () => act(() => zones.forEach((id, index) =>
+  zone(id).onLayout({ nativeEvent: { layout: { x: 8, width: 302, y: index * 50, height: 44 } } })));
+/** Ends the gesture; `released` settles once the desktop answers, outside this act. */
+const startDrag = async (from: string, to: string, inset = 0, releaseX = inset + 40) => {
+  let released: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    const grip = zone('drag-' + from);
+    grip.onResponderGrant({ nativeEvent: { pageX: inset + 28, locationX: 20,
+      pageY: 100 + 50 * zones.indexOf('workspace-' + from) + 12, locationY: 12 } });
+    released = grip.onResponderRelease({ nativeEvent: { pageX: releaseX, pageY: 100 + 50 * zones.indexOf(to) + 20 } }) ??
+      Promise.resolve();
+  });
+  return { released };
+};
+const drag = async (from: string, to: string, inset?: number, releaseX?: number) => {
+  const { released } = await startDrag(from, to, inset, releaseX);
+  await act(async () => { await released; });
+};
+
+test.each([false, true])('a drag hits the row under the finger beside a left safe-area inset (docked: %s)', async (docked) => {
+  await act(async () => root.render(<WorkspaceDrawer docked={docked} name="Mac" status="connected" workspaces={workspaces}
+    workspaceGroups={{ groups, connection, generation }} currentWorkspaceId="flat" loadFailed={false} reducedMotion
+    starting={{}} startErrors={{}} onClose={jest.fn()} onDesktops={jest.fn()} onSelectWorkspace={jest.fn()}
+    onStartTab={jest.fn()} onOpen={jest.fn()} onNewSession={jest.fn()} onCloseSession={jest.fn()} />));
+  layOut();
+  // 48 + 8 + 302: the row's right end on screen is 358, past the 310 a content-relative check would allow.
+  await drag('flat', 'group-2:empty', 48, 350);
+  expect(mutations()).toEqual([['move_workspace_to_group', { workspaceId: 'flat', groupId: '2:empty' }, { generation }]]);
+  await drag('flat', 'group-2:empty', 48, 360);
+  await drag('flat', 'group-2:empty', 48, 50);
+  expect(mutations()).toHaveLength(1);
+});
+
+test('a drag error does not survive a disconnect, a same-generation reconnect, or a legacy inventory', async () => {
+  const failed = 'Could not update workspace groups.';
+  let reject: (error: Error) => void = () => {};
+  request.mockImplementation((method: string) => method === 'list_agents' ? Promise.resolve(inventory) :
+    new Promise((_resolve, fail) => { reject = fail; }));
+  const show = (status: 'connected' | 'waiting') => act(async () => root.render(<DesktopScreen key="desktop"
+    desktopId="desktop" name="Mac" status={status} connection={connection} listen={listen} dialogs={new Map()}
+    onDropDialog={jest.fn()} onBack={jest.fn()} onOpen={onOpen} drawerOpen />));
+  const fail = async () => {
+    const { released } = await startDrag('flat', 'group-2:empty');
+    await act(async () => {
+      reject(new RemoteError('not_found', 'Workspace group not found'));
+      await released;
+    });
+  };
+  await show('connected');
+  layOut();
+  await fail();
+  expect(texts()).toContain(failed);
+  await show('waiting');
+  expect(texts()).not.toContain(failed);
+  await show('connected');
+  expect(texts()).not.toContain(failed);
+
+  layOut();
+  await fail();
+  expect(texts()).toContain(failed);
+  await update({ workspaces });
+  expect(texts()).not.toContain(failed);
+
+  // A reply that fails only after the connection dropped and came back is stale too.
+  await update(grouped);
+  layOut();
+  const { released } = await startDrag('flat', 'group-2:empty');
+  expect(mutations()).toHaveLength(3);
+  await show('waiting');
+  await show('connected');
+  await act(async () => {
+    reject(new RemoteError('not_found', 'Workspace group not found'));
+    await released;
+  });
+  expect(texts()).not.toContain(failed);
 });

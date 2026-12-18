@@ -1412,7 +1412,7 @@ test('drawer drag creates a pair, moves across groups and releases outside', asy
   const drag = async (from: string, to: string) => {
     const handle = view('drag-' + from);
     act(() => {
-      handle.onResponderGrant({ nativeEvent: { pageX: 40, pageY: 100 + 50 * rows.indexOf('workspace-' + from), locationY: 12 } });
+      handle.onResponderGrant({ nativeEvent: { pageX: 40, pageY: 100 + 50 * rows.indexOf('workspace-' + from), locationX: 32, locationY: 12 } });
     });
     await act(async () => handle.onResponderRelease({ nativeEvent: { pageX: 40, pageY: 100 + 50 * rows.indexOf(to) } }));
   };
@@ -1426,7 +1426,7 @@ test('drawer drag creates a pair, moves across groups and releases outside', asy
   expect(request).toHaveBeenCalledWith('move_workspace_to_group', { workspaceId: 'w3', groupId: null }, { generation });
   // The first row can be off screen in a long list. Pull the grip out to the left.
   const handle = view('drag-w3');
-  act(() => handle.onResponderGrant({ nativeEvent: { pageX: 55, pageY: 300, locationY: 12 } }));
+  act(() => handle.onResponderGrant({ nativeEvent: { pageX: 55, pageY: 300, locationX: 47, locationY: 12 } }));
   const shortcut = () => nodes('Pressable').find(node => node.props.accessibilityLabel === strings.workspaceGroups.defaultName)!
     .queryAll(node => node.type === 'Text').map(node => node.children.join(''));
   expect(shortcut()).toEqual([`${strings.workspaceGroups.defaultName} · Proyecto`]);
@@ -1440,7 +1440,7 @@ test('drawer drag creates a pair, moves across groups and releases outside', asy
 
   const before = request.mock.calls.length;
   const source = view('drag-w');
-  act(() => source.onResponderGrant({ nativeEvent: { pageX: 40, pageY: 150, locationY: 12 } }));
+  act(() => source.onResponderGrant({ nativeEvent: { pageX: 40, pageY: 150, locationX: 32, locationY: 12 } }));
   await act(async () => source.onResponderRelease({ nativeEvent: { pageX: 350, pageY: 200 } }));
   expect(request.mock.calls).toHaveLength(before);
 
