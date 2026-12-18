@@ -2,10 +2,6 @@
 
 Android companion for [Osdy Code Desktop](https://github.com/OsdyOrtiz/osdy-code-desktop): follow and drive its agents over Tailscale, paired by QR.
 
-## Workspace groups
-
-In the workspace drawer, **New group** groups the workspace named beside it. Drag a workspace by its grip onto another workspace to create a pair, or onto a folder or one of its members to join that group. Pull the grip left or drop it on **Remove from group** to take it out. Tap a folder to fold or expand it locally. Searching shows matching sessions even in folded groups. These controls appear on desktops that advertise groups.
-
 ## Download
 
 **[Download the latest APK](https://github.com/OsdyOrtiz/osdy-code-go/releases/latest)**
@@ -13,6 +9,14 @@ In the workspace drawer, **New group** groups the workspace named beside it. Dra
 Every push to `main` builds a signed APK and publishes it under [Releases](https://github.com/OsdyOrtiz/osdy-code-go/releases) as `v<version>-build.<N>`. Install it on the phone (allow installs from unknown sources); newer builds install over older ones.
 
 On launch, release builds check the latest GitHub release and show a **New version available** notice on the Desktops screen with a download button when its build number is higher than theirs. Installing the APK is still up to the user; local dev builds skip the check.
+
+## Workspace groups
+
+On supporting desktops, the workspaces drawer shows groups in desktop order. Tap a group name to collapse or expand it on this phone; collapsing hides every workspace in it, including the current one. The phone starts with the desktop's setting and remembers your changes separately for each desktop and group.
+
+Use the actions button beside a workspace to create a group with it, move it, or ungroup it. **New group** above the list is a shortcut that opens the same create step for the current workspace. Use the actions button beside a group to rename it, change its badge, or delete it. Deleting a group leaves its workspaces and sessions open. Older desktops still show a flat workspace list without group actions.
+
+You can also drag a workspace by its grip: onto another workspace to pair them in a new group, onto a group or one of its members to join it, or pull it left or onto **Ungroup workspace** to take it out; while you pull left, the **New group** shortcut shows **Ungroup workspace** and the dragged workspace. If the desktop rejects the move into a new pair, the phone deletes that pair again. Searching opens every group to show matching sessions, and dragging waits until the search is cleared.
 
 ## Development
 

@@ -1427,7 +1427,14 @@ test('drawer drag creates a pair, moves across groups and releases outside', asy
   // The first row can be off screen in a long list. Pull the grip out to the left.
   const handle = view('drag-w3');
   act(() => handle.onResponderGrant({ nativeEvent: { pageX: 55, pageY: 300, locationY: 12 } }));
+  const shortcut = () => nodes('Pressable').find(node => node.props.accessibilityLabel === strings.workspaceGroups.defaultName)!
+    .queryAll(node => node.type === 'Text').map(node => node.children.join(''));
+  expect(shortcut()).toEqual([`${strings.workspaceGroups.defaultName} · Proyecto`]);
+  // Pulling left names the drop on the always visible shortcut, even when the ungroup zone is scrolled away.
+  act(() => handle.onResponderMove({ nativeEvent: { pageX: 12, pageY: 300 } }));
+  expect(shortcut()).toEqual([`${strings.workspaceGroups.ungroup} · Member`]);
   await act(async () => handle.onResponderRelease({ nativeEvent: { pageX: 12, pageY: 300 } }));
+  expect(shortcut()).toEqual([`${strings.workspaceGroups.defaultName} · Proyecto`]);
   expect(request.mock.calls.filter(([method, params]) =>
     method === 'move_workspace_to_group' && params.groupId === null)).toHaveLength(2);
 
@@ -1441,7 +1448,7 @@ test('drawer drag creates a pair, moves across groups and releases outside', asy
     .mockRejectedValueOnce(new RemoteError('bad_request', 'A workspace can only join a group in its own window'))
     .mockResolvedValueOnce({});
   await drag('w', 'workspace-w2');
-  expect(texts()).toContain(strings.groupFailed);
+  expect(texts()).toContain(strings.workspaceGroups.failed);
   expect(request).toHaveBeenLastCalledWith('delete_workspace_group', { groupId: 'temporary' }, { generation });
 });
 
@@ -1456,6 +1463,11 @@ test('the drawer folds groups independently and creates one for the current work
   press('Team');
   expect(texts()).not.toContain('Member');
   await act(async () => press('Nuevo grupo'));
+  // The shortcut opens the menu's create step for the current workspace, named like a dragged pair.
+  expect(nodes('TextInput').find(node => node.props.accessibilityLabel === strings.workspaceGroups.name)?.props.value)
+    .toBe('Nuevo grupo');
+  expect(request).not.toHaveBeenCalledWith('create_workspace_group', expect.anything(), expect.anything());
+  await act(async () => press(strings.workspaceGroups.create));
   expect(request).toHaveBeenCalledWith('create_workspace_group', { workspaceId: 'w', name: 'Nuevo grupo' }, { generation });
   press('Team');
   const renderDrawer = (drawerOpen: boolean) => act(async () => root.render(
@@ -1465,7 +1477,8 @@ test('the drawer folds groups independently and creates one for the current work
   ));
   await renderDrawer(false);
   await renderDrawer(true);
-  expect(setItemAsync).toHaveBeenCalledWith('groups.workspace.desktop-a', JSON.stringify({ g: false }));
+  // The same per-desktop, per-group key the published groups release wrote.
+  expect(setItemAsync).toHaveBeenLastCalledWith('workspace-group._5b__22_desktop-a_22__2c__22_g_22__5d_', '0');
   expect(texts()).toContain('Member');
 });
 

@@ -7,8 +7,7 @@ import { strings } from '../strings';
 type Target = { workspace: Workspace } | { groupId: string | null };
 type Zone = { x: number; y: number; width: number; height: number };
 
-export function useWorkspaceGroups(connection: Connection, groups?: WorkspaceGroup[]) {
-  const generation = connection.generation;
+export function useWorkspaceGroups(workspaceGroups?: { groups: WorkspaceGroup[]; connection: Connection; generation: number }) {
   const [dragging, setDragging] = useState<string>();
   const [hover, setHover] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -28,7 +27,9 @@ export function useWorkspaceGroups(connection: Connection, groups?: WorkspaceGro
   }
 
   async function change(source: Workspace, target?: Target) {
-    if (busy || !groups) return;
+    if (busy || !workspaceGroups) return;
+    const { connection, generation } = workspaceGroups;
+    if (connection.generation !== generation) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -37,7 +38,7 @@ export function useWorkspaceGroups(connection: Connection, groups?: WorkspaceGro
       let groupId = target && 'groupId' in target ? target.groupId : other?.group;
       if (groupId === undefined) {
         const result = await connection.request('create_workspace_group',
-          { workspaceId: other?.id ?? source.id, name: strings.newGroup }, { generation });
+          { workspaceId: other?.id ?? source.id, name: strings.workspaceGroups.defaultName }, { generation });
         if (!other) return;
         if (!result || typeof result.groupId !== 'string' || !result.groupId) throw Error();
         groupId = result.groupId;

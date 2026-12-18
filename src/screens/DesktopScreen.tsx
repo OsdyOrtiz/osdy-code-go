@@ -5,7 +5,7 @@ import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
 import { feedback } from '../feedback';
 import { resolveNotificationTarget, type NotificationTarget } from '../notificationRoute';
-import type { Agent, DesktopInfo, Results, Workspace } from '../protocol';
+import type { Agent, Agents, DesktopInfo, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -13,7 +13,7 @@ import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { useWideLayout } from '../ui/useWideLayout';
-import { loadGroupFolds, loadWorkspace, saveGroupFolds, saveWorkspace } from '../workspaceMemory';
+import { loadGroupCollapsed, loadWorkspace, saveGroupCollapsed, saveWorkspace } from '../workspaceMemory';
 import { dockedAgentPanelWidth } from './AgentPanel';
 import { AgentScreen } from './AgentScreen';
 import { HomeScreen } from './HomeScreen';
@@ -76,30 +76,35 @@ export function DesktopScreen({
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
   onBack, onOpen, onHistory, onDesktops, terminals, notificationTarget, onNotificationFallback,
 }: Props) {
-  const [inventory, setInventory] = useState<{ generation: number } & Results['list_agents']>();
+  const [inventory, setInventory] = useState<Agents & { generation: number }>();
   // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
   const reducedMotion = useReducedMotion();
   const [loadFailed, setLoadFailed] = useState(false);
   const [foldState, setFoldState] = useState<{ desktopId?: string; values: Record<string, boolean> }>();
   const folds = foldState && foldState.desktopId === desktopId ? foldState.values : {};
-  const supportsGroups = inventory?.groups !== undefined;
+  // This phone's choice per group, kept here so it survives the drawer closing; a tap made before loading wins.
+  const groupIds = JSON.stringify(inventory?.groups?.map(({ id }) => id) ?? []);
   useEffect(() => {
-    if (!desktopId || !supportsGroups) return;
+    if (!desktopId) return;
     let active = true;
-    void loadGroupFolds(desktopId).then(saved => {
-      if (active) setFoldState(previous => ({ desktopId, values: {
-        ...saved, ...(previous?.desktopId === desktopId ? previous.values : {}),
-      } }));
-    });
+    for (const id of JSON.parse(groupIds) as string[]) {
+      void loadGroupCollapsed(desktopId, id).then((saved) => {
+        if (!active || saved === undefined) return;
+        setFoldState((previous) => {
+          const values = previous?.desktopId === desktopId ? previous.values : {};
+          return id in values ? previous : { desktopId, values: { ...values, [id]: saved } };
+        });
+      });
+    }
     return () => { active = false; };
-  }, [desktopId, supportsGroups]);
+  }, [desktopId, groupIds]);
   // The connection keeps the last `pal` event, which can come before this screen; each one renders it again.
   const [, setPalEvents] = useState(0);
   const pal = isPalData(connection.pal) ? connection.pal.pal : null;
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [startErrors, setStartErrors] = useState<Partial<Record<string, 'tabGone' | 'tabNotReady' | 'startFailed'>>>({});
   const generation = connection.generation;
-  const workspaces = inventory?.generation === generation ? inventory.workspaces : undefined;
+  const { workspaces, groups } = inventory?.generation === generation ? inventory : {};
   const agentWorkspace = selectedAgent && workspaces?.find(({ tabs }) =>
     tabs.some(({ agents }) => agents.some(({ id }) => id === selectedAgent.id)));
   const agent = selectedAgent && agentWorkspace?.tabs.flatMap(({ agents }) => agents)
@@ -317,12 +322,11 @@ export function DesktopScreen({
 
   const drawerProps = {
     folds, onFold: (id: string, folded: boolean) => {
-      const values = { ...folds, [id]: folded };
-      setFoldState({ desktopId, values });
-      if (desktopId) saveGroupFolds(desktopId, values);
+      setFoldState({ desktopId, values: { ...folds, [id]: folded } });
+      if (desktopId) void saveGroupCollapsed(desktopId, id, folded);
     },
-    name, status, workspaces, loadFailed, reducedMotion, groupConnection: connection,
-    groups: workspaces ? inventory?.groups : undefined, currentWorkspaceId: currentWorkspace?.id,
+    name, status, workspaces, loadFailed, reducedMotion, currentWorkspaceId: currentWorkspace?.id,
+    workspaceGroups: groups === undefined ? undefined : { groups, connection, generation },
     activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
     onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),
     newSession, onNewSession: (id: string) => createSession(id, 'drawer'), onDesktops: () => onDesktops?.(),

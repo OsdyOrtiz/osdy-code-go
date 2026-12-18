@@ -18,10 +18,11 @@ function hasKey(values: object, key: unknown): boolean {
 export function isInventory(value: unknown): value is Results['list_agents'] {
   return isRecord(value) && (value.groups === undefined || (Array.isArray(value.groups) &&
     value.groups.every((group: unknown) => isRecord(group) && typeof group.id === 'string' &&
-      typeof group.name === 'string' && typeof group.collapsed === 'boolean'))) && Array.isArray(value.workspaces) && value.workspaces.every((workspace: unknown) =>
-    isRecord(workspace) && (workspace.group === undefined || typeof workspace.group === 'string') &&
-    typeof workspace.id === 'string' && typeof workspace.name === 'string' &&
-    typeof workspace.root === 'string' && Array.isArray(workspace.tabs) && workspace.tabs.every((tab: unknown) =>
+      typeof group.name === 'string' && typeof group.collapsed === 'boolean'))) &&
+    Array.isArray(value.workspaces) && value.workspaces.every((workspace: unknown) =>
+    isRecord(workspace) && typeof workspace.id === 'string' && typeof workspace.name === 'string' &&
+    typeof workspace.root === 'string' && (workspace.group === undefined || typeof workspace.group === 'string') &&
+    Array.isArray(workspace.tabs) && workspace.tabs.every((tab: unknown) =>
       isRecord(tab) && typeof tab.id === 'string' && typeof tab.title === 'string' &&
       typeof tab.started === 'boolean' && Array.isArray(tab.agents) && tab.agents.every((agent: unknown) =>
         isRecord(agent) && typeof agent.id === 'string' && typeof agent.title === 'string' &&

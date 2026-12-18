@@ -3,7 +3,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
-import { useWorkspaceGroups } from './useWorkspaceGroups';
 import type { Terminal, Workspace, WorkspaceGroup } from '../protocol';
 import type { NewSessionState, OpenAgent } from './DesktopScreen';
 import { strings } from '../strings';
@@ -11,6 +10,8 @@ import { AnimatedBanner, AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { workspaceBadge } from './workspaceBadge';
+import { WorkspaceGroupActions, type GroupActionTarget } from './WorkspaceGroupActions';
+import { useWorkspaceGroups } from './useWorkspaceGroups';
 import { timing } from '../ui/brand/motion';
 import { Touch } from '../ui/Touch';
 import { colors, font, radii, spacing, themed, themedStyles } from '../ui/theme';
@@ -34,10 +35,10 @@ type Props = {
   name: string;
   status: ConnectionStatus;
   workspaces?: Workspace[];
-  groups?: WorkspaceGroup[];
-  groupConnection: Connection;
+  workspaceGroups?: { groups: WorkspaceGroup[]; connection: Connection; generation: number };
+  /** This phone's fold choice by group ID; the desktop's `collapsed` applies until the user chooses. */
   folds?: Record<string, boolean>;
-  onFold?: (id: string, folded: boolean) => void;
+  onFold?: (groupId: string, folded: boolean) => void;
   currentWorkspaceId?: string;
   activeAgentId?: string;
   activeTabId?: string;
@@ -133,10 +134,13 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
   };
 }
 
-export function WorkspaceDrawer({ name, status, workspaces, groups, groupConnection, folds, onFold, currentWorkspaceId, activeAgentId, activeTabId,
+export function WorkspaceDrawer({ name, status, workspaces, workspaceGroups, folds, onFold, currentWorkspaceId, activeAgentId, activeTabId,
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
   newSession, onNewSession, onCloseSession, terminals, docked = false }: Props) {
   const [query, setQuery] = useState('');
+  const [groupAction, setGroupAction] = useState<{
+    target: GroupActionTarget; start?: 'create'; connection: Connection; generation: number;
+  }>();
   const [addWorkspaceId, setAddWorkspaceId] = useState<string>();
   // Keep session and terminal row IDs separate even if the desktop reuses an ID.
   const [confirmClose, setConfirmClose] = useState<string>();
@@ -228,33 +232,35 @@ export function WorkspaceDrawer({ name, status, workspaces, groups, groupConnect
     return !term || tabs.length ? [{ workspace, index, tabs }] : [];
   });
 
-  const grouping = useWorkspaceGroups(groupConnection, groups);
-  const current = workspaces?.find(workspace => workspace.id === currentWorkspaceId);
-  const organized = connected && groups && !term;
-  const rows: (typeof visible[number] | { group: WorkspaceGroup; count: number; folded: boolean })[] = [];
-  const buckets = new Map((organized ? groups : []).map(group => [group.id, [] as typeof visible]));
-  for (const row of visible) {
-    const members = row.workspace.group && buckets.get(row.workspace.group);
-    if (members) members.push(row);
-    else rows.push(row);
-  }
-  for (const group of organized ? groups : []) {
-    const members = buckets.get(group.id)!;
-    const folded = folds?.[group.id] ?? group.collapsed;
-    rows.push({ group, count: members.length, folded });
-    if (!folded) rows.push(...members);
-  }
-
-  function renderWorkspace({ workspace, index, tabs }: typeof visible[number]) {
-    const group = workspace.group && buckets.has(workspace.group);
+  const groups = workspaceGroups?.groups;
+  const groupCopy = strings.workspaceGroups;
+  const sections = groups && new Map(groups.map(({ id }) => [id, [] as typeof visible]));
+  const ungrouped = sections ? visible.filter((row) => {
+    const members = row.workspace.group === undefined ? undefined : sections.get(row.workspace.group);
+    if (!members) return true;
+    members.push(row);
+    return false;
+  }) : visible;
+  // Dragging needs every target in the same scroll content, so groups render as flat rows, not nested sections.
+  const grouping = useWorkspaceGroups(workspaceGroups);
+  const organized = connected && !!groups && !term;
+  const current = workspaces?.find(({ id }) => id === currentWorkspaceId);
+  const dragged = workspaces?.find(({ id }) => id === grouping.dragging);
+  const openGroups = (target: GroupActionTarget, start?: 'create') => {
+    if (!workspaceGroups || hasCloseStarted() || workspaceGroups.connection.generation !== workspaceGroups.generation) return;
+    setGroupAction({ target, start, connection: workspaceGroups.connection, generation: workspaceGroups.generation });
+  };
+  const renderWorkspace = ({ workspace, index, tabs }: (typeof visible)[number]) => {
     const badge = workspaceBadge(workspace.badge);
     const open = !!term || (expanded[workspace.id] ?? workspace.id === currentWorkspaceId);
     const mine = newSession?.from === 'drawer' && newSession.workspaceId === workspace.id;
     const pendingHere = mine && !!newSession?.pending;
     const sessionProblem = mine ? newSession?.problem : undefined;
+    const zone = 'workspace-' + workspace.id;
+    const member = workspace.group !== undefined && !!sections?.has(workspace.group);
     return (
-      <View key={workspace.id} {...(organized && grouping.zone('workspace-' + workspace.id, { workspace }))}
-        style={[group && styles.member, grouping.hover === 'workspace-' + workspace.id && styles.drop]}>
+      <View key={workspace.id} {...(organized && grouping.zone(zone, { workspace }))}
+        style={[member && styles.member, grouping.hover === zone && styles.drop]}>
         <View style={styles.group}>
           {organized && <View {...grouping.grip(workspace)} style={styles.grip}>
             <View pointerEvents="none"><Icon name="menu" size={16}
@@ -273,6 +279,8 @@ export function WorkspaceDrawer({ name, status, workspaces, groups, groupConnect
             <Text style={styles.count}>{workspace.tabs.length}</Text>
             <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
           </Touch>
+          {groups !== undefined && <GroupMenuButton label={groupCopy.workspaceActions(workspace.name)}
+            onPress={() => openGroups({ kind: 'workspace', workspace })} />}
           <Touch disabled={!!newSession?.pending} accessibilityRole="button"
             accessibilityState={{ disabled: !!newSession?.pending, busy: pendingHere }}
             accessibilityLabel={strings.newSession} style={[styles.add, newSession?.pending && styles.addPending]}
@@ -381,7 +389,7 @@ export function WorkspaceDrawer({ name, status, workspaces, groups, groupConnect
         })}
       </View>
     );
-  }
+  };
 
   const panel = (
     <>
@@ -407,42 +415,44 @@ export function WorkspaceDrawer({ name, status, workspaces, groups, groupConnect
           value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} style={styles.input} {...inputColors()} />
       </View>
       {organized && current && (
-        <Touch accessibilityRole="button" accessibilityLabel={strings.newGroup} disabled={grouping.busy}
-          style={styles.collection} onPress={() => void grouping.change(current)}>
-          <Icon name="plus" size={18} color={colors.wordmarkOsdy} />
-          <Text style={styles.title}>{grouping.hover === 'ungroup' ? strings.ungroup : strings.newGroup}</Text>
-          <Text numberOfLines={1} style={[styles.meta, styles.flex]}>{current.name}</Text>
+        <Touch accessibilityRole="button" accessibilityLabel={groupCopy.defaultName} disabled={grouping.busy}
+          accessibilityState={{ disabled: grouping.busy }} style={styles.shortcut}
+          onPress={() => openGroups({ kind: 'workspace', workspace: current }, 'create')}>
+          <Icon name={grouping.hover === 'ungroup' ? 'left' : 'plus'} size={18} color={colors.wordmarkOsdy} />
+          {/* While a grip is pulled left this names the drop, since the ungroup zone may be scrolled away. */}
+          <Text numberOfLines={1} style={[styles.title, styles.flex]}>{grouping.hover === 'ungroup' && dragged
+            ? `${groupCopy.ungroup} · ${dragged.name}` : `${groupCopy.defaultName} · ${current.name}`}</Text>
         </Touch>
       )}
-      {grouping.failed && <Text accessibilityLiveRegion="polite" style={styles.error}>{strings.groupFailed}</Text>}
+      {grouping.failed && <Text accessibilityLiveRegion="polite" style={styles.error}>{groupCopy.failed}</Text>}
       <ScrollView scrollEnabled={!grouping.dragging} contentContainerStyle={[styles.list, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled">
-        {connected && (!workspaces?.length || !visible.length) && (
+        {connected && ((!workspaces?.length && !groups?.length) || (!!term && !visible.length)) && (
           <Text accessibilityLiveRegion="polite" style={styles.meta}>{loadFailed ? strings.workspacesFailed :
-            !workspaces ? strings.workspacesLoading : !workspaces.length ? strings.workspacesEmpty : strings.noMatchingTabs}</Text>
+            !workspaces ? strings.workspacesLoading : !workspaces.length && !groups?.length ? strings.workspacesEmpty :
+              strings.noMatchingTabs}</Text>
         )}
-        {organized && workspaces?.some(w => w.group) &&
+        {organized && workspaces?.some(({ group }) => group !== undefined && sections?.has(group)) &&
           <View {...grouping.zone('ungroup', { groupId: null })}
-            style={[styles.collection, grouping.hover === 'ungroup' && styles.drop]}>
+            style={[styles.ungroup, grouping.hover === 'ungroup' && styles.drop]}>
             <Icon name="left" size={16} color={colors.muted} />
-            <Text style={styles.meta}>{strings.ungroup}</Text>
+            <Text style={styles.meta}>{groupCopy.ungroup}</Text>
           </View>}
-        {connected && rows.map(row => {
-          if ('group' in row) {
-            const { group, count, folded } = row;
-            return <View key={'group-' + group.id} {...grouping.zone('group-' + group.id, { groupId: group.id })}
-              style={grouping.hover === 'group-' + group.id && styles.drop}>
-              <Touch accessibilityRole="button" accessibilityState={{ expanded: !folded }}
-                accessibilityLabel={group.name} onPress={() => onFold?.(group.id, !folded)} style={styles.collection}>
-                <Icon name="folder" size={20} color={colors.wordmarkOsdy} />
-                <Text numberOfLines={1} style={[styles.title, styles.flex]}>{group.name}</Text>
-                <Text style={styles.count}>{count}</Text>
-                <Icon name={folded ? 'right' : 'down'} size={16} color={colors.muted} />
-              </Touch>
-            </View>;
-          }
-          return renderWorkspace(row);
+        {connected && groups?.flatMap((group) => {
+          const members = sections?.get(group.id) ?? [];
+          const open = !!term || !(folds?.[group.id] ?? group.collapsed);
+          return [
+            <WorkspaceGroupHeader key={'group:' + group.id} group={group} count={members.length} open={open}
+              searching={!!term} zone={organized ? grouping.zone('group-' + group.id, { groupId: group.id }) : undefined}
+              drop={grouping.hover === 'group-' + group.id} onFold={() => onFold?.(group.id, open)}
+              onActions={() => openGroups({ kind: 'group', group })} />,
+            ...(open ? members.map(renderWorkspace) : []),
+          ];
         })}
+        {connected && ungrouped.map(renderWorkspace)}
       </ScrollView>
+      {connected && !closing && workspaceGroups && groupAction?.connection === workspaceGroups.connection &&
+        groupAction.generation === workspaceGroups.generation &&
+        <WorkspaceGroupActions target={groupAction.target} start={groupAction.start} {...workspaceGroups} onClose={() => setGroupAction(undefined)} />}
       {connected && !closing && addWorkspaceId !== undefined &&
         <ComposerSheet centered title={strings.newSession} onClose={() => setAddWorkspaceId(undefined)}>
           <Touch accessibilityRole="button" accessibilityLabel={strings.workspaceAdd.agent}
@@ -484,6 +494,34 @@ export function WorkspaceDrawer({ name, status, workspaces, groups, groupConnect
       </Animated.View>
     </View>
   );
+}
+
+function WorkspaceGroupHeader({ group, count, open, searching, zone, drop, onFold, onActions }: {
+  group: WorkspaceGroup; count: number; open: boolean; searching: boolean; drop: boolean;
+  zone?: ReturnType<ReturnType<typeof useWorkspaceGroups>['zone']>; onFold: () => void; onActions: () => void;
+}) {
+  const badge = workspaceBadge(group.badge);
+  return (
+    <View {...zone} style={[styles.groupHeader, drop && styles.drop]}>
+      <Touch accessibilityRole="button" accessibilityLabel={group.name} accessibilityState={{ expanded: open, disabled: searching }}
+        disabled={searching} style={styles.workspace} onPress={onFold}>
+        <View style={[styles.avatar, { backgroundColor: badge.color ?? colors.raised }]}>
+          {badge.xml ? <SvgXml xml={badge.xml} width={16} height={16} color={badge.color ? colors.onAccent : colors.fg} /> :
+            <Icon name="folder" size={16} color={badge.color ? colors.onAccent : colors.muted} />}
+        </View>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.flex]}>{group.name}</Text>
+        <Text style={styles.count}>{count}</Text>
+        <Icon name={open ? 'down' : 'right'} size={14} color={colors.faint} />
+      </Touch>
+      <GroupMenuButton label={strings.workspaceGroups.groupActions(group.name)} onPress={onActions} />
+    </View>
+  );
+}
+
+function GroupMenuButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return <Touch accessibilityRole="button" accessibilityLabel={label} style={styles.add} onPress={onPress}>
+    <Icon name="dots" size={16} color={colors.muted} />
+  </Touch>;
 }
 
 function CloseRowButton({ label, busy, disabled = false, onPress }: {
@@ -531,12 +569,15 @@ const styles = themedStyles(() => ({
     flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well },
   input: { flex: 1, color: colors.fg, ...font.regular, fontSize: 13, paddingVertical: 6 },
   list: { paddingHorizontal: 8 },
-  collection: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12,
-    minHeight: 44, backgroundColor: colors.surface, borderRadius: 12 },
-  member: { marginLeft: 16, borderLeftWidth: 2, borderLeftColor: colors.border },
-  grip: { width: 34, height: 44, justifyContent: 'center', alignItems: 'center' },
-  drop: { borderWidth: 1, borderColor: colors.wordmarkOsdy, borderRadius: 12 },
   group: { flexDirection: 'row', alignItems: 'center' },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.well },
+  member: { marginLeft: spacing.md, borderLeftWidth: 2, borderLeftColor: colors.border },
+  grip: { width: 34, height: 44, justifyContent: 'center', alignItems: 'center' },
+  drop: { borderWidth: 1, borderColor: colors.wordmarkOsdy, borderRadius: radii.well },
+  shortcut: { marginHorizontal: 12, marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 12, minHeight: 44, backgroundColor: colors.surface, borderRadius: radii.well },
+  ungroup: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 44,
+    backgroundColor: colors.surface, borderRadius: radii.well },
   workspace: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingLeft: 8 },
   avatar: { width: 26, height: 26, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   avatarLetter: { color: colors.onAccent, fontSize: 12, ...font.extrabold },

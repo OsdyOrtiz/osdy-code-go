@@ -20,9 +20,6 @@ export type PermissionMode = 'normal' | 'auto' | 'yolo' | 'super-yolo';
 export type Request =
   | { id: string; method: 'pair'; params: { protocol: 1; code: string; device: { name: string; platform: Platform } } }
   | { id: string; method: 'hello'; params: { protocol: 1; token: string } }
-  | { id: string; method: 'create_workspace_group'; params: { workspaceId: string; name: string } }
-  | { id: string; method: 'delete_workspace_group'; params: { groupId: string } }
-  | { id: string; method: 'move_workspace_to_group'; params: { workspaceId: string; groupId: string | null } }
   | { id: string; method: 'list_agents'; params?: Record<string, never> }
   | { id: string; method: 'start_tab'; params: { tabId: string } }
   | { id: string; method: 'subscribe'; params: { agentId: string } }
@@ -42,6 +39,10 @@ export type Request =
   | { id: string; method: 'new_session'; params: { workspaceId: string } }
   /** A `Tab.id`; `not_ready` when the tab has unsaved desktop edits. */
   | { id: string; method: 'close_session'; params: { tabId: string } }
+  | { id: string; method: 'create_workspace_group'; params: { workspaceId: string; name: string; badge?: BadgeInput } }
+  | { id: string; method: 'update_workspace_group'; params: { groupId: string; name?: string; badge?: BadgeInput } }
+  | { id: string; method: 'delete_workspace_group'; params: { groupId: string } }
+  | { id: string; method: 'move_workspace_to_group'; params: { workspaceId: string; groupId: string | null } }
   | { id: string; method: 'register_push'; params: { expoToken: string | null; language?: 'es' | 'en' } }
   | { id: string; method: 'list_dir'; params: { agentId: string; path: string } }
   /** A file path relative to the agent's `cwd`, with the same visibility rules as `list_dir`. */
@@ -112,10 +113,7 @@ export type DesktopInfo = { name: string; version: string };
 export type Results = {
   pair: { token: string; device: { id: string }; desktop: DesktopInfo };
   hello: { device: { id: string }; desktop: DesktopInfo };
-  list_agents: { workspaces: Workspace[]; groups?: WorkspaceGroup[] };
-  create_workspace_group: { groupId: string };
-  delete_workspace_group: Record<string, never>;
-  move_workspace_to_group: Record<string, never>;
+  list_agents: Agents;
   start_tab: { agentIds: string[] };
   subscribe: Record<string, never>;
   unsubscribe: Record<string, never>;
@@ -134,6 +132,10 @@ export type Results = {
   new_session: { tabId: string; agentIds: string[] };
   /** Once the desktop closed the tab; it leaves the inventory in the next `agents_changed`. */
   close_session: Record<string, never>;
+  create_workspace_group: { groupId: string };
+  update_workspace_group: Record<string, never>;
+  delete_workspace_group: Record<string, never>;
+  move_workspace_to_group: Record<string, never>;
   /** What the desktop's Usage & stats screen shows, from the same sources. */
   usage_stats: { subscription: Subscription; stats: Stats };
   register_push: Record<string, never>;
@@ -242,7 +244,7 @@ export type Response =
 // ---------------------------------------------------------------- Events
 
 export type Events = {
-  agents_changed: Results['list_agents'];
+  agents_changed: Agents;
   snapshot: {
     agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git; composer?: Composer;
     accounts?: Accounts; review?: Review;
@@ -703,13 +705,15 @@ export type GenUiEventParams = {
   note?: string;
 };
 
-export type WorkspaceGroup = { id: string; name: string; collapsed: boolean };
+/** `groups` is absent on older desktops, and present even when there are no groups on supporting ones. */
+export type Agents = { workspaces: Workspace[]; groups?: WorkspaceGroup[] };
+export type Badge = { color?: string; icon?: string };
+export type BadgeColor = 'accent' | 'info' | 'teal' | 'success' | 'champagne' | 'warning' | 'danger' | 'purple';
+/** Badge writes use color keys, not the rendered hex colors in inventory. Null clears; omission leaves unchanged. */
+export type BadgeInput = { icon?: string | null; color?: BadgeColor | null };
 
-export type Workspace = {
-  group?: string;
-  id: string; name: string; root: string; tabs: Tab[];
-  badge?: { color?: string; icon?: string };
-};
+export type WorkspaceGroup = { id: string; name: string; badge?: Badge; collapsed: boolean };
+export type Workspace = { id: string; name: string; root: string; tabs: Tab[]; badge?: Badge; group?: string };
 
 /** A restored tab not opened yet has `started: false` and no agents. */
 export type Tab = { id: string; title: string; started: boolean; agents: Agent[]; terminals?: Terminal[] };
