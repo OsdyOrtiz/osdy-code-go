@@ -1400,6 +1400,75 @@ test('Inicio answers the first pending dialog with its real generation and can o
   expect(onOpen).toHaveBeenCalledWith({ id: agent.id, title: agent.title });
 });
 
+test('drawer drag creates a pair, moves across groups and releases outside', async () => {
+  request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', name: 'Other', tabs: [] },
+    { ...workspace, id: 'w3', group: 'a', name: 'Member', tabs: [] }],
+    groups: [{ id: 'a', name: 'A', collapsed: false }, { id: 'b', name: 'B', collapsed: false }] });
+  await act(async () => root.render(<DesktopScreen name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} drawerOpen />));
+  const view = (id: string) => nodes('View').find(node => node.props.testID === id)!.props;
+  const rows = ['ungroup', 'workspace-w', 'workspace-w2', 'group-a', 'workspace-w3', 'group-b'];
+  act(() => rows.forEach((id, index) => view(id).onLayout({ nativeEvent: { layout: { x: 8, width: 302, y: index * 50, height: 44 } } })));
+  const drag = async (from: string, to: string) => {
+    const handle = view('drag-' + from);
+    act(() => {
+      handle.onResponderGrant({ nativeEvent: { pageX: 40, pageY: 100 + 50 * rows.indexOf('workspace-' + from), locationY: 12 } });
+    });
+    await act(async () => handle.onResponderRelease({ nativeEvent: { pageX: 40, pageY: 100 + 50 * rows.indexOf(to) } }));
+  };
+  request.mockResolvedValueOnce({ groupId: 'pair' });
+  await drag('w', 'workspace-w2');
+  expect(request).toHaveBeenCalledWith('create_workspace_group', { workspaceId: 'w2', name: 'Nuevo grupo' }, { generation });
+  expect(request).toHaveBeenCalledWith('move_workspace_to_group', { workspaceId: 'w', groupId: 'pair' }, { generation });
+  await drag('w3', 'group-b');
+  expect(request).toHaveBeenCalledWith('move_workspace_to_group', { workspaceId: 'w3', groupId: 'b' }, { generation });
+  await drag('w3', 'ungroup');
+  expect(request).toHaveBeenCalledWith('move_workspace_to_group', { workspaceId: 'w3', groupId: null }, { generation });
+  // The first row can be off screen in a long list. Pull the grip out to the left.
+  const handle = view('drag-w3');
+  act(() => handle.onResponderGrant({ nativeEvent: { pageX: 55, pageY: 300, locationY: 12 } }));
+  await act(async () => handle.onResponderRelease({ nativeEvent: { pageX: 12, pageY: 300 } }));
+  expect(request.mock.calls.filter(([method, params]) =>
+    method === 'move_workspace_to_group' && params.groupId === null)).toHaveLength(2);
+
+  const before = request.mock.calls.length;
+  const source = view('drag-w');
+  act(() => source.onResponderGrant({ nativeEvent: { pageX: 40, pageY: 150, locationY: 12 } }));
+  await act(async () => source.onResponderRelease({ nativeEvent: { pageX: 350, pageY: 200 } }));
+  expect(request.mock.calls).toHaveLength(before);
+
+  request.mockResolvedValueOnce({ groupId: 'temporary' })
+    .mockRejectedValueOnce(new RemoteError('bad_request', 'A workspace can only join a group in its own window'))
+    .mockResolvedValueOnce({});
+  await drag('w', 'workspace-w2');
+  expect(texts()).toContain(strings.groupFailed);
+  expect(request).toHaveBeenLastCalledWith('delete_workspace_group', { groupId: 'temporary' }, { generation });
+});
+
+test('the drawer folds groups independently and creates one for the current workspace', async () => {
+  request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', group: 'g', name: 'Member', tabs: [] }],
+    groups: [{ id: 'g', name: 'Team', collapsed: true }] });
+  await act(async () => root.render(<DesktopScreen desktopId="desktop-a" name="Desktop" status="connected" connection={connection}
+    listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack} onOpen={onOpen} drawerOpen />));
+  expect(texts()).not.toContain('Member');
+  press('Team');
+  expect(texts()).toContain('Member');
+  press('Team');
+  expect(texts()).not.toContain('Member');
+  await act(async () => press('Nuevo grupo'));
+  expect(request).toHaveBeenCalledWith('create_workspace_group', { workspaceId: 'w', name: 'Nuevo grupo' }, { generation });
+  press('Team');
+  const renderDrawer = (drawerOpen: boolean) => act(async () => root.render(
+    <DesktopScreen desktopId="desktop-a" name="Desktop" status="connected" connection={connection}
+      listen={listen} dialogs={new Map()} onDropDialog={onDropDialog} onBack={onBack}
+      onOpen={onOpen} drawerOpen={drawerOpen} />,
+  ));
+  await renderDrawer(false);
+  await renderDrawer(true);
+  expect(setItemAsync).toHaveBeenCalledWith('groups.workspace.desktop-a', JSON.stringify({ g: false }));
+  expect(texts()).toContain('Member');
+});
+
 test('drawer lists workspaces and filters tabs, with a new-session control per workspace', async () => {
   request.mockResolvedValueOnce({ workspaces: [workspace, { ...workspace, id: 'w2', name: 'Otro proyecto', tabs: [] }] });
   function Shell() {

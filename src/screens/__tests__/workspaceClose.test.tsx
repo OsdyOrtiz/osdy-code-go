@@ -47,7 +47,7 @@ afterEach(() => {
   setLanguage('es');
 });
 
-const render = () => act(() => root.render(<WorkspaceDrawer name="Desktop" status="connected" workspaces={workspaces}
+const render = () => act(() => root.render(<WorkspaceDrawer groupConnection={connection} name="Desktop" status="connected" workspaces={workspaces}
   currentWorkspaceId="w" activeAgentId="a1" loadFailed={false} reducedMotion starting={{}} startErrors={{}}
   onClose={jest.fn()} onDesktops={jest.fn()} onSelectWorkspace={jest.fn()} onStartTab={onStartTab} onOpen={onOpen}
   onNewSession={jest.fn()} onCloseSession={(tabId) => closeSession(connection, generation, tabId)} />));

@@ -5,7 +5,7 @@ import type { DialogQueues } from '../dialogs';
 import { AccountScreen } from '../features/account';
 import { feedback } from '../feedback';
 import { resolveNotificationTarget, type NotificationTarget } from '../notificationRoute';
-import type { Agent, DesktopInfo, Workspace } from '../protocol';
+import type { Agent, DesktopInfo, Results, Workspace } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -13,7 +13,7 @@ import { TabBar, type ShellTab } from '../ui/TabBar';
 import { spacing } from '../ui/theme';
 import { useReducedMotion } from '../ui/useReducedMotion';
 import { useWideLayout } from '../ui/useWideLayout';
-import { loadWorkspace, saveWorkspace } from '../workspaceMemory';
+import { loadGroupFolds, loadWorkspace, saveGroupFolds, saveWorkspace } from '../workspaceMemory';
 import { dockedAgentPanelWidth } from './AgentPanel';
 import { AgentScreen } from './AgentScreen';
 import { HomeScreen } from './HomeScreen';
@@ -76,10 +76,23 @@ export function DesktopScreen({
   selectedHistory, drawerOpen, showDesktops, desktopsContent, showAccount, onAccount, onOpenDrawer, onCloseDrawer,
   onBack, onOpen, onHistory, onDesktops, terminals, notificationTarget, onNotificationFallback,
 }: Props) {
-  const [inventory, setInventory] = useState<{ generation: number; workspaces: Workspace[] }>();
+  const [inventory, setInventory] = useState<{ generation: number } & Results['list_agents']>();
   // Resolve the OS preference before mounting the overlay so it can animate from the first frame.
   const reducedMotion = useReducedMotion();
   const [loadFailed, setLoadFailed] = useState(false);
+  const [foldState, setFoldState] = useState<{ desktopId?: string; values: Record<string, boolean> }>();
+  const folds = foldState && foldState.desktopId === desktopId ? foldState.values : {};
+  const supportsGroups = inventory?.groups !== undefined;
+  useEffect(() => {
+    if (!desktopId || !supportsGroups) return;
+    let active = true;
+    void loadGroupFolds(desktopId).then(saved => {
+      if (active) setFoldState(previous => ({ desktopId, values: {
+        ...saved, ...(previous?.desktopId === desktopId ? previous.values : {}),
+      } }));
+    });
+    return () => { active = false; };
+  }, [desktopId, supportsGroups]);
   // The connection keeps the last `pal` event, which can come before this screen; each one renders it again.
   const [, setPalEvents] = useState(0);
   const pal = isPalData(connection.pal) ? connection.pal.pal : null;
@@ -138,12 +151,12 @@ export function DesktopScreen({
       if (generation === connection.generation && event === 'pal') setPalEvents((count) => count + 1);
       if (generation !== connection.generation || event !== 'agents_changed' || !isInventory(data)) return;
       receivedInventory = true;
-      setInventory({ generation, workspaces: data.workspaces });
+      setInventory({ generation, workspaces: data.workspaces, groups: data.groups });
       setLoadFailed(false);
     });
     void connection.request('list_agents', undefined, { generation }).then((result) => {
       if (!active || generation !== connection.generation || receivedInventory) return;
-      if (isInventory(result)) setInventory({ generation, workspaces: result.workspaces });
+      if (isInventory(result)) setInventory({ generation, workspaces: result.workspaces, groups: result.groups });
       else setLoadFailed(true);
     }, () => {
       if (active && generation === connection.generation && !receivedInventory) setLoadFailed(true);
@@ -303,7 +316,13 @@ export function DesktopScreen({
   }
 
   const drawerProps = {
-    name, status, workspaces, loadFailed, reducedMotion, currentWorkspaceId: currentWorkspace?.id,
+    folds, onFold: (id: string, folded: boolean) => {
+      const values = { ...folds, [id]: folded };
+      setFoldState({ desktopId, values });
+      if (desktopId) saveGroupFolds(desktopId, values);
+    },
+    name, status, workspaces, loadFailed, reducedMotion, groupConnection: connection,
+    groups: workspaces ? inventory?.groups : undefined, currentWorkspaceId: currentWorkspace?.id,
     activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
     onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),
     newSession, onNewSession: (id: string) => createSession(id, 'drawer'), onDesktops: () => onDesktops?.(),

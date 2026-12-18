@@ -20,6 +20,9 @@ export type PermissionMode = 'normal' | 'auto' | 'yolo' | 'super-yolo';
 export type Request =
   | { id: string; method: 'pair'; params: { protocol: 1; code: string; device: { name: string; platform: Platform } } }
   | { id: string; method: 'hello'; params: { protocol: 1; token: string } }
+  | { id: string; method: 'create_workspace_group'; params: { workspaceId: string; name: string } }
+  | { id: string; method: 'delete_workspace_group'; params: { groupId: string } }
+  | { id: string; method: 'move_workspace_to_group'; params: { workspaceId: string; groupId: string | null } }
   | { id: string; method: 'list_agents'; params?: Record<string, never> }
   | { id: string; method: 'start_tab'; params: { tabId: string } }
   | { id: string; method: 'subscribe'; params: { agentId: string } }
@@ -109,7 +112,10 @@ export type DesktopInfo = { name: string; version: string };
 export type Results = {
   pair: { token: string; device: { id: string }; desktop: DesktopInfo };
   hello: { device: { id: string }; desktop: DesktopInfo };
-  list_agents: { workspaces: Workspace[] };
+  list_agents: { workspaces: Workspace[]; groups?: WorkspaceGroup[] };
+  create_workspace_group: { groupId: string };
+  delete_workspace_group: Record<string, never>;
+  move_workspace_to_group: Record<string, never>;
   start_tab: { agentIds: string[] };
   subscribe: Record<string, never>;
   unsubscribe: Record<string, never>;
@@ -236,7 +242,7 @@ export type Response =
 // ---------------------------------------------------------------- Events
 
 export type Events = {
-  agents_changed: { workspaces: Workspace[] };
+  agents_changed: Results['list_agents'];
   snapshot: {
     agentId: string; epoch: number; omitted: number; items: Item[]; activity?: Activity; git?: Git; composer?: Composer;
     accounts?: Accounts; review?: Review;
@@ -697,7 +703,10 @@ export type GenUiEventParams = {
   note?: string;
 };
 
+export type WorkspaceGroup = { id: string; name: string; collapsed: boolean };
+
 export type Workspace = {
+  group?: string;
   id: string; name: string; root: string; tabs: Tab[];
   badge?: { color?: string; icon?: string };
 };

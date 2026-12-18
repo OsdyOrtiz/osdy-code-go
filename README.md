@@ -2,6 +2,10 @@
 
 Android companion for [Osdy Code Desktop](https://github.com/OsdyOrtiz/osdy-code-desktop): follow and drive its agents over Tailscale, paired by QR.
 
+## Workspace groups
+
+In the workspace drawer, **New group** groups the workspace named beside it. Drag a workspace by its grip onto another workspace to create a pair, or onto a folder or one of its members to join that group. Pull the grip left or drop it on **Remove from group** to take it out. Tap a folder to fold or expand it locally. Searching shows matching sessions even in folded groups. These controls appear on desktops that advertise groups.
+
 ## Download
 
 **[Download the latest APK](https://github.com/OsdyOrtiz/osdy-code-go/releases/latest)**
