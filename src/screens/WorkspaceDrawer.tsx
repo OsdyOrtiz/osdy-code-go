@@ -75,6 +75,7 @@ export async function closeSession(connection: Connection, generation: number, t
 }
 
 const width = 318;
+const memberBorder = 2;
 /** Width of the drawer docked beside the chat on an unfolded phone. */
 export const dockedDrawerWidth = 300;
 const avatarColors = themed(() => [colors.wordmarkOsdy, colors.accent, colors.amber, colors.ok]);
@@ -263,7 +264,7 @@ export function WorkspaceDrawer({ name, status, workspaces, workspaceGroups, fol
       <View key={workspace.id} {...(organized && grouping.zone(zone, { workspace }))}
         style={[member && styles.member, grouping.hover === zone && styles.drop]}>
         <View style={styles.group}>
-          {organized && <View {...grouping.grip(workspace)} style={styles.grip}>
+          {organized && <View {...grouping.grip(workspace, member ? memberBorder : 0)} style={styles.grip}>
             <View pointerEvents="none"><Icon name="menu" size={16}
               color={grouping.dragging === workspace.id ? colors.wordmarkOsdy : colors.muted} /></View>
           </View>}
@@ -572,7 +573,7 @@ const styles = themedStyles(() => ({
   list: { paddingHorizontal: 8 },
   group: { flexDirection: 'row', alignItems: 'center' },
   groupHeader: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.well },
-  member: { marginLeft: spacing.md, borderLeftWidth: 2, borderLeftColor: colors.border },
+  member: { marginLeft: spacing.md, borderLeftWidth: memberBorder, borderLeftColor: colors.border },
   grip: { width: 34, height: 44, justifyContent: 'center', alignItems: 'center' },
   drop: { borderWidth: 1, borderColor: colors.wordmarkOsdy, borderRadius: radii.well },
   shortcut: { marginHorizontal: 12, marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 8,

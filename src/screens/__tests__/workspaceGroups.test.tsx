@@ -331,6 +331,22 @@ const drag = async (from: string, to: string, inset?: number, releaseX?: number)
   await act(async () => { await released; });
 };
 
+test('a grouped grip hits the inside edge of an inset drop target', async () => {
+  await open();
+  layOut();
+  act(() => zone('workspace-w').onLayout({
+    nativeEvent: { layout: { x: 20, y: 150, width: 290, height: 44 } },
+  }));
+  const grip = zone('drag-w');
+  act(() => grip.onResponderGrant({
+    nativeEvent: { pageX: 80, locationX: 10, pageY: 262, locationY: 12 },
+  }));
+  await act(async () => grip.onResponderRelease({ nativeEvent: { pageX: 57, pageY: 170 } }));
+  expect(mutations()).toEqual([
+    ['move_workspace_to_group', { workspaceId: 'w', groupId: '2:empty' }, { generation }],
+  ]);
+});
+
 test.each([false, true])('a drag hits the row under the finger beside a left safe-area inset (docked: %s)', async (docked) => {
   await act(async () => root.render(<WorkspaceDrawer docked={docked} name="Mac" status="connected" workspaces={workspaces}
     workspaceGroups={{ groups, connection, generation }} currentWorkspaceId="flat" loadFailed={false} reducedMotion

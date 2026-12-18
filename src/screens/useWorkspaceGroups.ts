@@ -103,16 +103,16 @@ export function useWorkspaceGroups(workspaceGroups?: Scope & { groups: Workspace
     setHover(undefined);
   }
 
-  function grip(workspace: Workspace) {
+  function grip(workspace: Workspace, leftBorder: number) {
     const id = 'workspace-' + workspace.id;
     return {
       testID: 'drag-' + workspace.id,
       onStartShouldSetResponder: () => !busy && layouts.current.has(id),
       onResponderGrant: ({ nativeEvent }: GestureResponderEvent) => {
-        // The grip is the row's first child, so its left edge is the row's.
+        // The grip starts just inside the row's left border.
         const row = layouts.current.get(id);
         pulled.current = nativeEvent.pageX;
-        origin.current = { x: nativeEvent.pageX - nativeEvent.locationX - (row?.x ?? 0),
+        origin.current = { x: nativeEvent.pageX - nativeEvent.locationX - leftBorder - (row?.x ?? 0),
           y: nativeEvent.pageY - nativeEvent.locationY - (row?.y ?? 0) };
         setDragging(workspace.id);
       },
