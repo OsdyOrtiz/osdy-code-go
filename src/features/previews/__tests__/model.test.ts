@@ -23,6 +23,16 @@ test('accepts the desktop shapes and ignores unknown fields', () => {
   expect(isOpened(null)).toBe(false);
 });
 
+test('a computer reached over the internet says previews are unavailable, in the app language', () => {
+  const refused = new RemoteError('unsupported', 'Previews are not available over Relay');
+  const spanish = { text: 'Las vistas previas no están disponibles por internet. Usá Tailscale o la red local para abrirlas.' };
+  expect(previewProblem(refused, 'open')).toEqual(spanish);
+  expect(previewProblem(refused, 'list')).toEqual(spanish);
+  setLanguage('en');
+  expect(previewProblem(refused, 'open'))
+    .toEqual({ text: 'Previews are not available over the internet. Use Tailscale or the local network to open them.' });
+});
+
 test('maps errors: old desktop, dev server down with its message, missing agent or preview, anything else', () => {
   expect(previewProblem(new RemoteError('unknown_method'), 'list')).toBe('outdated');
   expect(previewProblem(new RemoteError('unknown_method'), 'open')).toBe('outdated');

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError, type Connection, type ConnectionStatus } from '../connection';
+import type { Route } from '../host';
 import type { Terminal, Workspace, WorkspaceGroup } from '../protocol';
 import type { NewSessionState, OpenAgent } from './DesktopScreen';
 import { strings } from '../strings';
@@ -34,6 +35,7 @@ function isTerminalEntry(value: unknown): value is OpenTerminal & Pick<Terminal,
 type Props = {
   name: string;
   status: ConnectionStatus;
+  route: Route;
   workspaces?: Workspace[];
   workspaceGroups?: { groups: WorkspaceGroup[]; connection: Connection; generation: number };
   /** This phone's fold choice by group ID; the desktop's `collapsed` applies until the user chooses. */
@@ -135,7 +137,7 @@ export function useOverlayTransition(offset: number, onClose: () => void, reduce
   };
 }
 
-export function WorkspaceDrawer({ name, status, workspaces, workspaceGroups, folds, onFold, currentWorkspaceId, activeAgentId, activeTabId,
+export function WorkspaceDrawer({ name, status, route, workspaces, workspaceGroups, folds, onFold, currentWorkspaceId, activeAgentId, activeTabId,
   loadFailed, reducedMotion, starting, startErrors, onClose, onDesktops, onSelectWorkspace, onStartTab, onOpen,
   newSession, onNewSession, onCloseSession, terminals, docked = false }: Props) {
   const [query, setQuery] = useState('');
@@ -407,7 +409,7 @@ export function WorkspaceDrawer({ name, status, workspaces, workspaceGroups, fol
         <Icon name="monitor" size={18} color={colors.wordmarkOsdy} />
         <View style={styles.flex}>
           <Text numberOfLines={1} style={styles.title}>{name}</Text>
-          <Text style={styles.meta}>{connected ? strings.connectedTailnet : strings.status[status]}</Text>
+          <Text style={styles.meta}>{connected ? strings.connectedBy[route] : strings.status[status]}</Text>
         </View>
         <Icon name="right" size={14} color={colors.faint} />
       </Touch>

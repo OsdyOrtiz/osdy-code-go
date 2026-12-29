@@ -7,11 +7,13 @@ import { Alert, Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, typ
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
-import { forgetDesktop, listDesktops, readToken, saveDesktop } from '../../desktops';
+import { forgetDesktop, listDesktops, readRelay, readToken, saveDesktop, saveRelayDesktop } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { feedback } from '../../feedback';
 import { openFile, pickFiles } from '../../features/composer/pickers';
 import type { Activity, Agent, Composer, Git, Terminal, Workspace } from '../../protocol';
+import type { RelayEndpoint } from '../../relay';
+import type { LinkHandlers } from '../../relay/link';
 import { setLanguage, strings } from '../../strings';
 import type { TranscriptEvent } from '../../transcript';
 import { colors, DEFAULT_THEME, setTheme } from '../../ui/theme';
@@ -30,7 +32,14 @@ jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions
 jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
 jest.mock('../../desktops', () => ({
   listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(), saveDesktop: jest.fn(),
+  readRelay: jest.fn(), saveRelayDesktop: jest.fn(),
 }));
+const mockRelayLinks: { endpoint: RelayEndpoint; handlers: LinkHandlers; send: jest.Mock; close: jest.Mock }[] = [];
+jest.mock('../../relay/link', () => ({ RelayLink: class {
+  send = jest.fn();
+  close = jest.fn();
+  constructor(endpoint: RelayEndpoint, handlers: LinkHandlers) { mockRelayLinks.push(Object.assign(this, { endpoint, handlers })); }
+} }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('../../ui/Backdrop', () => ({ Backdrop: 'Backdrop' }));
@@ -1194,6 +1203,83 @@ test('a notification tap does not interrupt a pairing save or replace its outcom
   });
 });
 
+const relayFields = { relay: 'relay.example.com', route: 'ab'.repeat(32), key: `${'k'.repeat(42)}A`, invite: `${'i'.repeat(42)}A` };
+const relayComputer = { id: 'device-relay', name: 'Relay Mac', relayRoute: relayFields.route };
+const relayOpened = { device: { id: relayComputer.id }, desktop: { name: relayComputer.name, version: '1' } };
+
+function scanRelay() {
+  cameraPermission(true);
+  press(strings.pair);
+  act(() => nodes('CameraView')[0].props.onBarcodeScanned({ data: `osdy-remote://relay?v=1&${
+    Object.entries({ ...relayFields, code: 'c'.repeat(43) }).map(([name, value]) => `${name}=${value}`).join('&')}` }));
+  return mockRelayLinks.at(-1)!;
+}
+
+test('a scanned internet QR pairs through the relay only, saves its keys apart and names the route', async () => {
+  await withPushDesktops(async (sockets) => {
+    mockRelayLinks.length = 0;
+    const link = scanRelay();
+    expect(texts()).toContain('Confirmá este teléfono en Osdy Code Desktop');
+    expect(link.endpoint).toEqual({ ...relayFields, privateKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(link.send).not.toHaveBeenCalled();
+    jest.mocked(listDesktops).mockResolvedValueOnce([...pushDesktops.slice(0, 2), relayComputer]);
+    act(() => link.handlers.onOpen());
+    const { id, method, params } = JSON.parse(link.send.mock.calls[0][0]);
+    expect({ method, code: params.code }).toEqual({ method: 'pair', code: 'c'.repeat(43) });
+    await act(async () => link.handlers.onText(JSON.stringify({ id, result: { ...relayOpened, token: 'relay-token' } })));
+    expect(jest.mocked(saveRelayDesktop).mock.calls).toEqual([
+      [{ id: relayComputer.id, name: relayComputer.name }, { token: 'relay-token', endpoint: link.endpoint }],
+    ]);
+    expect(saveDesktop).not.toHaveBeenCalled();
+    expect(texts()).toEqual(expect.arrayContaining([relayComputer.name, 'Conectado por internet']));
+    await act(async () => press(strings.pairingOpen));
+    await act(async () => press(strings.switchWorkspace));
+    expect(texts()).toContain('Conectado por internet');
+    expect(texts()).not.toContain('Conectado por Tailscale');
+    // The direct computers keep their own connections; the relay one never opens a direct socket.
+    expect([...sockets.keys()]).toEqual(pushDesktops.slice(0, 2).map(({ id }) => id));
+    for (const socket of sockets.values()) expect(socket.close).not.toHaveBeenCalled();
+    expect(mockRelayLinks).toHaveLength(1);
+  });
+});
+
+test('the relay dropping a pairing before it is approved shows the pairing failure and saves nothing', async () => {
+  await withPushDesktops(async () => {
+    mockRelayLinks.length = 0;
+    const link = scanRelay();
+    act(() => link.handlers.onOpen());
+    await act(async () => link.handlers.onClose());
+    expect(texts()).toEqual(expect.arrayContaining([strings.pairingFailed, strings.status['closed:pairing_failed']]));
+    expect(saveRelayDesktop).not.toHaveBeenCalled();
+    expect(mockRelayLinks).toHaveLength(1);
+  });
+});
+
+test('a saved internet computer connects with its own keys and an outer close never looks like a revocation', async () => {
+  const endpoint = { ...relayFields, privateKey: `${'p'.repeat(42)}A` };
+  const unreadable = { ...relayComputer, id: 'device-unreadable', name: 'Unreadable Mac' };
+  mockRelayLinks.length = 0;
+  jest.mocked(listDesktops).mockResolvedValueOnce([relayComputer, unreadable]);
+  jest.mocked(readRelay).mockImplementation(async (id) => id === relayComputer.id ? { token: 'relay-token', endpoint } : null);
+  jest.mocked(useFonts).mockReturnValue([true, null]);
+  await jest.isolateModulesAsync(async () => {
+    await act(async () => root.render(<App />));
+    act(() => nodes('Intro')[0].props.onDone());
+    expect(mockRelayLinks.map((link) => link.endpoint)).toEqual([endpoint]);
+    expect(texts()).toEqual(expect.arrayContaining([strings.status.connecting, strings.status.closed]));
+    const [link] = mockRelayLinks;
+    act(() => link.handlers.onOpen());
+    const { id, method, params } = JSON.parse(link.send.mock.calls[0][0]);
+    expect({ method, params }).toEqual({ method: 'hello', params: { protocol: 1, token: 'relay-token' } });
+    await act(async () => link.handlers.onText(JSON.stringify({ id, result: relayOpened })));
+    expect(texts()).toContain(strings.status.connected);
+    await act(async () => link.handlers.onClose());
+    expect(texts()).toContain(strings.status.waiting);
+    expect(texts()).not.toContain(strings.status['closed:revoked']);
+    expect(forgetDesktop).not.toHaveBeenCalled();
+  });
+});
+
 test('empty Escritorios guides the first pairing and opens the scanner', () => {
   mockWidth = 390;
   const onPair = jest.fn();
@@ -1302,14 +1388,31 @@ test('pairing names the desktop, reports confirmation progress and still allows 
 });
 
 test('the paired card only claims a connection when online and opens the desktop', () => {
-  act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
+  act(() => root.render(<PairedScreen name="Mac" route="tailscale" status="connected" onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining(['Vinculación completa', '¡Ya están conectados!', 'Mac', 'Conectado por Tailscale']));
   press('Abrir escritorio');
   expect(onOpen).toHaveBeenCalledTimes(1);
 
-  act(() => root.render(<PairedScreen name="Mac" status="closed" onOpen={onOpen} />));
+  act(() => root.render(<PairedScreen name="Mac" route="tailscale" status="closed" onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining(['Escritorio vinculado', 'Sin conexión']));
   expect(texts()).not.toContain('Conectado por Tailscale');
+});
+
+test.each([
+  ['tailscale', 'Conectado por Tailscale', 'Connected over Tailscale'],
+  ['local', 'Conectado por tu red local', 'Connected over your local network'],
+  ['relay', 'Conectado por internet', 'Connected over the internet'],
+] as const)('the paired card names the %s route in both languages', (route, spanish, english) => {
+  const show = () => act(() => root.render(<PairedScreen name="Mac" route={route} status="connected" onOpen={onOpen} />));
+  show();
+  expect(texts()).toContain(spanish);
+  setLanguage('en');
+  try {
+    show();
+    expect(texts()).toContain(english);
+  } finally {
+    setLanguage('es');
+  }
 });
 
 test('the failed pairing shows its real error and keeps retry and cancel available', () => {
@@ -1547,7 +1650,7 @@ test('the phone drawer can open a second idle agent in one started tab', async (
 });
 
 test('the connected card uses the pairing sky, the interactive raccoon and the pixel trio', () => {
-  act(() => root.render(<PairedScreen name="Mac" status="connected" onOpen={onOpen} />));
+  act(() => root.render(<PairedScreen name="Mac" route="tailscale" status="connected" onOpen={onOpen} />));
   expect(nodes('RadialGradient').map(({ props }) => props.id)).toContain('pairing-sky');
   expect(brand('logo')).toHaveLength(1);
   expect(nodes('Pressable').map(({ props }) => props.accessibilityLabel)).toContain('Mapache: soltar huellitas y notas');

@@ -2,7 +2,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { parsePairingQr, type PairingQr, type QrFailure } from '../qr';
+import { parsePairingQr, type PairingQr, type QrFailure, type RelayQr } from '../qr';
 import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { Button } from '../ui/Button';
@@ -15,7 +15,7 @@ import { styles } from './styles';
 const reticleColor = '#74cbfd'; // Pairing artboard teal, shared with the badge’s code eyes.
 const reticleCorners = 'M2 23V8a6 6 0 016-6h15m54 0h15a6 6 0 016 6v15m0 54v15a6 6 0 01-6 6H77m-54 0H8a6 6 0 01-6-6V77';
 
-export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr) => void; onCancel: () => void }) {
+export function ScanScreen({ onPair, onCancel }: { onPair: (qr: PairingQr | RelayQr) => void; onCancel: () => void }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [failure, setFailure] = useState<QrFailure | 'cameraFailed'>();
   const handled = useRef(false);

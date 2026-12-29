@@ -325,7 +325,7 @@ export function DesktopScreen({
       setFoldState({ desktopId, values: { ...folds, [id]: folded } });
       if (desktopId) void saveGroupCollapsed(desktopId, id, folded);
     },
-    name, status, workspaces, loadFailed, reducedMotion, currentWorkspaceId: currentWorkspace?.id,
+    name, status, route: connection.route, workspaces, loadFailed, reducedMotion, currentWorkspaceId: currentWorkspace?.id,
     workspaceGroups: groups === undefined ? undefined : { groups, connection, generation },
     activeAgentId: selectedAgent?.id, activeTabId: activeTab, starting, startErrors,
     onSelectWorkspace: selectWorkspace, onOpen: openAgent, onStartTab: (id: string) => void startTab(id),

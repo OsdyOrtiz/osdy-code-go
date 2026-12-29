@@ -42,9 +42,9 @@ Docs: https://docs.expo.dev/eas/index.md
 
 ## Osdy Code Go
 
-Android/iOS companion for Osdy Code Desktop: follow and drive its agents over Tailscale, paired by QR.
+Android/iOS companion for Osdy Code Desktop: follow and drive its agents over Tailscale, the local network or the internet, paired by QR.
 
 - **Protocol:** `src/protocol.ts` mirrors `osdy-code-desktop/docs/remote-protocol.md` (v1). Change the doc first, then the types. Ignore unknown events and fields; show unknown item kinds as a placeholder.
-- **Transport:** plain `ws://` over the tailnet, so Android allows cleartext (`expo-build-properties` → `usesCleartextTraffic`). No relay.
+- **Transport:** the scanned QR decides the route. Direct (Tailscale or local network): plain `ws://` to an IPv4 address, so Android allows cleartext (`expo-build-properties` → `usesCleartextTraffic`). Internet: `src/relay/`, always `wss://` to an untrusted relay, with Noise end to end (`osdy-code-desktop/docs/remote-relay.md`); credentials go only inside Noise, the relay's messages and close codes never erase or revoke anything, and the phone never falls back to another route.
 - **Checks before every commit:** `npm run typecheck`, `npm test` (Jest via `jest-expo`), `npx expo-doctor`.
 - **Builds:** local, on the phone over adb: `npm run android` (`expo run:android`; needs JDK 17 and `ANDROID_HOME` with platform 37.0, build-tools 37.0.0, NDK 27.1.12297006). Rebuild after adding a native module or changing native config (`app.json` plugins or `android`/`ios` settings); JS changes reach the dev client through Metro. EAS (`eas build --profile development --platform android`) stays for APKs shared with the team. iOS waits for a test device.

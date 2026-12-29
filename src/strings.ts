@@ -1,4 +1,5 @@
 import type { ConnectionStatus } from './connection';
+import type { Route } from './host';
 import type { QrFailure } from './qr';
 
 export type Language = 'es' | 'en';
@@ -47,7 +48,11 @@ const en = {
   closeSessionConfirm: 'Close',
   closeSessionOutdated: 'Update Osdy Code Desktop to close sessions',
   closeSessionFailed: 'Could not close the session.',
-  connectedTailnet: 'Connected over Tailscale',
+  connectedBy: {
+    tailscale: 'Connected over Tailscale',
+    local: 'Connected over your local network',
+    relay: 'Connected over the internet',
+  } satisfies Record<Route, string>,
   searchTabs: 'Search tabs',
   noMatchingTabs: 'No matching tabs.',
   closeDrawer: 'Close workspaces',
@@ -105,7 +110,6 @@ const en = {
   cameraPermissionLabel: 'Camera permission',
   pairingConfirmationReceived: 'Confirmation received',
   pairingSavingHint: 'Pairing can’t be canceled while it is being saved.',
-  pairingConnected: 'Connected over Tailscale',
   pairingEyebrow: 'NO DESKTOPS PAIRED',
   pairingWelcomeTitle: 'From desktop to phone',
   pairingIntro: 'If your QR code is ready, you can go straight to the camera.',
@@ -305,7 +309,11 @@ const es = {
   closeSessionConfirm: 'Cerrar',
   closeSessionOutdated: 'Actualiza Osdy Code Desktop para cerrar sesiones',
   closeSessionFailed: 'No se pudo cerrar la sesión.',
-  connectedTailnet: 'Conectado por Tailscale',
+  connectedBy: {
+    tailscale: 'Conectado por Tailscale',
+    local: 'Conectado por tu red local',
+    relay: 'Conectado por internet',
+  },
   searchTabs: 'Buscar pestañas',
   noMatchingTabs: 'No hay pestañas que coincidan.',
   closeDrawer: 'Cerrar espacios de trabajo',
@@ -363,7 +371,6 @@ const es = {
   cameraPermissionLabel: 'Permiso de cámara',
   pairingConfirmationReceived: 'Confirmación recibida',
   pairingSavingHint: 'No se puede cancelar mientras se guarda el vínculo.',
-  pairingConnected: 'Conectado por Tailscale',
   pairingEyebrow: 'SIN ESCRITORIOS VINCULADOS',
   pairingWelcomeTitle: 'Del escritorio al teléfono',
   pairingIntro: 'Si ya tenés el QR listo, podés ir directo a la cámara.',

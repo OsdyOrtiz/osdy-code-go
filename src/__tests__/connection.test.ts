@@ -79,6 +79,13 @@ describe('Connection', () => {
     ]);
   });
 
+  it.each([
+    ['100.64.0.0', 'tailscale'], ['100.127.255.255', 'tailscale'],
+    ['100.63.255.255', 'local'], ['100.128.0.0', 'local'], ['192.168.1.20', 'local'],
+  ])('names the route of %s as %s', (host, route) => {
+    expect(new Connection({ host, port: 47615 }, { token: 'tok' }, {}).route).toBe(route);
+  });
+
   it('is connected once hello succeeds and reports the desktop', async () => {
     const { connection, statuses, opened } = setup({ token: 'tok' });
     connection.start();

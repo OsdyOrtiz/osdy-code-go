@@ -1,4 +1,5 @@
-import { forgetDesktop, listDesktops, readToken, saveDesktop } from '../desktops';
+import { setItemAsync } from 'expo-secure-store';
+import { forgetDesktop, listDesktops, readRelay, readToken, saveDesktop, saveRelayDesktop } from '../desktops';
 
 jest.mock('expo-secure-store', () => {
   const items = new Map<string, string>();
@@ -58,4 +59,64 @@ describe('saved desktops', () => {
     expect(await readToken(mac.id)).toBeNull();
   });
 
+});
+
+describe('computers reached over the internet', () => {
+  const endpoint = {
+    relay: 'relay.example.com', route: 'ab'.repeat(32), key: 'desktop-key-fixture', invite: 'seed-fixture', privateKey: 'phone-private-fixture',
+  };
+  const grant = { token: 'relay-token', endpoint };
+  const saved = { id: 'r-1/x', name: 'Mac', relayRoute: endpoint.route };
+  const items = () => new Map(store.__items);
+
+  it('saves one as its own entry, with its keys and token apart from the list', async () => {
+    await saveDesktop(mac, 'secret-token');
+    await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+    expect(await listDesktops()).toEqual([mac, saved]);
+    expect(await readRelay(saved.id)).toEqual(grant);
+    expect(await readToken(saved.id)).toBeNull();
+    for (const secret of ['relay-token', 'seed-fixture', 'phone-private-fixture']) {
+      expect(store.__items.get('desktops')).not.toContain(secret);
+    }
+  });
+
+  it('replaces the entry and the credentials of the same computer paired again, wherever its relay is', async () => {
+    await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+    await saveDesktop(mac, 'secret-token');
+    const again = { token: 'token-2', endpoint: { ...endpoint, relay: 'other.example.com', privateKey: 'phone-private-2' } };
+    await saveRelayDesktop({ id: 'r-2', name: 'Renamed' }, again);
+    expect(await listDesktops()).toEqual([{ id: 'r-2', name: 'Renamed', relayRoute: endpoint.route }, mac]);
+    expect(await readRelay('r-2')).toEqual(again);
+    expect(await readRelay(saved.id)).toBeNull();
+    expect(await readToken(mac.id)).toBe('secret-token');
+  });
+
+  it('keeps the earlier entry usable when the new one cannot be written', async () => {
+    await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+    jest.mocked(setItemAsync).mockRejectedValueOnce(new Error('storage unavailable'));
+    const before = items();
+    await expect(saveRelayDesktop({ id: 'r-2', name: 'Mac' }, { ...grant, token: 'token-2' })).rejects.toThrow('storage unavailable');
+    expect(items()).toEqual(before);
+  });
+
+  it('never replaces it when a direct computer is paired', async () => {
+    await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+    await saveDesktop(mac, 'secret-token');
+    expect(await listDesktops()).toEqual([saved, mac]);
+    expect(await readRelay(saved.id)).toEqual(grant);
+  });
+
+  it('forgets it with its keys and token', async () => {
+    await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+    await forgetDesktop(saved.id);
+    expect(items()).toEqual(new Map([['desktops', '[]']]));
+  });
+
+  it.each(['{', 'null', '{"token":1}', '{"token":"t"}', '{"token":"t","endpoint":{"route":1}}'])(
+    'reads damaged credentials as missing: %s', async (damaged) => {
+      await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+      for (const key of store.__items.keys()) if (key !== 'desktops') store.__items.set(key, damaged);
+      expect(await readRelay(saved.id)).toBeNull();
+      expect(await listDesktops()).toEqual([saved]);
+    });
 });

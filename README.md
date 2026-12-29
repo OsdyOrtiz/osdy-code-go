@@ -1,6 +1,6 @@
 # Osdy Code Go
 
-Android companion for [Osdy Code Desktop](https://github.com/OsdyOrtiz/osdy-code-desktop): follow and drive its agents over Tailscale, paired by QR.
+Android companion for [Osdy Code Desktop](https://github.com/OsdyOrtiz/osdy-code-desktop): follow and drive its agents over Tailscale, your local network or the internet, paired by QR.
 
 ## Download
 
@@ -9,6 +9,17 @@ Android companion for [Osdy Code Desktop](https://github.com/OsdyOrtiz/osdy-code
 Every push to `main` builds a signed APK and publishes it under [Releases](https://github.com/OsdyOrtiz/osdy-code-go/releases) as `v<version>-build.<N>`. Install it on the phone (allow installs from unknown sources); newer builds install over older ones.
 
 On launch, release builds check the latest GitHub release and show a **New version available** notice on the Desktops screen with a download button when its build number is higher than theirs. Installing the APK is still up to the user; local dev builds skip the check.
+
+## Connection
+
+Choose the route on the desktop, in **Remote access**; its pairing QR tells the phone which one to use:
+
+- **Tailscale** or **Local network**: the phone connects straight to the desktop over `ws://`.
+- **Internet**: both meet at a relay (`wss://` only), with nothing to install on either side. What they say is encrypted end to end with a key pinned from the QR: the relay sees who connects, when and how much, never the content. Dev-server previews aren't available on this route.
+
+A computer paired over the internet is its own entry, separate from the same computer paired directly. The phone never switches routes by itself: after changing the route on the desktop, pair again. The QR carries a one-use invitation, so never share it.
+
+`src/relay/__tests__/endToEnd.test.ts` runs the phone's relay code against a local relay and a real desktop; its first lines say how.
 
 ## Workspace groups
 

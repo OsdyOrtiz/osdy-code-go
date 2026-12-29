@@ -36,6 +36,8 @@ export function previewProblem(cause: unknown, during: 'list' | 'open'): Problem
     return { text: cause.message };
   }
   if (code === 'not_found') return { text: during === 'list' ? t.agentMissing : t.previewMissing };
+  // Only the internet relay's sessions get this answer.
+  if (code === 'unsupported') return { text: t.relayUnsupported };
   return { text: during === 'list' ? t.loadFailed : t.openFailed };
 }
 

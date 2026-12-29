@@ -348,7 +348,7 @@ test('a grouped grip hits the inside edge of an inset drop target', async () => 
 });
 
 test.each([false, true])('a drag hits the row under the finger beside a left safe-area inset (docked: %s)', async (docked) => {
-  await act(async () => root.render(<WorkspaceDrawer docked={docked} name="Mac" status="connected" workspaces={workspaces}
+  await act(async () => root.render(<WorkspaceDrawer docked={docked} name="Mac" route="tailscale" status="connected" workspaces={workspaces}
     workspaceGroups={{ groups, connection, generation }} currentWorkspaceId="flat" loadFailed={false} reducedMotion
     starting={{}} startErrors={{}} onClose={jest.fn()} onDesktops={jest.fn()} onSelectWorkspace={jest.fn()}
     onStartTab={jest.fn()} onOpen={jest.fn()} onNewSession={jest.fn()} onCloseSession={jest.fn()} />));

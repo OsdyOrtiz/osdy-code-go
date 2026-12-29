@@ -54,3 +54,58 @@ describe('parsePairingQr', () => {
     expect(parsePairingQr(url(query))).toEqual({ ok: false, reason: 'malformed' });
   });
 });
+
+const ROUTE = '3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29';
+const KEY = 'pQ0s2Bv8XyZ1mN4kL7jH5gF3dS6aP9oI2uY8tR4eW1A'; // canonical: the last char carries no extra bits
+const INVITE = 'Zm9vYmFyYmF6cXV4cXV1eGZvb2JhcmJhenF1eHF1dXg';
+const relay = (query: string) => `osdy-remote://relay?${query}`;
+const relayFields = `v=1&relay=relay.example.com&route=${ROUTE}&key=${KEY}&invite=${INVITE}&code=${CODE}`;
+const withRelay = (host: string) => relayFields.replace('relay.example.com', encodeURIComponent(host));
+const relayQr = { relay: 'relay.example.com', route: ROUTE, key: KEY, invite: INVITE, code: CODE };
+
+describe('parsePairingQr with an internet relay QR', () => {
+  it('reads its fields, in any order', () => {
+    expect(parsePairingQr(relay(relayFields))).toEqual({ ok: true, value: relayQr });
+    expect(parsePairingQr(relay(relayFields.split('&').reverse().join('&')))).toEqual({ ok: true, value: relayQr });
+  });
+
+  it.each(['osdy-relay.someone.workers.dev', 'relay.example.com:8443', 'xn--bcher-kva.example:1', 'a.b:65535'])(
+    'accepts the relay host %s', (host) => {
+      expect(parsePairingQr(relay(withRelay(host)))).toEqual({ ok: true, value: { ...relayQr, relay: host } });
+    });
+
+  it.each([
+    '', '127.0.0.1', '127.0.0.1:8787', '100.64.0.1', '1.2', '1.0x7f', '[::1]', '::1', 'localhost', 'localhost:8787',
+    'wss://relay.example.com', 'https://relay.example.com', 'relay.example.com/', 'relay.example.com/v1', 'relay.example.com?x',
+    'relay.example.com#x', 'user@relay.example.com', 'relay.example.com:', 'relay.example.com:0', 'relay.example.com:65536',
+    'relay.example.com:080', 'relay.example.com:1:2', 'relay.example.com.', '.example.com', '-a.example.com', 'a-.example.com',
+    'relay example.com', 'relay.example.com\n', 'relay.exámple.com', `${'a'.repeat(64)}.com`, `${'a.'.repeat(126)}com`,
+  ])('refuses the relay host %j', (host) => {
+    expect(parsePairingQr(relay(withRelay(host)))).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it('asks for an update for another relay version', () => {
+    expect(parsePairingQr(relay(relayFields.replace('v=1', 'v=2')))).toEqual({ ok: false, reason: 'unsupported_version' });
+  });
+
+  it.each([
+    ['no query', ''],
+    ['missing relay', relayFields.replace('relay=relay.example.com&', '')],
+    ['missing route', relayFields.replace(`route=${ROUTE}&`, '')],
+    ['uppercase route', relayFields.replace(ROUTE, ROUTE.toUpperCase())],
+    ['short route', relayFields.replace(ROUTE, ROUTE.slice(2))],
+    ['missing key', relayFields.replace(`key=${KEY}&`, '')],
+    ['short key', relayFields.replace(KEY, KEY.slice(1))],
+    ['padded key', relayFields.replace(KEY, `${KEY.slice(1)}=`)],
+    ['noncanonical key', relayFields.replace(KEY, `${KEY.slice(0, -1)}B`)],
+    ['missing invite', relayFields.replace(`invite=${INVITE}&`, '')],
+    ['noncanonical invite', relayFields.replace(INVITE, `${INVITE.slice(0, -1)}h`)],
+    ['missing code', relayFields.replace(`&code=${CODE}`, '')],
+    ['short code', relayFields.replace(CODE, CODE.slice(1))],
+    ['duplicate field', `${relayFields}&relay=other.example.com`],
+    ['another address', `${relayFields}&host=100.64.0.1&port=47615`],
+    ['fragment', `${relayFields}#x`],
+  ])('rejects a malformed relay QR: %s', (_case, query) => {
+    expect(parsePairingQr(query ? relay(query) : 'osdy-remote://relay')).toEqual({ ok: false, reason: 'malformed' });
+  });
+});

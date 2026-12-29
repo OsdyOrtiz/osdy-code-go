@@ -13,16 +13,20 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, BackHandler, Platform } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Connection, type ConnectionStatus } from './src/connection';
-import { forgetDesktop, listDesktops, readToken, saveDesktop, type Desktop } from './src/desktops';
+import { Connection, type ConnectionStatus, type Target } from './src/connection';
+import {
+  forgetDesktop, listDesktops, readRelay, readToken, saveDesktop, saveRelayDesktop, type Desktop,
+} from './src/desktops';
 import { isNewDialog, reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import { AppSettingsProvider } from './src/features/account';
 import { feedback } from './src/feedback';
+import type { Route } from './src/host';
 import { loadLanguage, saveLanguage } from './src/language';
 import { notificationRoute, type NotificationTarget } from './src/notificationRoute';
 import type { Agent, Terminal, Workspace } from './src/protocol';
 import { forgetWithPush, pushRegistrations } from './src/push';
-import type { PairingQr } from './src/qr';
+import type { PairingQr, RelayQr } from './src/qr';
+import { createRelayEndpoint } from './src/relay';
 import { DesktopScreen } from './src/screens/DesktopScreen';
 import { DesktopsScreen, type DesktopState } from './src/screens/DesktopsScreen';
 import { PairedScreen } from './src/screens/PairedScreen';
@@ -51,7 +55,7 @@ const fonts = {
 type Screen =
   | { kind: 'desktops' | 'scan' }
   | { kind: 'pairing'; name: string; status: ConnectionStatus }
-  | { kind: 'paired'; name: string; id: string }
+  | { kind: 'paired'; name: string; id: string; route: Route }
   | { kind: 'pairingError'; name: string; error: 'saveFailed' | Extract<ConnectionStatus, `closed:${string}`> }
   | { kind: 'desktop'; id: string; notice?: 'openingOnDesktop'; notification?: NotificationTarget }
   | { kind: 'desktopPicker' | 'account' }
@@ -61,6 +65,17 @@ type Screen =
 const root: Screen = { kind: 'desktops' };
 const emptyDialogs: DialogQueues = new Map();
 const dialogKey = (agentId: string, requestId: string) => JSON.stringify([agentId, requestId]);
+
+/** Where a saved desktop is reached and its token; undefined when its credentials are missing. */
+async function savedAccess(desktop: Desktop) {
+  if ('relayRoute' in desktop) {
+    const saved = await readRelay(desktop.id);
+    return saved ? { target: { relay: saved.endpoint }, token: saved.token } : undefined;
+  }
+  const token = await readToken(desktop.id);
+  return token ? { target: desktop, token } : undefined;
+}
+
 type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
@@ -184,10 +199,10 @@ export default function App() {
         setDesktops(saved);
         await Promise.all(saved.map(async (desktop) => {
           try {
-            const token = await readToken(desktop.id);
-            if (!active || !token) return;
+            const access = await savedAccess(desktop);
+            if (!active || !access) return;
             let state: DesktopState = { status: 'connecting' };
-            const connection = new Connection(desktop, { token }, {
+            const connection = new Connection(access.target, { token: access.token }, {
               onStatus: (status) => {
                 state = { ...state, status };
                 if (open.get(desktop.id) === connection) showState(desktop.id, state);
@@ -371,8 +386,12 @@ export default function App() {
     return () => subscription.remove();
   }, [back]);
 
-  function pair({ host, port, name, code }: PairingQr) {
+  function pair(qr: PairingQr | RelayQr) {
     if (pairing.current) return;
+    const { code } = qr;
+    const target: Target = 'relay' in qr ? { relay: createRelayEndpoint(qr) } : { host: qr.host, port: qr.port };
+    // A relay QR doesn't name the computer; the computer does once it answers.
+    let name = 'relay' in qr ? 'Osdy Code Desktop' : qr.name;
     const device = {
       name: ('Model' in Platform.constants && typeof Platform.constants.Model === 'string'
         ? Platform.constants.Model : '') || strings.deviceFallback,
@@ -380,7 +399,7 @@ export default function App() {
     };
     let state: DesktopState = { status: 'connecting' };
     let savedId: string | undefined;
-    const connection = new Connection({ host, port }, { pairing: { code, device } }, {
+    const connection = new Connection(target, { pairing: { code, device } }, {
       onStatus: (status) => {
         state = { ...state, status };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
@@ -399,12 +418,15 @@ export default function App() {
         state = { ...state, info };
         if (savedId !== undefined && connections.current.get(savedId) === connection) showState(savedId, state);
       },
-      onPaired: (token, { device: { id } }) => {
+      onPaired: (token, { device: { id }, desktop: info }) => {
         writing.current = true;
         setBusy(true);
         void (async () => {
           try {
-            await saveDesktop({ id, host, port, name }, token);
+            if ('relay' in target) {
+              name = info.name;
+              await saveRelayDesktop({ id, name }, { token, endpoint: target.relay });
+            } else await saveDesktop({ id, name, ...target }, token);
             const saved = await listDesktops();
             if (pairing.current !== connection) return;
             for (const previous of connections.current.keys()) {
@@ -414,7 +436,7 @@ export default function App() {
             savedId = id;
             showState(id, state);
             setDesktops(saved);
-            setStack([root, { kind: 'paired', name, id }]);
+            setStack([root, { kind: 'paired', name, id, route: connection.route }]);
           } catch {
             if (pairing.current !== connection) return;
             connection.close();
@@ -548,7 +570,7 @@ export default function App() {
             screen.kind === 'pairing' ? (
               <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
             ) : screen.kind === 'paired' ? (
-              <PairedScreen name={screen.name} status={states.get(screen.id)?.status ?? 'closed'}
+              <PairedScreen name={screen.name} route={screen.route} status={states.get(screen.id)?.status ?? 'closed'}
                 onOpen={() => setStack([root, { kind: 'desktop', id: screen.id }])} />
             ) : screen.kind === 'pairingError' ? (
               <PairedScreen name={screen.name} error={screen.error === 'saveFailed' ? strings.saveFailed : strings.status[screen.error]}

@@ -1,6 +1,10 @@
+import { hostRoute, type Route } from './host';
 import { CloseCode, MAX_FRAME_BYTES, PROTOCOL_VERSION, type Method, type Request, type Results } from './protocol';
+import type { RelayEndpoint } from './relay';
+import { RelayLink } from './relay/link';
 
 type Opening = { token: string } | { pairing: Omit<Extract<Request, { method: 'pair' }>['params'], 'protocol'> };
+export type Target = { host: string; port: number } | { relay: RelayEndpoint };
 type TerminalReason = 'revoked' | 'pairing_failed' | 'unsupported_protocol';
 export type ConnectionStatus = 'connecting' | 'connected' | 'waiting' | 'closed' | `closed:${TerminalReason}`;
 
@@ -10,6 +14,9 @@ type Callbacks = {
   onPaired?: (token: string, result: Results['pair']) => void;
   onOpened?: (result: Results['hello']) => void;
 };
+
+/** What a request needs from a direct WebSocket or a relay circuit. */
+type Link = { send(text: string): void; close(): void };
 
 type Pending = {
   timer: ReturnType<typeof setTimeout>;
@@ -51,7 +58,7 @@ export function fitsUtf8(text: string, limit: number): boolean {
 }
 
 export class Connection {
-  private socket?: WebSocket;
+  private socket?: Link;
   private status: ConnectionStatus = 'closed';
   private started = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
@@ -63,7 +70,7 @@ export class Connection {
   private readonly listeners = new Set<Pick<Callbacks, 'onStatus' | 'onEvent'>>();
 
   constructor(
-    private readonly desktop: { host: string; port: number },
+    private readonly desktop: Target,
     private opening: Opening,
     private readonly callbacks: Callbacks,
   ) {}
@@ -96,6 +103,10 @@ export class Connection {
     return () => { this.listeners.delete(listener); };
   }
 
+  get route(): Route {
+    return 'relay' in this.desktop ? 'relay' : hostRoute(this.desktop.host);
+  }
+
   get generation(): number {
     return this.authenticatedGeneration;
   }
@@ -125,29 +136,48 @@ export class Connection {
   }
 
   private connect(): void {
-    let socket: WebSocket;
     try {
-      socket = new WebSocket(`ws://${this.desktop.host}:${this.desktop.port}/v1`);
+      this.socket = 'relay' in this.desktop ? this.openRelay(this.desktop.relay) : this.openDirect(this.desktop);
     } catch {
       this.afterDrop();
       return;
     }
-    this.socket = socket;
+    this.setStatus('connecting');
+  }
+
+  private openDirect({ host, port }: { host: string; port: number }): Link {
+    const socket = new WebSocket(`ws://${host}:${port}/v1`);
     socket.onopen = () => {
       if (this.socket === socket) this.authenticate(socket);
     };
     socket.onmessage = ({ data }) => {
       if (this.socket === socket && typeof data === 'string') this.receive(data);
     };
-    socket.onclose = ({ code }) => {
-      if (this.socket !== socket) return;
-      this.detach(false);
-      this.afterDrop(code);
-    };
-    this.setStatus('connecting');
+    socket.onclose = ({ code }) => this.dropped(socket, code);
+    return socket;
   }
 
-  private authenticate(socket: WebSocket): void {
+  private openRelay(endpoint: RelayEndpoint): Link {
+    const link: RelayLink = new RelayLink(endpoint, {
+      onOpen: () => {
+        if (this.socket === link) this.authenticate(link);
+      },
+      onText: (text) => {
+        if (this.socket === link) this.receive(text);
+      },
+      // Only the computer's own encrypted close carries a code; the relay's never does.
+      onClose: (code) => this.dropped(link, code),
+    });
+    return link;
+  }
+
+  private dropped(socket: Link, code?: number): void {
+    if (this.socket !== socket) return;
+    this.detach(false);
+    this.afterDrop(code);
+  }
+
+  private authenticate(socket: Link): void {
     const opening = this.opening;
     const pairing = 'pairing' in opening;
     const params = pairing ? opening.pairing : opening;
@@ -185,7 +215,7 @@ export class Connection {
   }
 
   private send(
-    socket: WebSocket, method: Method, params: unknown, timeout: number,
+    socket: Link, method: Method, params: unknown, timeout: number,
     resolve: Pending['resolve'], reject: Pending['reject'],
   ): void {
     const id = String(this.nextId + 1);

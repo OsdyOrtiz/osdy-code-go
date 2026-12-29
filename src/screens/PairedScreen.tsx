@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
+import type { Route } from '../host';
 import { strings } from '../strings';
 import { AnimatedLogo } from '../ui/Brand';
 import { PairingSky, PixelTrio } from '../ui/brand/PairingArt';
@@ -12,7 +13,7 @@ import { styles } from './styles';
 import { Touch as Pressable } from '../ui/Touch';
 
 type Props = { name: string } & (
-  | { status: ConnectionStatus; onOpen: () => void }
+  | { status: ConnectionStatus; route: Route; onOpen: () => void }
   | { error: string; onCancel: () => void; onRetry: () => void }
 );
 
@@ -50,7 +51,7 @@ export function PairedScreen(props: Props) {
             <View style={local.desktop}>
               <Text style={local.name}>{props.name}</Text>
               {!failed && <Text accessibilityLiveRegion="polite" style={local.meta}>
-                {props.status === 'connected' ? strings.pairingConnected : strings.status[props.status]}
+                {props.status === 'connected' ? strings.connectedBy[props.route] : strings.status[props.status]}
               </Text>}
             </View>
           </View>
