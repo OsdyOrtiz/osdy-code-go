@@ -307,6 +307,18 @@ describe('Connection over Relay', () => {
   const outer = [1000, 1006, 1009, 4400, 4401, 4404, 4408, 4409,
     CloseCode.Unauthorized, CloseCode.PairingFailed, CloseCode.UnsupportedProtocol];
 
+  it('keeps waiting while the person takes two minutes to allow the pairing', async () => {
+    const { connection, statuses } = setup({ pairing });
+    connection.start();
+    const link = secure();
+    const pair = JSON.parse(link.read().slice(1));
+    jest.advanceTimersByTime(119_000);
+    expect(statuses).toEqual(['connecting']);
+    link.reply({ id: pair.id, result: { token: 'relay-token', device: { id: 'd-9' }, desktop: desktopInfo } });
+    await Promise.resolve();
+    expect(statuses).toEqual(['connecting', 'connected']);
+  });
+
   it.each(outer)('an outer close %i before pair succeeds ends the pairing, without retrying', (code) => {
     const { connection, statuses, paired } = setup({ pairing });
     connection.start();

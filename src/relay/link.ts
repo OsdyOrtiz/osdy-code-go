@@ -11,7 +11,9 @@ import { MAX_MESSAGE, PONG, Reassembly, TAG, textRecords, utf8Encode } from './r
 
 /** Each opening message (challenge, ready, handshake reply) must arrive within this. */
 const OPENING_TIMEOUT = 10_000;
-/** The Desktop sends a record ping every 20 seconds; this much silence means it is gone. */
+/** The first answer may be `pair`, which waits for the person at the computer; `Connection` bounds each request. */
+const FIRST_ANSWER_TIMEOUT = 150_000;
+/** After it, the Desktop sends a record ping every 20 seconds; this much silence means it is gone. */
 const SILENCE_TIMEOUT = 45_000;
 
 export interface LinkHandlers {
@@ -154,7 +156,7 @@ export class RelayLink {
         this.session = this.handshake.readSecond(bytes).session;
         this.handshake = undefined;
         this.stage = 'open';
-        this.arm(SILENCE_TIMEOUT);
+        this.arm(FIRST_ANSWER_TIMEOUT);
         return () => this.handlers.onOpen();
       }
       case 'open': {
