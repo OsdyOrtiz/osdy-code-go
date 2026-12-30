@@ -897,10 +897,18 @@ test('a desktop is renamed from Escritorios, and its header shows the new name',
   await withPushDesktops(async (sockets) => {
     const { name } = pushDesktops[0];
     const dialog = () => nodes('Modal')[0];
+    const row = (label: string) => nodes('Pressable').find(({ props }) => props.accessibilityLabel === label)!;
+    // Offline too: the row does nothing else then.
+    const hold = (label: string) => act(() => { row(label).props.onLongPress(); });
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(row(name).props.onPress).toBeUndefined();
+    act(() => row(name).props.onAccessibilityAction({ nativeEvent: { actionName: 'longpress' } }));
+    expect(nodes('Modal')).toHaveLength(1);
+    act(() => nodes('Modal')[0].props.onRequestClose());
     const input = () => dialog().queryAll(({ type }) => type === 'TextInput')[0];
     const save = () => dialog().queryAll((node) => node.type === 'Pressable' &&
       node.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Guardar').length > 0)[0];
-    await act(async () => press(`Cambiar nombre: ${name}`));
+    hold(name);
     expect(input().props.value).toBe(name);
     act(() => input().props.onChangeText('   '));
     expect(save().props.disabled).toBe(true);
@@ -910,12 +918,12 @@ test('a desktop is renamed from Escritorios, and its header shows the new name',
 
     // A failed write says so and leaves the name as it was.
     jest.mocked(renameDesktop).mockRejectedValueOnce(new Error('storage unavailable'));
-    await act(async () => press(`Cambiar nombre: ${name}`));
+    hold(name);
     act(() => input().props.onChangeText('Casa'));
     await act(async () => save().props.onPress());
     expect(texts()).toEqual(expect.arrayContaining([name, 'No se pudo cambiar el nombre del escritorio.']));
 
-    await act(async () => press(`Cambiar nombre: ${name}`));
+    hold(name);
     act(() => input().props.onChangeText('  Casa '));
     await act(async () => save().props.onPress());
     expect(jest.mocked(renameDesktop).mock.calls.at(-1)).toEqual([pushDesktops[0].id, 'Casa']);

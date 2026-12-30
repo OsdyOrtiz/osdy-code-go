@@ -102,6 +102,7 @@ export function DesktopsScreen({
       </Glass>}
       {desktops.map((desktop) => {
         const name = desktop.alias ?? desktop.name;
+        const rename = () => setRenaming({ id: desktop.id, name });
         const status = states.get(desktop.id)?.status ?? 'closed';
         const connected = status === 'connected';
         const count = connected && currentDesktop?.id === desktop.id ? currentDesktop.tabCount : undefined;
@@ -121,17 +122,15 @@ export function DesktopsScreen({
         </>;
         return (
           <View key={desktop.id} style={local.desk}>
-            {connected ? <Pressable accessibilityRole="button" accessibilityLabel={name}
-              accessibilityHint={`${strings.sessionOpen} · ${statusLabel}`} accessibilityState={{ disabled }} disabled={disabled}
-              style={({ pressed }) => [local.details, pressed && local.pressed]} onPress={() => onOpen(desktop.id)}>
-              {details}
-              <Icon name="right" size={17} color={colors.faint} />
-            </Pressable> : <View style={local.details}>{details}</View>}
-            <Pressable accessibilityRole="button" accessibilityLabel={strings.renameDesktop(name)}
+            <Pressable accessibilityRole={connected ? 'button' : undefined} accessibilityLabel={name}
+              accessibilityHint={connected ? `${strings.sessionOpen} · ${statusLabel}` : statusLabel}
               accessibilityState={{ disabled }} disabled={disabled}
-              onPress={() => setRenaming({ id: desktop.id, name })}
-              style={({ pressed }) => [local.forget, disabled && local.disabled, pressed && local.pressed]}>
-              <Icon name="pen" size={17} color={colors.muted} />
+              accessibilityActions={[{ name: 'longpress', label: strings.rename }]}
+              onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') rename(); }}
+              style={({ pressed }) => [local.details, pressed && local.pressed]}
+              onPress={connected ? () => onOpen(desktop.id) : undefined} onLongPress={rename}>
+              {details}
+              {connected && <Icon name="right" size={17} color={colors.faint} />}
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={strings.forgetDesktop(name)}
               accessibilityState={{ disabled }} disabled={disabled}
@@ -154,7 +153,7 @@ export function DesktopsScreen({
       </View>}
       {!empty && pairAction}
     </ScrollView>
-    {renaming && <ComposerSheet centered title={strings.desktopName} onClose={() => setRenaming(undefined)}>
+    {renaming && <ComposerSheet centered title={strings.rename} onClose={() => setRenaming(undefined)}>
       <TextInput autoFocus accessibilityLabel={strings.desktopName} value={renaming.name}
         onChangeText={(name) => setRenaming({ ...renaming, name })} style={local.input} {...inputColors()} />
       <Button variant="primary" title={strings.saveName} disabled={!newName} onPress={() => {
