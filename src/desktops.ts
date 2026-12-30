@@ -1,9 +1,11 @@
 import { deleteItemAsync, getItemAsync, setItemAsync } from 'expo-secure-store';
 import type { RelayEndpoint } from './relay';
 
-export type DirectDesktop = { id: string; name: string; host: string; port: number };
+/** `name` is the computer's own; `alias` is the one chosen on this phone, shown instead. */
+type Named = { id: string; name: string; alias?: string };
+export type DirectDesktop = Named & { host: string; port: number };
 /** Reached over the internet relay. `relayRoute`: the Desktop's public relay identity; its keys live in their own secure item. */
-export type RelayDesktop = { id: string; name: string; relayRoute: string };
+export type RelayDesktop = Named & { relayRoute: string };
 export type Desktop = DirectDesktop | RelayDesktop;
 export type RelayCredentials = { token: string; endpoint: RelayEndpoint };
 
@@ -44,7 +46,7 @@ export async function saveDesktop(desktop: DirectDesktop, token: string): Promis
     'host' in saved && saved.host === desktop.host && saved.port === desktop.port);
   const old = desktops[index];
   const { id, name, host, port } = desktop;
-  if (old) desktops[index] = { id, name, host, port };
+  if (old) desktops[index] = { id, name, alias: old.alias, host, port };
   else desktops.push({ id, name, host, port });
 
   await setItemAsync(tokenKey(id), token);
@@ -58,12 +60,17 @@ export async function saveRelayDesktop({ id, name }: Pick<Desktop, 'id' | 'name'
   const relayRoute = credentials.endpoint.route;
   const index = desktops.findIndex((saved) => 'relayRoute' in saved && saved.relayRoute === relayRoute);
   const old = desktops[index];
-  if (old) desktops[index] = { id, name, relayRoute };
+  if (old) desktops[index] = { id, name, alias: old.alias, relayRoute };
   else desktops.push({ id, name, relayRoute });
 
   await setItemAsync(relayKey(id), JSON.stringify(credentials));
   await setItemAsync(DESKTOPS_KEY, JSON.stringify(desktops));
   if (old && old.id !== id) await deleteItemAsync(relayKey(old.id));
+}
+
+export async function renameDesktop(id: string, alias: string): Promise<void> {
+  const desktops = await listDesktops();
+  await setItemAsync(DESKTOPS_KEY, JSON.stringify(desktops.map((desktop) => desktop.id === id ? { ...desktop, alias } : desktop)));
 }
 
 export async function forgetDesktop(id: string): Promise<void> {

@@ -1210,7 +1210,7 @@ function openPairingWelcome() {
   const onOpen = jest.fn();
   const onForget = jest.fn();
   act(() => root.render(<DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
-    notificationsOff={false} onPair={onPair} onOpen={onOpen} onForget={onForget} />));
+    notificationsOff={false} onPair={onPair} onOpen={onOpen} onForget={onForget} onRename={jest.fn()} />));
   return { onPair, onOpen, onForget };
 }
 

@@ -1,5 +1,5 @@
 import { setItemAsync } from 'expo-secure-store';
-import { forgetDesktop, listDesktops, readRelay, readToken, saveDesktop, saveRelayDesktop } from '../desktops';
+import { forgetDesktop, listDesktops, readRelay, readToken, renameDesktop, saveDesktop, saveRelayDesktop } from '../desktops';
 
 jest.mock('expo-secure-store', () => {
   const items = new Map<string, string>();
@@ -59,6 +59,16 @@ describe('saved desktops', () => {
     expect(await readToken(mac.id)).toBeNull();
   });
 
+  it('renames only the chosen desktop and keeps the name when it is paired again', async () => {
+    const other = { id: 'd-3', name: 'Office', host: '100.64.0.2', port: 47615 };
+    await saveDesktop(mac, 'a');
+    await saveDesktop(other, 'b');
+    await renameDesktop(mac.id, 'Casa');
+    expect(await listDesktops()).toEqual([{ ...mac, alias: 'Casa' }, other]);
+    expect(await readToken(mac.id)).toBe('a');
+    await saveDesktop({ ...mac, id: 'd-2' }, 'c');
+    expect(await listDesktops()).toEqual([{ ...mac, id: 'd-2', alias: 'Casa' }, other]);
+  });
 });
 
 describe('computers reached over the internet', () => {
@@ -104,6 +114,13 @@ describe('computers reached over the internet', () => {
     await saveDesktop(mac, 'secret-token');
     expect(await listDesktops()).toEqual([saved, mac]);
     expect(await readRelay(saved.id)).toEqual(grant);
+  });
+
+  it('keeps a chosen name when it is paired again', async () => {
+    await saveRelayDesktop({ id: saved.id, name: saved.name }, grant);
+    await renameDesktop(saved.id, 'Casa');
+    await saveRelayDesktop({ id: 'r-2', name: 'Mac' }, grant);
+    expect(await listDesktops()).toEqual([{ ...saved, id: 'r-2', alias: 'Casa' }]);
   });
 
   it('forgets it with its keys and token', async () => {

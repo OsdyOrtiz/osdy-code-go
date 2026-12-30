@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
 import type { Desktop } from '../desktops';
+import { ComposerSheet, inputColors } from '../features/composer/parts';
 import type { DesktopInfo } from '../protocol';
 import { strings } from '../strings';
 import { Button } from '../ui/Button';
@@ -39,16 +40,19 @@ type Props = {
   update?: Update;
   onPair: () => void;
   onForget: (id: string) => void;
+  onRename: (id: string, name: string) => void;
   onOpen: (id: string) => void;
 };
 
 export function DesktopsScreen({
-  desktops, states, currentDesktop, loading, busy, message, notificationsOff, update, onPair, onForget, onOpen,
+  desktops, states, currentDesktop, loading, busy, message, notificationsOff, update, onPair, onForget, onRename, onOpen,
 }: Props) {
   const { width } = useWindowDimensions();
   const firstTitleSize = Math.max(20, Math.min(26, 26 - (390 - width) / 10));
   const disabled = loading || busy;
   const [forgetting, setForgetting] = useState<Desktop>();
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
+  const newName = renaming?.name.trim();
   const empty = !loading && !message && !desktops.length;
   const [guideLead, guideAction, guideTail] = strings.pairingGuide;
   const pairAction = (
@@ -96,6 +100,7 @@ export function DesktopsScreen({
         <Text accessibilityLiveRegion="polite" style={styles.text}>{strings.loading}</Text>
       </Glass>}
       {desktops.map((desktop) => {
+        const name = desktop.alias ?? desktop.name;
         const status = states.get(desktop.id)?.status ?? 'closed';
         const connected = status === 'connected';
         const count = connected && currentDesktop?.id === desktop.id ? currentDesktop.tabCount : undefined;
@@ -106,7 +111,7 @@ export function DesktopsScreen({
             <Icon name="monitor" size={20} color={connected ? colors.wordmarkOsdy : colors.faint} />
           </View>
           <View style={local.body}>
-            <Text style={local.title}>{desktop.name}</Text>
+            <Text style={local.title}>{name}</Text>
             <View style={local.status}>
               <View style={[local.dot, { backgroundColor: statusColor[status] }]} />
               <Text accessibilityLiveRegion="polite" style={local.statusLabel}>{statusLabel}</Text>
@@ -115,13 +120,19 @@ export function DesktopsScreen({
         </>;
         return (
           <View key={desktop.id} style={local.desk}>
-            {connected ? <Pressable accessibilityRole="button" accessibilityLabel={desktop.name}
+            {connected ? <Pressable accessibilityRole="button" accessibilityLabel={name}
               accessibilityHint={`${strings.sessionOpen} · ${statusLabel}`} accessibilityState={{ disabled }} disabled={disabled}
               style={({ pressed }) => [local.details, pressed && local.pressed]} onPress={() => onOpen(desktop.id)}>
               {details}
               <Icon name="right" size={17} color={colors.faint} />
             </Pressable> : <View style={local.details}>{details}</View>}
-            <Pressable accessibilityRole="button" accessibilityLabel={strings.forgetDesktop(desktop.name)}
+            <Pressable accessibilityRole="button" accessibilityLabel={strings.renameDesktop(name)}
+              accessibilityState={{ disabled }} disabled={disabled}
+              onPress={() => setRenaming({ id: desktop.id, name })}
+              style={({ pressed }) => [local.forget, disabled && local.disabled, pressed && local.pressed]}>
+              <Icon name="pen" size={17} color={colors.muted} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={strings.forgetDesktop(name)}
               accessibilityState={{ disabled }} disabled={disabled}
               onPress={() => setForgetting(desktop)}
               style={({ pressed }) => [local.forget, disabled && local.disabled, pressed && local.pressed]}>
@@ -142,12 +153,21 @@ export function DesktopsScreen({
       </View>}
       {!empty && pairAction}
     </ScrollView>
+    {renaming && <ComposerSheet centered title={strings.desktopName} onClose={() => setRenaming(undefined)}>
+      <TextInput autoFocus accessibilityLabel={strings.desktopName} value={renaming.name}
+        onChangeText={(name) => setRenaming({ ...renaming, name })} style={local.input} {...inputColors()} />
+      <Button variant="primary" title={strings.saveName} disabled={!newName} onPress={() => {
+        if (!newName) return;
+        setRenaming(undefined);
+        onRename(renaming.id, newName);
+      }} />
+    </ComposerSheet>}
     {forgetting && <Modal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
       onRequestClose={() => setForgetting(undefined)}>
       <SafeAreaProvider>
         <SafeAreaView style={local.scrim}>
           <Glass accessibilityViewIsModal style={local.dialog}>
-            <Text accessibilityRole="header" style={local.dialogTitle}>{strings.confirmForget(forgetting.name)}</Text>
+            <Text accessibilityRole="header" style={local.dialogTitle}>{strings.confirmForget(forgetting.alias ?? forgetting.name)}</Text>
             <Text style={local.dialogMessage}>{strings.forgetMessage}</Text>
             <View style={local.dialogActions}>
               <Button variant="secondary" style={local.dialogAction} title={strings.cancel}
@@ -185,6 +205,8 @@ const local = themedStyles(() => ({
   forget: { maxWidth: '32%', minHeight: 44, minWidth: 44, paddingHorizontal: spacing.xs,
     alignItems: 'center', justifyContent: 'center', borderRadius: radii.card },
   forgetLabel: { textAlign: 'center', color: colors.muted, fontSize: typeSize.caption, ...font.semibold },
+  input: { minHeight: 44, color: colors.fg, backgroundColor: colors.well, ...font.regular,
+    borderRadius: radii.well, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.lg },
   pressed: { backgroundColor: colors.hover },
   disabled: { opacity: 0.6 },
   firstContent: { flexGrow: 1, gap: 0, paddingHorizontal: spacing.xxl, paddingTop: spacing.xxl, paddingBottom: spacing.lg },

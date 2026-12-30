@@ -7,7 +7,7 @@ import { Alert, Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, typ
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
-import { forgetDesktop, listDesktops, readRelay, readToken, saveDesktop, saveRelayDesktop } from '../../desktops';
+import { forgetDesktop, listDesktops, readRelay, readToken, renameDesktop, saveDesktop, saveRelayDesktop } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { feedback } from '../../feedback';
 import { openFile, pickFiles } from '../../features/composer/pickers';
@@ -32,7 +32,7 @@ jest.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions
 jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
 jest.mock('../../desktops', () => ({
   listDesktops: jest.fn().mockResolvedValue([]), readToken: jest.fn(), forgetDesktop: jest.fn(), saveDesktop: jest.fn(),
-  readRelay: jest.fn(), saveRelayDesktop: jest.fn(),
+  readRelay: jest.fn(), saveRelayDesktop: jest.fn(), renameDesktop: jest.fn(),
 }));
 const mockRelayLinks: { endpoint: RelayEndpoint; handlers: LinkHandlers; send: jest.Mock; close: jest.Mock }[] = [];
 jest.mock('../../relay/link', () => ({ RelayLink: class {
@@ -832,7 +832,7 @@ test('Inicio uses a folder instead of a raccoon in the workspace chip and still 
 test('Escritorios with a saved desktop but no active desktop has no tagline or account entry', () => {
   act(() => root.render(<DesktopsScreen desktops={[{ id: 'd', name: 'Mac', host: '100.64.0.1', port: 47615 }]}
     states={new Map()} loading={false} busy={false} notificationsOff={false}
-    onPair={jest.fn()} onForget={jest.fn()} onOpen={onOpen} />));
+    onPair={jest.fn()} onForget={jest.fn()} onRename={jest.fn()} onOpen={onOpen} />));
   expect(texts().filter((line) => ['Conocimiento de Senior,', 'Corazón de Junior', 'Osdy Gentle · RDD'].includes(line))).toEqual([]);
   expect(nodes('Pressable').some(({ props }) => props.accessibilityLabel === 'Osdy Gentle · RDD')).toBe(false);
   expect(brand('logo')).toHaveLength(1);
@@ -851,7 +851,7 @@ test('Escritorios shows the hero and known status without changing open, forget,
   act(() => root.render(<DesktopsScreen {...{ currentDesktop }} desktops={desktops} states={new Map([
     ['d', { status: 'connected' }], ['m', { status: 'connected' }], ['p', { status: 'closed' }],
   ])} loading={false} busy={false} notificationsOff={false}
-    onPair={onPair} onForget={onForget} onOpen={onOpen} />));
+    onPair={onPair} onForget={onForget} onRename={jest.fn()} onOpen={onOpen} />));
   expect(texts()).toEqual(expect.arrayContaining([
     'Conectado · 2 pestañas', 'Conectado', 'Sin conexión',
   ]));
@@ -889,6 +889,45 @@ test('Escritorios shows the hero and known status without changing open, forget,
   expect(onForget.mock.calls).toEqual([['p']]);
   expect(onPair).toHaveBeenCalledTimes(1);
   expect(request).not.toHaveBeenCalled();
+});
+
+test('a desktop is renamed from Escritorios, and its header shows the new name', async () => {
+  await withPushDesktops(async (sockets) => {
+    const { name } = pushDesktops[0];
+    const dialog = () => nodes('Modal')[0];
+    const input = () => dialog().queryAll(({ type }) => type === 'TextInput')[0];
+    const save = () => dialog().queryAll((node) => node.type === 'Pressable' &&
+      node.queryAll(({ type, children }) => type === 'Text' && children.join('') === 'Guardar').length > 0)[0];
+    await act(async () => press(`Cambiar nombre: ${name}`));
+    expect(input().props.value).toBe(name);
+    act(() => input().props.onChangeText('   '));
+    expect(save().props.disabled).toBe(true);
+    act(() => dialog().props.onRequestClose());
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(renameDesktop).not.toHaveBeenCalled();
+
+    // A failed write says so and leaves the name as it was.
+    jest.mocked(renameDesktop).mockRejectedValueOnce(new Error('storage unavailable'));
+    await act(async () => press(`Cambiar nombre: ${name}`));
+    act(() => input().props.onChangeText('Casa'));
+    await act(async () => save().props.onPress());
+    expect(texts()).toEqual(expect.arrayContaining([name, 'No se pudo cambiar el nombre del escritorio.']));
+
+    await act(async () => press(`Cambiar nombre: ${name}`));
+    act(() => input().props.onChangeText('  Casa '));
+    await act(async () => save().props.onPress());
+    expect(jest.mocked(renameDesktop).mock.calls.at(-1)).toEqual([pushDesktops[0].id, 'Casa']);
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(texts()).toEqual(expect.arrayContaining(['Casa', pushDesktops[1].name]));
+    expect(texts()).not.toContain(name);
+
+    const [first] = [...sockets.values()];
+    await act(async () => first.onopen!());
+    await act(async () => press('Casa'));
+    await act(async () => first.inventory!([]));
+    expect(texts()).toContain('Casa');
+    expect(texts()).not.toContain(name);
+  });
 });
 
 test('a theme change repaints the app and picks the status bar for light themes', async () => {
@@ -1285,7 +1324,7 @@ test('empty Escritorios guides the first pairing and opens the scanner', () => {
   const onPair = jest.fn();
   act(() => root.render(<AppSettingsProvider language="es" onLanguageChange={jest.fn()}>
     <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
-      notificationsOff={false} onPair={onPair} onForget={jest.fn()} onOpen={onOpen} />
+      notificationsOff={false} onPair={onPair} onForget={jest.fn()} onRename={jest.fn()} onOpen={onOpen} />
   </AppSettingsProvider>));
   const eyebrow = nodes('Text').find((node) => node.children.join('') === 'SIN ESCRITORIOS VINCULADOS');
   const title = nodes('Text').find((node) => node.children.join('') === 'Del escritorio al teléfono');
@@ -1616,7 +1655,7 @@ test('the bottom tabs switch between Inicio, Historial, and Escritorios', async 
   const onDesktops = jest.fn();
   const desktopsContent = jest.fn(() => <DesktopsScreen desktops={[]} states={new Map()} loading={false} busy={false}
     notificationsOff={false} onPair={jest.fn()}
-    onForget={jest.fn()} onOpen={onOpen} />);
+    onForget={jest.fn()} onRename={jest.fn()} onOpen={onOpen} />);
   const props = { name: 'Desktop', status: 'connected' as const, connection, listen, dialogs: new Map(),
     onDropDialog, onBack, onOpen, onHistory, onDesktops, desktopsContent };
   await act(async () => root.render(<DesktopScreen {...props} />));

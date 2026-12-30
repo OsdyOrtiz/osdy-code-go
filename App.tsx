@@ -15,7 +15,7 @@ import { AppState, BackHandler, Platform } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Connection, type ConnectionStatus, type Target } from './src/connection';
 import {
-  forgetDesktop, listDesktops, readRelay, readToken, saveDesktop, saveRelayDesktop, type Desktop,
+  forgetDesktop, listDesktops, readRelay, readToken, renameDesktop, saveDesktop, saveRelayDesktop, type Desktop,
 } from './src/desktops';
 import { isNewDialog, reduceDialogs, type DialogEvent, type DialogQueues } from './src/dialogs';
 import { AppSettingsProvider } from './src/features/account';
@@ -94,7 +94,7 @@ export default function App() {
   const replayable = useRef(new WeakMap<Connection, Set<string>>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<'loadFailed' | 'forgetFailed'>();
+  const [message, setMessage] = useState<'loadFailed' | 'forgetFailed' | 'renameFailed'>();
   const [notificationsOff, setNotificationsOff] = useState(false);
   const [update, setUpdate] = useState<Update>();
   const [language, setAppLanguage] = useState<Language>(currentLanguage);
@@ -481,6 +481,22 @@ export default function App() {
     }
   }
 
+  async function rename(id: string, alias: string) {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await renameDesktop(id, alias);
+      setDesktops((saved) => saved.map((desktop) => desktop.id === id ? { ...desktop, alias } : desktop));
+    } catch {
+      setMessage('renameFailed');
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+
   const desktopRoute = stack.find((route) => route.kind === 'desktop');
   const desktop = desktopRoute && desktops.find(({ id }) => id === desktopRoute.id);
   const connection = desktop && connections.current.get(desktop.id);
@@ -545,6 +561,7 @@ export default function App() {
       desktops={desktops} states={states} loading={loading} busy={busy} currentDesktop={currentDesktop}
       message={message && strings[message]} notificationsOff={notificationsOff} update={update}
       onForget={(id) => void forget(id)}
+      onRename={(id, alias) => void rename(id, alias)}
       onOpen={(id) => {
         if (writing.current || states.get(id)?.status !== 'connected') return;
         setDrawerOpen(false);
@@ -577,7 +594,7 @@ export default function App() {
                 onRetry={() => setStack([root, { kind: 'scan' }])} onCancel={back} />
             ) : desktop && connection && state ? (
               <DesktopScreen
-                key={desktop.id} desktopId={desktop.id} name={state.info?.name ?? desktop.name} status={state.status}
+                key={desktop.id} desktopId={desktop.id} name={desktop.alias ?? state.info?.name ?? desktop.name} status={state.status}
                 desktop={state.info} connection={connection} listen={listen} onBack={back}
                 drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} onCloseDrawer={() => setDrawerOpen(false)}
                 showDesktops={screen.kind === 'desktopPicker'}
