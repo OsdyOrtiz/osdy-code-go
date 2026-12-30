@@ -21,7 +21,7 @@ jest.mock('react-native', () => {
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }),
 }));
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../feedback', () => ({ feedback: jest.fn() }));
 jest.mock('../../features/account', () => ({ AccountScreen: 'AccountScreen' }));
 jest.mock('../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo', AnimatedBanner: 'AnimatedBanner' }));

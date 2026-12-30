@@ -6,7 +6,7 @@ import { setLanguage } from '../strings';
 import { AgentScreen } from './AgentScreen';
 import type { Listen } from './remoteEvents';
 
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('expo-font', () => ({ useFonts: jest.fn() }));
 jest.mock('expo-local-authentication', () => ({}));
 

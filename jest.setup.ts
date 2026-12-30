@@ -28,3 +28,6 @@ jest.mock('expo-crypto', () => ({
   getRandomValues: jest.fn(<T extends ArrayBufferView>(array: T): T =>
     (globalThis as unknown as { crypto: { getRandomValues: (a: T) => T } }).crypto.getRandomValues(array)),
 }));
+
+// Suites without a store of their own start with nothing saved: an unreadable one would lock the app.
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(async () => null), setItemAsync: jest.fn(async () => {}) }));

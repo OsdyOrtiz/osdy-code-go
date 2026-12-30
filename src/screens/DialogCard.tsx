@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { RemoteError, type Connection } from '../connection';
 import { answerParams, type DialogReply } from '../dialogs';
@@ -10,6 +10,7 @@ import { Icon } from '../ui/Icon';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 import { feedback } from '../feedback';
+import { AppModal } from '../ui/AppModal';
 
 export function DialogCard({ agentId, dialog, generation, connection, onStale, session = false, modal = false }: {
   agentId: string;
@@ -103,12 +104,12 @@ export function DialogCard({ agentId, dialog, generation, connection, onStale, s
   );
   if (!modal) return card;
   return (
-    <Modal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
+    <AppModal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
       onRequestClose={() => void answer({ cancelled: true })}>
       <SafeAreaProvider>
         <SafeAreaView style={island.scrim}>{card}</SafeAreaView>
       </SafeAreaProvider>
-    </Modal>
+    </AppModal>
   );
 }
 

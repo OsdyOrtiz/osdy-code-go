@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemoteError } from '../../connection';
 import type { GitCommit, GitDiffSelector, GitStatus } from '../../protocol';
@@ -13,6 +13,7 @@ import { mergeRows, useGitRead, useGitSession, type GitScope, type Run } from '.
 import { Refs } from './Refs';
 import { Card, Chip, GitButton, ReadState, ScrollChoices, styles } from './ui';
 import { Touch as Pressable } from '../../ui/Touch';
+import { AppModal } from '../../ui/AppModal';
 
 const tabs = { changes: 'file', refs: 'branch', history: 'history', sync: 'activity' } as const satisfies Record<string, IconName>;
 type Tab = keyof typeof tabs;
@@ -52,7 +53,7 @@ export function GitScreen({ scope, reducedMotion, onClose, onOutdated }: {
     else if (commit) setCommit(undefined);
     else onClose();
   };
-  return <Modal visible animationType={reducedMotion ? 'none' : 'slide'} supportedOrientations={['portrait', 'landscape']}
+  return <AppModal visible animationType={reducedMotion ? 'none' : 'slide'} supportedOrientations={['portrait', 'landscape']}
     onRequestClose={close}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.fill}>
       <View style={[styles.screen, { paddingTop: insets.top ?? 0, paddingBottom: insets.bottom }]}
@@ -129,7 +130,7 @@ export function GitScreen({ scope, reducedMotion, onClose, onOutdated }: {
         </ScrollView>
       </View>}
     </KeyboardAvoidingView>
-  </Modal>;
+  </AppModal>;
 }
 
 function Sync({ run, busy, lfs, showPush }: { run: Run; busy: boolean; lfs: boolean; showPush: boolean }) {

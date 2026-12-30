@@ -36,7 +36,7 @@ jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('../DialogCard', () => ({ DialogCard: 'DialogCard' }));
 jest.mock('expo-local-authentication', () => ({}));
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 
 const agent = (id: string, light: Agent['light']): Agent =>
   ({ id, title: `Agente ${id}`, state: 'ready', running: light !== 'idle', light, mode: 'normal', cwd: '/w', dialogs: [] });

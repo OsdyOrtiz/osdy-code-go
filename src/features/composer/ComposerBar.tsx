@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Image, Modal, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import type { Plan } from '../../protocol';
@@ -11,6 +11,7 @@ import { composerCopy, effortName } from './copy';
 import { ComposerSheet, UsageBar } from './parts';
 import type { AttachSource } from './pickers';
 import type { AttachmentChip } from './useAttachments';
+import { AppModal } from '../../ui/AppModal';
 
 type AttachProps = {
   onAttach: () => void;
@@ -192,7 +193,7 @@ export function AttachmentTray({ chips, notice, onRemove }: AttachmentTrayProps)
 function ImageViewer({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }) {
   const t = composerCopy();
   return (
-    <Modal animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
+    <AppModal animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
       <SafeAreaProvider>
         <SafeAreaView style={styles.viewer}>
           <View style={styles.viewerHeader}>
@@ -203,7 +204,7 @@ function ImageViewer({ uri, name, onClose }: { uri: string; name: string; onClos
             accessibilityLabel={name} />
         </SafeAreaView>
       </SafeAreaProvider>
-    </Modal>
+    </AppModal>
   );
 }
 

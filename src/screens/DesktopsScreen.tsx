@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ConnectionStatus } from '../connection';
@@ -17,6 +17,7 @@ import type { Update } from '../update';
 import { colors, font, radii, spacing, themed, themedStyles, typeSize } from '../ui/theme';
 import { styles } from './styles';
 import { Touch as Pressable } from '../ui/Touch';
+import { AppModal } from '../ui/AppModal';
 
 const statusColor = themed((): Record<ConnectionStatus, string> => ({
   connected: colors.ok,
@@ -162,7 +163,7 @@ export function DesktopsScreen({
         onRename(renaming.id, newName);
       }} />
     </ComposerSheet>}
-    {forgetting && <Modal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
+    {forgetting && <AppModal transparent animationType="fade" supportedOrientations={['portrait', 'landscape']}
       onRequestClose={() => setForgetting(undefined)}>
       <SafeAreaProvider>
         <SafeAreaView style={local.scrim}>
@@ -178,7 +179,7 @@ export function DesktopsScreen({
           </Glass>
         </SafeAreaView>
       </SafeAreaProvider>
-    </Modal>}
+    </AppModal>}
     </>
   );
 }

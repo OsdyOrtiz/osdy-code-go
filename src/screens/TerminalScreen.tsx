@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { appLock } from '../appLock';
 import type { Connection } from '../connection';
 import { toBase64 } from '../features/composer/uploads';
 import { injectTerminalMessage, readTerminalMessage, terminalDocument, terminalTheme } from '../features/terminal/page';
@@ -106,7 +107,8 @@ export function TerminalScreen({ connection, terminalId, title, onBack, onUnsupp
       const size = { cols: message.cols, rows: message.rows };
       page.current = { terminalId, size };
       current.session.resize(size);
-    } else if (ready && message?.kind === 'data') sendInput(message.data);
+    // The page keeps the keyboard focus under the lock cover.
+    } else if (ready && message?.kind === 'data' && !appLock().locked) sendInput(message.data);
   }
 
   const attached = state.kind === 'attached';

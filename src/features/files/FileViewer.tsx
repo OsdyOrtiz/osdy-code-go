@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { fitsUtf8, RemoteError, type Connection } from '../../connection';
 import type { FilePreview } from '../../protocol';
 import { Icon } from '../../ui/Icon';
@@ -7,6 +7,7 @@ import { Spinner } from '../../ui/Spinner';
 import { colors, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { filesCopy } from './copy';
 import { Touch as Pressable } from '../../ui/Touch';
+import { AppModal } from '../../ui/AppModal';
 
 type PreviewState = { file: FilePreview } | { error: string };
 
@@ -40,7 +41,7 @@ export function FileViewer({ connection, generation, agentId, path, reducedMotio
     : file?.kind === 'binary' ? t.binary : file?.truncated ? t.truncated : undefined;
 
   return (
-    <Modal visible animationType={reducedMotion ? 'none' : 'fade'} supportedOrientations={['portrait', 'landscape']}
+    <AppModal visible animationType={reducedMotion ? 'none' : 'fade'} supportedOrientations={['portrait', 'landscape']}
       onRequestClose={onClose}>
       <View style={styles.viewer}>
         <View style={styles.header}>
@@ -70,7 +71,7 @@ export function FileViewer({ connection, generation, agentId, path, reducedMotio
           </ScrollView>
         )}
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

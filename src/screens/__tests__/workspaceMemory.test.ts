@@ -15,7 +15,7 @@ jest.mock('react-native', () => ({
   Easing: { cubic: jest.fn(), out: (value: unknown) => value },
   StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, hairlineWidth: 1 },
 }));
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../features/account', () => ({ AccountScreen: 'AccountScreen' }));
 jest.mock('../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky' }));
 jest.mock('../../ui/TabBar', () => ({ TabBar: 'TabBar' }));

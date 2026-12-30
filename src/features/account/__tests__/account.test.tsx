@@ -33,7 +33,7 @@ jest.mock('../../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo' }));
 jest.mock('../../../ui/brand/BadgeArt', () => ({ BadgeArt: 'BadgeArt' }));
 jest.mock('../../../ui/brand/PairingArt', () => ({ PairingSky: 'PairingSky', PulseRing: 'PulseRing' }));
 jest.mock('expo-file-system', () => ({}));
-jest.mock('expo-local-authentication', () => ({}));
+jest.mock('expo-local-authentication', () => ({ SecurityLevel: { NONE: 0 }, getEnrolledLevelAsync: jest.fn(), authenticateAsync: jest.fn() }));
 jest.mock('../../composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 jest.mock('../../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), setItemAsync: jest.fn(() => Promise.resolve()) }));
@@ -829,4 +829,23 @@ test('S1: choosing a background motion step taps once per change, by label, trac
   motionAction('decrement');
   expect(backgroundMotion()).toBe('normal');
   expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap'], ['tap']]);
+});
+
+test('Ajustes turns the app lock on after authenticating, and says when the phone has no screen lock', async () => {
+  const auth = jest.requireMock('expo-local-authentication') as { getEnrolledLevelAsync: jest.Mock; authenticateAsync: jest.Mock };
+  const label = 'Bloquear con huella o PIN';
+  const checked = () => control(label).props.accessibilityState.checked;
+  render();
+  expect(checked()).toBe(false);
+  auth.getEnrolledLevelAsync.mockResolvedValue(0);
+  await press(label);
+  expect(checked()).toBe(false);
+  expect(texts()).toContain('Primero configurá un bloqueo de pantalla en el teléfono.');
+  auth.getEnrolledLevelAsync.mockResolvedValue(1);
+  auth.authenticateAsync.mockResolvedValue({ success: true });
+  await press(label);
+  expect(checked()).toBe(true);
+  expect(texts()).toContain('La pide al abrir la app y cada vez que volvés a ella.');
+  await press(label);
+  expect(checked()).toBe(false);
 });

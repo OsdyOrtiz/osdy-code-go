@@ -3,10 +3,11 @@ import { useFonts } from 'expo-font';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { getItemAsync, setItemAsync } from 'expo-secure-store';
 import { act, createElement, Fragment, useEffect, useImperativeHandle, useState } from 'react';
-import { Alert, Animated, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
+import { Alert, Animated, AppState, BackHandler, Easing, Keyboard, type KeyboardEvent, type KeyboardEventName } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
 import App from '../../../App';
 import { RemoteError, type Connection } from '../../connection';
+import { setAppLock } from '../../appLock';
 import { forgetDesktop, listDesktops, readRelay, readToken, renameDesktop, saveDesktop, saveRelayDesktop } from '../../desktops';
 import { AppSettingsProvider } from '../../features/account';
 import { feedback } from '../../feedback';
@@ -40,7 +41,7 @@ jest.mock('../../relay/link', () => ({ RelayLink: class {
   close = jest.fn();
   constructor(endpoint: RelayEndpoint, handlers: LinkHandlers) { mockRelayLinks.push(Object.assign(this, { endpoint, handlers })); }
 } }));
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('../../ui/Backdrop', () => ({ Backdrop: 'Backdrop' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
@@ -78,9 +79,9 @@ const mockScrollToOffset = jest.fn();
 const mockReact = { createElement, useImperativeHandle };
 jest.mock('react-native', () => ({
   Alert: { alert: jest.fn() },
-  AppState: { addEventListener: () => ({ remove: jest.fn() }) },
+  AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
   BackHandler: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
-  Keyboard: { isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
+  Keyboard: { dismiss: jest.fn(), isVisible: () => false, addListener: jest.fn(() => ({ remove: jest.fn() })) },
   // Host node for inspecting the list configuration and explicit scroll requests.
   FlatList: jest.requireActual<typeof import('react')>('react').forwardRef(function MockFlatList(props: object, ref) {
     mockReact.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd, scrollToOffset: mockScrollToOffset }));
@@ -105,6 +106,7 @@ jest.mock('../../ui/Spinner', () => ({ Spinner: 'Spinner' }));
 jest.mock('../../ui/useReducedMotion', () => ({ useReducedMotion: () => mockReducedMotion }));
 jest.mock('expo-local-authentication', () => ({
   hasHardwareAsync: jest.fn(), isEnrolledAsync: jest.fn(), authenticateAsync: jest.fn(),
+  SecurityLevel: { NONE: 0 }, getEnrolledLevelAsync: jest.fn(async () => 1),
 }));
 jest.mock('react-native-webview', () => ({
   WebView: jest.requireActual<typeof import('react')>('react').forwardRef(function MockTerminalWebView(props: object, ref) {
@@ -927,6 +929,33 @@ test('a desktop is renamed from Escritorios, and its header shows the new name',
     await act(async () => first.inventory!([]));
     expect(texts()).toContain('Casa');
     expect(texts()).not.toContain(name);
+  });
+});
+
+test('leaving the app with the lock on covers it and hides it from screen readers', async () => {
+  await jest.isolateModulesAsync(async () => {
+    const authenticate = jest.mocked(LocalAuthentication.authenticateAsync).mockResolvedValue({ success: true });
+    const app = () => nodes('View').find(({ props }) => props.edges)!.props;
+    const hidden = () => app().accessibilityElementsHidden && app().importantForAccessibility === 'no-hide-descendants';
+    const title = 'Osdy Code está bloqueado';
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    jest.mocked(AppState.addEventListener).mockClear();
+    await act(async () => root.render(<App />));
+    act(() => nodes('Intro')[0].props.onDone());
+    await act(async () => { await setAppLock(true); });
+    try {
+      expect(texts()).not.toContain(title);
+      expect(hidden()).toBe(false);
+      act(() => { for (const [, listener] of jest.mocked(AppState.addEventListener).mock.calls) listener('background'); });
+      expect(texts()).toContain(title);
+      expect(hidden()).toBe(true);
+      await act(async () => press('Desbloquear'));
+      expect(texts()).not.toContain(title);
+      expect(hidden()).toBe(false);
+    } finally {
+      await act(async () => { await setAppLock(false); });
+      authenticate.mockReset();
+    }
   });
 });
 
@@ -2528,4 +2557,50 @@ test('S1: the chat header and the agent panel tabs each give one tap and still o
   act(() => tab(strings.agentPanelTabs.folders)!.props.onPress());
   expect(tab(strings.agentPanelTabs.folders)!.props.accessibilityState.selected).toBe(true);
   expect(jest.mocked(feedback).mock.calls).toEqual([['tap'], ['tap'], ['tap']]);
+});
+
+test('locked terminal does not forward native keyboard data', async () => {
+  await withTerminalDesktops(async ([desktop]) => {
+    await act(async () => { await setAppLock(true); });
+    try {
+      await act(async () => press(strings.switchWorkspace));
+      await act(async () => press(existingTerminal.title));
+      await act(async () => fitTerminal());
+      const keyboard = (data: string) => act(() => webViews()[0]?.props.onMessage({
+        nativeEvent: { data: JSON.stringify({ kind: 'data', data }) },
+      }));
+      keyboard('x');
+      act(() => { for (const [, listener] of jest.mocked(AppState.addEventListener).mock.calls) listener('background'); });
+      expect(texts()).toContain(strings.appLock.title);
+      keyboard('y');
+      expect(desktop.terminalCalls.filter(([method]) => method === 'term_input')).toEqual([
+        ['term_input', { terminalId: existingTerminal.id, data: 'x' }],
+      ]);
+    } finally {
+      await act(async () => press(strings.appLock.unlock));
+      await act(async () => { await setAppLock(false); });
+    }
+  });
+});
+
+test('hardware Back while notification target is covered exits instead of dismissing the route', async () => {
+  const exitApp = jest.fn();
+  Object.assign(BackHandler, { exitApp });
+  jest.mocked(LocalAuthentication.authenticateAsync).mockResolvedValue({ success: true });
+  await withPushDesktops(async (sockets) => {
+    const [, target] = [...sockets.values()];
+    await act(async () => target.onopen!());
+    await act(async () => { await setAppLock(true); });
+    try {
+      act(() => { for (const [, listener] of jest.mocked(AppState.addEventListener).mock.calls) listener('background'); });
+      await tapNotification(pushTarget);
+      await act(async () => target.inventory!(pushWorkspaces));
+      expect(texts()).toContain(strings.appLock.title);
+      hardwareBack();
+      expect(exitApp).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => press(strings.appLock.unlock));
+      await act(async () => { await setAppLock(false); });
+    }
+  });
 });

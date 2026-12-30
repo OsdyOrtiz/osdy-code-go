@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { appLock, setAppLock, subscribeAppLock } from '../../appLock';
 import type { Connection, ConnectionStatus } from '../../connection';
 import { setFeedbackPreference, useFeedbackPreferences, type FeedbackChannel } from '../../feedback';
 import type { Account, Accounts, DesktopInfo } from '../../protocol';
@@ -213,26 +214,52 @@ function SettingsList({ onOpen }: { onOpen: (setting: Setting) => void }) {
       <View style={styles.group}>
         {settings.map(renderSetting)}
       </View>
+      <LockSection />
       <SectionTitle title={t.feedbackTitle} />
       <View style={styles.group}>
         {feedbackChannels.map((channel, index) => {
           const on = feedback[channel];
-          return <Touch key={channel} accessibilityRole="switch" accessibilityLabel={t.feedback[channel]}
-            accessibilityState={{ checked: on }} onPress={() => setFeedbackPreference(channel, !on)}
-            style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
-            <View style={[styles.tile, styles.tileActive]}>
-              <Icon name={feedbackIcons[channel]} size={18} color={colors.accent} />
-            </View>
-            <Text style={[styles.label, styles.grow]}>{t.feedback[channel]}</Text>
-            <View accessible={false} style={[styles.track, on && styles.trackOn]}>
-              <View style={[styles.thumb, on && styles.thumbOn]} />
-            </View>
-          </Touch>;
+          return <SwitchRow key={channel} label={t.feedback[channel]} icon={feedbackIcons[channel]} on={on}
+            divider={index > 0} onPress={() => setFeedbackPreference(channel, !on)} />;
         })}
       </View>
       <View style={styles.group}>{renderSetting('about')}</View>
     </View>
   );
+}
+
+function LockSection() {
+  const t = accountCopy().lock;
+  const { enabled } = useSyncExternalStore(subscribeAppLock, appLock);
+  const [problem, setProblem] = useState<'none' | 'saveFailed'>();
+  async function toggle() {
+    const result = await setAppLock(!enabled);
+    setProblem(result === 'none' || result === 'saveFailed' ? result : undefined);
+  }
+  return <>
+    <SectionTitle title={t.title} />
+    <View style={styles.group}>
+      <SwitchRow label={t.label} icon="shield" on={enabled} onPress={() => void toggle()} />
+    </View>
+    <Text accessibilityLiveRegion="polite" style={[styles.note, problem && styles.error, styles.onBackdrop]}>
+      {problem ? t[problem] : t.hint}</Text>
+  </>;
+}
+
+function SwitchRow({ label, icon, on, divider, onPress }: {
+  label: string; icon: IconName; on: boolean; divider?: boolean; onPress: () => void;
+}) {
+  return <Touch accessibilityRole="switch" accessibilityLabel={label}
+    accessibilityState={{ checked: on }} onPress={onPress}
+    style={({ pressed }) => [styles.option, divider && styles.divider, pressed && styles.pressed]}>
+    <View style={[styles.tile, styles.tileActive]}>
+      <Icon name={icon} size={18} color={colors.accent} />
+    </View>
+    <Text style={[styles.label, styles.grow]}>{label}</Text>
+    <View accessible={false} style={[styles.track, on && styles.trackOn]}>
+      <View style={[styles.thumb, on && styles.thumbOn]} />
+    </View>
+  </Touch>;
 }
 
 function SectionTitle({ title }: { title: string }) {

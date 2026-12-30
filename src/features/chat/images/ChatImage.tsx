@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View, type ImageLoadEvent } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, type ImageLoadEvent } from 'react-native';
 import { RemoteError, type Connection } from '../../../connection';
 import type { ImageRef } from '../../../protocol';
 import { alpha } from '../../../ui/palette';
@@ -10,6 +10,7 @@ import { ChatIcon } from '../icons';
 import { imageKey, servable, transcriptImage, type ImageSource } from './download';
 import { feedback } from '../../../feedback';
 import { Touch } from '../../../ui/Touch';
+import { AppModal } from '../../../ui/AppModal';
 
 // The desktop's picture height cap (session/view.rs: a screenshot at most 360 high).
 const MAX_HEIGHT = 360;
@@ -151,7 +152,7 @@ export function MarkdownPicture({ src, alt }: { src: string; alt: string }) {
 /** The picture full screen over the theme's window color, closed by a 44 dp button or the back gesture. */
 function ImageViewer({ uri, label, onClose }: { uri: string; label: string; onClose: () => void }) {
   return (
-    <Modal visible animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
+    <AppModal visible animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
       {/* Android lays a Modal out below the status bar; iOS waits for a test device. */}
       <View style={styles.viewer}>
         <Touch accessibilityRole="button" accessibilityLabel={chatCopy().closeImage} onPress={onClose}
@@ -160,7 +161,7 @@ function ImageViewer({ uri, label, onClose }: { uri: string; label: string; onCl
         </Touch>
         <Image accessibilityLabel={label} source={{ uri }} resizeMode="contain" style={styles.full} />
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

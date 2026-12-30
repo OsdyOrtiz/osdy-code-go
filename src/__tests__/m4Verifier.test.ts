@@ -36,7 +36,7 @@ jest.mock('../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('../features/composer/pickers', () => ({ pickFiles: jest.fn(), openFile: jest.fn() }));
 jest.mock('../ui/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn().mockResolvedValue(null), setItemAsync: jest.fn() }));
 jest.mock('../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture'), saveDesktop: jest.fn() }));
 jest.mock('../screens/DesktopsScreen', () => ({ DesktopsScreen: 'DesktopsScreen' }));
 jest.mock('../screens/PairingScreen', () => ({ PairingScreen: 'PairingScreen' }));

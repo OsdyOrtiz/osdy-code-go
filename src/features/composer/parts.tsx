@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../ui/Button';
 import { Glass } from '../../ui/Glass';
@@ -7,6 +7,7 @@ import { alpha } from '../../ui/palette';
 import { colors, currentTheme, font, radii, spacing, themedStyles, typeSize } from '../../ui/theme';
 import { useWideLayout } from '../../ui/useWideLayout';
 import { composerCopy } from './copy';
+import { AppModal } from '../../ui/AppModal';
 
 export function UsageBar({ percent }: { percent: number }) {
   return (
@@ -27,7 +28,7 @@ export function ComposerSheet({ title, onClose, closingDisabled, actions, center
   const wide = useWideLayout();
   const close = composerCopy().close;
   return (
-    <Modal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
+    <AppModal transparent animationType="none" supportedOrientations={['portrait', 'landscape']}
       onRequestClose={closingDisabled ? () => {} : onClose}>
       <SafeAreaProvider>
         <SafeAreaView style={[styles.overlay, wide && styles.wideOverlay, centered && styles.centeredOverlay]} pointerEvents="box-none">
@@ -45,7 +46,7 @@ export function ComposerSheet({ title, onClose, closingDisabled, actions, center
           </Glass>
         </SafeAreaView>
       </SafeAreaProvider>
-    </Modal>
+    </AppModal>
   );
 }
 

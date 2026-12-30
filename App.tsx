@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, BackHandler, Platform } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { appLock, subscribeAppLock } from './src/appLock';
 import { Connection, type ConnectionStatus, type Target } from './src/connection';
 import {
   forgetDesktop, listDesktops, readRelay, readToken, renameDesktop, saveDesktop, saveRelayDesktop, type Desktop,
@@ -37,6 +38,7 @@ import { styles } from './src/screens/styles';
 import { language as currentLanguage, setLanguage, strings, type Language } from './src/strings';
 import { Backdrop } from './src/ui/Backdrop';
 import { Intro } from './src/ui/Intro';
+import { AppLock } from './src/ui/LockCover';
 import { currentTheme, font, subscribeTheme } from './src/ui/theme';
 import { checkForUpdate, type Update } from './src/update';
 
@@ -80,6 +82,7 @@ type DeliveredDialogs = { generation: number; queue: DialogQueues };
 
 export default function App() {
   const [fontsLoaded] = useFonts(fonts);
+  const { locked } = useSyncExternalStore(subscribeAppLock, appLock);
   const [stack, setStack] = useState<Screen[]>([root]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const screen = stack[stack.length - 1];
@@ -370,6 +373,10 @@ export default function App() {
   }
 
   const back = useCallback(() => {
+    if (appLock().locked) {
+      BackHandler.exitApp();
+      return true;
+    }
     if (drawerOpen) {
       setDrawerOpen(false);
       return true;
@@ -582,7 +589,7 @@ export default function App() {
       <StatusBar style={theme.light ? 'dark' : 'light'} />
       {(fontsLoaded || !showIntro) && <AppSettingsProvider language={language} onLanguageChange={changeLanguage}>
         <SafeAreaView key={theme.name} style={styles.app} edges={hasShell && screen.kind !== 'agent' && screen.kind !== 'terminal' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
-          accessibilityElementsHidden={showIntro} importantForAccessibility={showIntro ? 'no-hide-descendants' : 'auto'}>
+          accessibilityElementsHidden={showIntro || locked} importantForAccessibility={showIntro || locked ? 'no-hide-descendants' : 'auto'}>
           {screen.kind === 'scan' ? <ScanScreen onPair={pair} onCancel={back} /> :
             screen.kind === 'pairing' ? (
               <PairingScreen name={screen.name} status={screen.status} saving={busy} onCancel={back} />
@@ -653,6 +660,7 @@ export default function App() {
         </SafeAreaView>
       </AppSettingsProvider>}
       {showIntro && <Intro fontsLoaded={fontsLoaded} language={language} onDone={() => setShowIntro(false)} />}
+      <AppLock />
     </SafeAreaProvider>
   );
 }

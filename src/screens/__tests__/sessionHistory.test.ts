@@ -25,7 +25,7 @@ jest.mock('../../ui/Intro', () => ({ Intro: 'Intro' }));
 jest.mock('../../ui/Brand', () => ({ AnimatedLogo: 'AnimatedLogo', AnimatedBanner: 'AnimatedBanner' }));
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path', Ellipse: 'Ellipse', Rect: 'Rect', Circle: 'Circle' }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItem: jest.fn(() => null), getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('../../ui/useWideLayout', () => ({ useWideLayout: () => false }));
 jest.mock('../../desktops', () => ({ listDesktops: jest.fn(), readToken: jest.fn().mockResolvedValue('fixture') }));
 jest.mock('../AgentScreen', () => ({ AgentScreen: 'AgentScreen' }));
